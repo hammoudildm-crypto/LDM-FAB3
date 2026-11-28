@@ -6,6 +6,7 @@ import { MODULES, MODULE_COLOR, moduleDe } from './navigation.js'
 import { useFenetres } from './useFenetres'
 import GestionnaireFenetres from './components/GestionnaireFenetres.vue'
 import RecherchePalette from './components/RecherchePalette.vue'
+import { getAlertes, invaliderAlertes } from './alertes'
 
 const session = ref(null)
 const role = ref(null)
@@ -184,42 +185,30 @@ async function chargerRole() {
   demarrerPresence()
 }
 
-// --- Alertes : OF dont la validité expire sous 3 jours (et non encore fabriqués) ---
-const alertes = ref([])
-const alertesFermees = ref(false)
-const alertesOuvertes = ref(false)
-async function chargerAlertes() {
-  if (!session.value) { alertes.value = []; return }
-  const auj = new Date()
-  const limite = new Date(auj.getTime() + 3 * 86400000).toISOString().slice(0, 10)
-  const r = await supabase.from('ordres_fabrication')
-    .select('id, numero_lot, statut, date_reception, date_fin_validite, produits(code_pf, designation)')
-    .eq('actif', true)
-    .not('date_fin_validite', 'is', null)
-    .is('date_fin_fabrication', null)
-    .lte('date_fin_validite', limite)
-  if (r.error) { console.error('alertes:', r.error.message); return }
-  alertes.value = (r.data || []).filter(o => !/rejet/i.test(String(o.statut || ''))).map(o => ({
-    id: o.id, lot: o.numero_lot || '—',
-    code: o.produits ? o.produits.code_pf : '',
-    desig: o.produits ? o.produits.designation : '',
-    date: o.date_fin_validite,
-    dateStr: new Date(o.date_fin_validite).toLocaleDateString('fr-FR'),
-    reception: o.date_reception,
-    receptionStr: o.date_reception ? new Date(o.date_reception).toLocaleDateString('fr-FR') : '—',
-    jours: Math.ceil((new Date(o.date_fin_validite) - auj) / 86400000)
-  })).sort((a, b) => a.jours - b.jours)
-  notifierNavigateur()
+// --- Cloche du Centre d'alertes : compteur temps réel dans la barre du haut.
+// La logique complète (TRS, qualif, maintenance, stocks, validité OF…) est
+// factorisée dans src/alertes.js, partagée avec la page /alertes : une seule
+// analyse par session (cache). Chargée en différé pour ne pas ralentir l'affichage.
+const nbAlertes = ref(0)
+const nbAlertesDanger = ref(0)
+async function chargerCompteurAlertes(force) {
+  if (!session.value) { nbAlertes.value = 0; nbAlertesDanger.value = 0; return }
+  try {
+    const l = await getAlertes(force)
+    nbAlertes.value = l.length
+    nbAlertesDanger.value = l.filter(a => a.sev === 'danger').length
+    notifierNavigateur()
+  } catch (e) { /* tolérant : tables non migrées */ }
 }
 let dejaNotifie = false
 function notifierNavigateur() {
-  if (dejaNotifie || !alertes.value.length || typeof Notification === 'undefined') return
+  if (dejaNotifie || !nbAlertesDanger.value || typeof Notification === 'undefined') return
   const envoyer = () => {
     dejaNotifie = true
     try {
-      new Notification('ProdTrack — Validité OF', {
-        body: alertes.value.length + ' ordre(s) de fabrication expire(nt) sous 3 jours.',
-        tag: 'ldmfab-validite'
+      new Notification("ProdTrack — Centre d'alertes", {
+        body: nbAlertesDanger.value + ' alerte(s) critique(s) à traiter.',
+        tag: 'ldmfab-alertes'
       })
     } catch (e) { /* ignore */ }
   }
@@ -241,8 +230,8 @@ onMounted(async () => {
   if (res.error) { console.error('getSession:', res.error.message); return }
   session.value = res.data.session
   await chargerRole()
-  await chargerAlertes()
-  supabase.auth.onAuthStateChange(async (_event, s) => { session.value = s; await chargerRole(); await chargerAlertes() })
+  setTimeout(() => chargerCompteurAlertes(), 2500)  // différé : ne bloque pas le premier rendu
+  supabase.auth.onAuthStateChange(async (_event, s) => { session.value = s; await chargerRole(); if (s) chargerCompteurAlertes(); else { nbAlertes.value = 0; nbAlertesDanger.value = 0 } })
   autoRefreshTimer = setInterval(autoRefresh, AUTO_REFRESH_MS)
   window.addEventListener('focus', autoRefresh)
   document.addEventListener('focusout', surFinSaisie)
@@ -293,26 +282,6 @@ async function signOut() {
 
     <div v-if="sidebarOpen" class="side-backdrop" @click="sidebarOpen = false"></div>
 
-    <div v-if="alertesOuvertes" class="notif-backdrop" @click="alertesOuvertes = false"></div>
-    <div v-if="alertesOuvertes" class="notif-panel">
-      <div class="notif-head">
-        <span>OF non valides &amp; sous 3 jours ({{ alertes.length }})</span>
-        <button class="notif-x" @click="alertesOuvertes = false" title="Fermer">✕</button>
-      </div>
-      <RouterLink v-for="a in alertes" :key="a.id" :to="{ path: '/ordres', query: { edit: a.id } }"
-        class="notif-item" :class="{ perime: a.jours <= 0 }" @click="alertesOuvertes = false; sidebarOpen = false">
-        <div class="ni-main">
-          <div class="notif-lot">{{ a.lot }} <span class="notif-desig">{{ a.code ? a.code + ' — ' : '' }}{{ a.desig }}</span></div>
-          <div class="notif-when">{{ a.jours <= 0 ? '⛔ OF non valide (expiré)' : '⌛ Expire dans ' + a.jours + ' j' }}</div>
-        </div>
-        <div class="ni-dates">
-          <div class="ni-d"><span class="ni-d-l">Réception OF</span><span class="ni-d-v">{{ a.receptionStr }}</span></div>
-          <div class="ni-d"><span class="ni-d-l">Date validité</span><span class="ni-d-v ni-d-valid">{{ a.dateStr }}</span></div>
-        </div>
-      </RouterLink>
-      <p v-if="!alertes.length" class="notif-empty">Aucune alerte de validité.</p>
-    </div>
-
     <div class="app-main" :style="{ '--cat': couleurPage }">
       <header class="app-topbar">
         <button class="burger" @click="sidebarMasquee = false; sidebarOpen = !sidebarOpen" aria-label="Menu">☰</button>
@@ -322,8 +291,9 @@ async function signOut() {
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <span class="tb-search-txt">Rechercher</span><kbd class="tb-search-k">⌘K</kbd>
         </button>
-        <RouterLink v-if="session" to="/alertes" class="tb-bell" title="Centre d'alertes">
+        <RouterLink v-if="session" to="/alertes" class="tb-bell" :class="{ 'a-crit': nbAlertesDanger }" :title="nbAlertes ? nbAlertes + ' alerte(s) · ' + nbAlertesDanger + ' critique(s)' : 'Centre d\'alertes'">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span v-if="nbAlertes" class="tb-bell-badge" :class="{ crit: nbAlertesDanger }">{{ nbAlertes > 99 ? '99+' : nbAlertes }}</span>
         </RouterLink>
         <div class="tb-item" v-if="session && enLigne.length">
           <button class="tb-icon" @click.stop="presenceOuverte = !presenceOuverte" :title="enLigne.length + ' en ligne'"><span class="online-dot"></span>{{ enLigne.length }}</button>
@@ -346,7 +316,6 @@ async function signOut() {
           <button class="zoom-btn" @click="changeZoom(5)" :disabled="zoom >= 200" title="Agrandir">+</button>
         </div>
         <button class="zoom-btn solo" @click="refreshTick++" title="Actualiser les données">⟳</button>
-        <button class="zoom-btn solo cloche" @click.stop="alertesOuvertes = !alertesOuvertes" :title="(alertes.length || 'Aucune') + ' alerte(s) de validité'">🔔<span v-if="alertes.length" class="cloche-badge">{{ alertes.length }}</span></button>
         <div class="tb-item">
           <button class="tb-icon" :class="{ actif: lanceurOuvert }" @click.stop="lanceurOuvert = !lanceurOuvert" title="Ouvrir une page en fenêtre flottante">⊞</button>
         </div>
@@ -469,31 +438,6 @@ body { font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif; -
 .alert-link { color: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }
 .alert-close { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; }
 html:is([data-theme="sombre"], [data-theme="minuit"]) .alert-bar { background: #3b1d06; border-bottom-color: #7c2d12; color: #fdba74; }
-.cloche { position: relative; font-size: 14px; }
-.cloche-badge { position: absolute; top: -5px; right: -5px; background: #ef4444; color: #fff; font-size: 9px; font-weight: 800; min-width: 15px; height: 15px; border-radius: 999px; display: flex; align-items: center; justify-content: center; padding: 0 3px; }
-.notif-backdrop { position: fixed; inset: 0; z-index: 55; }
-.notif-panel { position: fixed; left: 12px; bottom: 66px; width: 580px; max-width: calc(100vw - 24px); max-height: 72vh; overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 14px 36px rgba(16,24,40,.24); z-index: 60; padding: 8px; }
-.notif-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #0f172a; padding: 4px 8px 8px; text-transform: uppercase; letter-spacing: .04em; }
-.notif-x { background: none; border: 0; cursor: pointer; color: #64748b; font-size: 13px; }
-.notif-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; text-decoration: none; padding: 8px 12px; border-radius: 8px; border-left: 3px solid #f59e0b; margin-bottom: 4px; background: #fffbeb; }
-.notif-item.perime { border-left-color: #ef4444; background: #fef2f2; }
-.notif-item:hover { background: #fef3c7; }
-.ni-main { flex: 1 1 220px; min-width: 0; }
-.notif-lot { font-size: 13px; font-weight: 700; color: #0f172a; }
-.notif-desig { font-weight: 400; color: #64748b; font-size: 12px; }
-.notif-when { font-size: 11px; color: #b45309; margin-top: 2px; }
-.notif-item.perime .notif-when { color: #b91c1c; }
-.ni-dates { display: flex; gap: 18px; flex: none; }
-.ni-d { display: flex; flex-direction: column; min-width: 82px; }
-.ni-d-l { font-size: 9px; text-transform: uppercase; letter-spacing: .03em; color: #94a3b8; font-weight: 800; }
-.ni-d-v { font-size: 12.5px; font-weight: 700; color: #334155; font-variant-numeric: tabular-nums; margin-top: 1px; }
-.ni-d-valid { color: #b45309; }
-.notif-item.perime .ni-d-valid { color: #b91c1c; }
-.notif-empty { font-size: 12px; color: #94a3b8; padding: 8px; }
-html:is([data-theme="sombre"], [data-theme="minuit"]) .notif-panel { background: #161f33; border-color: #2a3650; }
-html:is([data-theme="sombre"], [data-theme="minuit"]) .notif-lot, html:is([data-theme="sombre"], [data-theme="minuit"]) .notif-head, html:is([data-theme="sombre"], [data-theme="minuit"]) .ni-d-v { color: #e6edf6; }
-html:is([data-theme="sombre"], [data-theme="minuit"]) .notif-item { background: #2a1f0a; }
-html:is([data-theme="sombre"], [data-theme="minuit"]) .notif-item.perime { background: #2a1010; }
 .mobile-top { display: none; }
 .side-backdrop { display: none; }
 /* --- Barre latérale masquable (desktop) --- */
@@ -666,8 +610,12 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .fl-link:hover { backgroun
 .tb-search:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
 .tb-search-k { font-size: 11px; background: rgba(255,255,255,.12); border-radius: 4px; padding: 1px 6px; font-weight: 700; letter-spacing: .5px; }
 @media (max-width: 760px) { .tb-search-txt { display: none; } .tb-search { padding: 6px 9px; } }
-.tb-bell { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; margin-right: 8px; text-decoration: none; }
+.tb-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; margin-right: 8px; text-decoration: none; }
 .tb-bell:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
+.tb-bell.a-crit { color: #fecaca; border-color: rgba(239,68,68,.55); }
+.tb-bell-badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #64748b; color: #fff; font-size: 9.5px; font-weight: 800; line-height: 16px; text-align: center; border: 1.5px solid var(--topbar, #0f172a); font-variant-numeric: tabular-nums; }
+.tb-bell-badge.crit { background: #ef4444; animation: bellpulse 2.2s ease-in-out infinite; }
+@keyframes bellpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,.5); } 50% { box-shadow: 0 0 0 4px rgba(239,68,68,0); } }
 .tb-item { position: relative; }
 .tb-icon { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tb-icon:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
