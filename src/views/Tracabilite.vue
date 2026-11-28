@@ -18,26 +18,85 @@ const tab = ref('geneal')
 onMounted(() => { chargerGeneal() })
 
 // ---------- GÉNÉALOGIE ----------
+const norm = (s) => String(s || '').trim().toUpperCase()
 const genCharge = ref(false), genLoading = ref(false)
-const composantsAll = ref([]), distributionsAll = ref([])
+const composantsAll = ref([]), distributionsAll = ref([]), peseesAll = ref([]), ofsAll = ref([])
 async function chargerGeneal() {
   if (genCharge.value || genLoading.value) return
   genLoading.value = true
-  const [rc, rd] = await Promise.all([
+  // Pesées = source des composants réellement consommés (API + excipient, avec lots)
+  // par OF ; OF = produit PF de référence du lot. Permet l'auto-remplissage amont.
+  const [rc, rd, rp, rof] = await Promise.all([
     fetchAllPaged(() => supabase.from('lot_genealogie').select('*').eq('actif', true)),
-    fetchAllPaged(() => supabase.from('lot_distribution').select('*').eq('actif', true))
+    fetchAllPaged(() => supabase.from('lot_distribution').select('*').eq('actif', true)),
+    fetchAllPaged(() => supabase.from('pesees').select('of_numero, produit_libelle, unite, apis, design_excipient, lot_excipient, reel_excipient')),
+    fetchAllPaged(() => supabase.from('ordres_fabrication').select('numero_lot, date_fin_fabrication, produits(code_pf, designation)').eq('actif', true))
   ])
-  composantsAll.value = rc || []; distributionsAll.value = rd || []
+  composantsAll.value = rc || []; distributionsAll.value = rd || []; peseesAll.value = rp || []; ofsAll.value = rof || []
   genCharge.value = true; genLoading.value = false
 }
-const lotsConnus = computed(() => [...new Set([...composantsAll.value.map(c => c.lot_pf), ...distributionsAll.value.map(d => d.lot_pf)].filter(Boolean))].sort())
+const lotsConnus = computed(() => {
+  const s = new Set()
+  for (const c of composantsAll.value) if (c.lot_pf) s.add(c.lot_pf)
+  for (const d of distributionsAll.value) if (d.lot_pf) s.add(d.lot_pf)
+  for (const p of peseesAll.value) if (p.of_numero) s.add(String(p.of_numero).trim())
+  return [...s].filter(Boolean).sort()
+})
+const lotsTraces = computed(() => { const s = new Set(); for (const c of composantsAll.value) if (c.lot_pf) s.add(norm(c.lot_pf)); for (const d of distributionsAll.value) if (d.lot_pf) s.add(norm(d.lot_pf)); return s })
+const lotsAvecPesees = computed(() => [...new Set(peseesAll.value.map(p => norm(p.of_numero)).filter(Boolean))])
+const lotsATracer = computed(() => lotsAvecPesees.value.filter(l => !lotsTraces.value.has(l)).length)
 const lotSel = ref('')
 const lotInput = ref('')
 function explorer() { lotSel.value = lotInput.value.trim() }
 const composants = computed(() => composantsAll.value.filter(c => c.lot_pf === lotSel.value))
 const distributions = computed(() => distributionsAll.value.filter(d => d.lot_pf === lotSel.value))
-const produitPf = computed(() => { const c = composants.value.find(x => x.produit_pf); return c ? c.produit_pf : '' })
-const genKpi = computed(() => ({ lots: lotsConnus.value.length, composants: composantsAll.value.length, distributions: distributionsAll.value.length }))
+// Produit PF : d'abord la généalogie existante, sinon l'OF, sinon la pesée.
+function pfDeLot(lot) {
+  const k = norm(lot); if (!k) return ''
+  const of = ofsAll.value.find(o => norm(o.numero_lot) === k)
+  if (of && of.produits) return (of.produits.code_pf || '') + (of.produits.designation ? ' — ' + of.produits.designation : '')
+  const p = peseesAll.value.find(x => norm(x.of_numero) === k)
+  return p ? (p.produit_libelle || '') : ''
+}
+const produitPf = computed(() => { const c = composants.value.find(x => x.produit_pf); return c ? c.produit_pf : pfDeLot(lotSel.value) })
+const lotFabrique = computed(() => { const of = ofsAll.value.find(o => norm(o.numero_lot) === norm(lotSel.value)); return !!(of && of.date_fin_fabrication) })
+
+// Composants déduits des pesées d'un lot (API lot par lot + excipient).
+function composantsDepuisPesees(lot) {
+  const k = norm(lot), out = []
+  for (const p of peseesAll.value) {
+    if (norm(p.of_numero) !== k) continue
+    const u = p.unite || 'kg'
+    for (const api of (p.apis || [])) {
+      const nom = api.nom || 'API'
+      const lots = (api.lots || []).filter(l => l && (l.lot || l.reel != null || l.obtenu != null))
+      if (lots.length) { for (const l of lots) out.push({ type_composant: 'matiere_premiere', designation_composant: nom, lot_composant: l.lot || null, quantite: l.reel != null ? l.reel : (l.obtenu != null ? l.obtenu : null), unite: u }) }
+      else if (api.total_reel != null) out.push({ type_composant: 'matiere_premiere', designation_composant: nom, lot_composant: null, quantite: api.total_reel, unite: u })
+    }
+    if (p.design_excipient || p.lot_excipient || p.reel_excipient != null) out.push({ type_composant: 'matiere_premiere', designation_composant: p.design_excipient || 'Excipient', lot_composant: p.lot_excipient || null, quantite: p.reel_excipient != null ? p.reel_excipient : null, unite: u })
+  }
+  return out
+}
+const cleComp = (c) => norm(c.lot_composant) + '|' + norm(c.designation_composant)
+const composantsProposes = computed(() => {
+  if (!lotSel.value) return []
+  const deja = new Set(composants.value.map(cleComp)), vus = new Set(), out = []
+  for (const c of composantsDepuisPesees(lotSel.value)) { const cle = cleComp(c); if (deja.has(cle) || vus.has(cle)) continue; vus.add(cle); out.push(c) }
+  return out
+})
+const importing = ref(false)
+async function importerPesees() {
+  const props = composantsProposes.value
+  if (!props.length || !lotSel.value) return
+  importing.value = true
+  const pf = produitPf.value || pfDeLot(lotSel.value) || null
+  const rows = props.map(c => ({ lot_pf: lotSel.value, produit_pf: pf, type_composant: c.type_composant, lot_composant: c.lot_composant, designation_composant: c.designation_composant, quantite: c.quantite == null ? null : num(c.quantite), unite: c.unite || null }))
+  const r = await supabase.from('lot_genealogie').insert(rows)
+  importing.value = false
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  genCharge.value = false; await chargerGeneal()
+}
+const genKpi = computed(() => ({ lots: lotsTraces.value.size, composants: composantsAll.value.length, distributions: distributionsAll.value.length, aTracer: lotsATracer.value }))
 
 const cForm = reactive({ type_composant: 'matiere_premiere', lot_composant: '', designation_composant: '', quantite: '', unite: 'kg', produit_pf: '' })
 const cOpen = ref(false)
@@ -102,6 +161,7 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
         <div class="tile"><div class="tile-v">{{ genKpi.lots }}</div><div class="tile-l">Lots tracés</div></div>
         <div class="tile"><div class="tile-v">{{ genKpi.composants }}</div><div class="tile-l">Liens composants</div></div>
         <div class="tile"><div class="tile-v">{{ genKpi.distributions }}</div><div class="tile-l">Expéditions</div></div>
+        <div class="tile"><div class="tile-v" :style="{ color: genKpi.aTracer ? '#b45309' : '#15803d' }">{{ genKpi.aTracer }}</div><div class="tile-l">Lots à tracer (pesées)</div></div>
       </div>
       <section class="card">
         <div class="lot-pick">
@@ -117,6 +177,15 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
           <!-- Amont -->
           <div class="niveau">
             <div class="niv-head amont"><span>⬆ Composants (amont)</span><button class="btn sm" @click="cNouveau">+ composant</button></div>
+            <div v-if="composantsProposes.length" class="import-box">
+              <div class="import-head">
+                <span class="import-t">⟳ {{ composantsProposes.length }} composant(s) détecté(s) dans les pesées de ce lot</span>
+                <button class="btn primary sm" :disabled="importing" @click="importerPesees">{{ importing ? 'Import…' : 'Importer tout' }}</button>
+              </div>
+              <div class="import-list">
+                <span v-for="(c, i) in composantsProposes" :key="i" class="imp-chip"><b>{{ c.designation_composant }}</b> · Lot {{ c.lot_composant || '—' }}<template v-if="c.quantite != null"> · {{ fmtN(c.quantite) }} {{ c.unite }}</template></span>
+              </div>
+            </div>
             <div v-if="cOpen" class="miniform">
               <div class="mf-grid">
                 <label>Type<select v-model="cForm.type_composant"><option v-for="(m, k) in TYPE_COMP" :key="k" :value="k">{{ m[0] }}</option></select></label>
@@ -140,7 +209,7 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
 
           <div class="fleche">↓</div>
           <!-- PF -->
-          <div class="pf-node"><span class="pf-ico">📦</span><div><div class="pf-lot">Lot PF : {{ lotSel }}</div><div v-if="produitPf" class="pf-prod">{{ produitPf }}</div></div></div>
+          <div class="pf-node"><span class="pf-ico">📦</span><div><div class="pf-lot">Lot PF : {{ lotSel }} <span v-if="lotFabrique" class="pf-fab">✓ OF fabriqué</span></div><div v-if="produitPf" class="pf-prod">{{ produitPf }}</div></div></div>
           <div class="fleche">↓</div>
 
           <!-- Aval -->
@@ -253,6 +322,13 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
 .fleche { text-align: center; font-size: 20px; color: #cbd5e1; margin: 4px 0; }
 .pf-node { display: flex; align-items: center; gap: 13px; background: linear-gradient(135deg, #f5f3ff, #ede9fe); border: 1.5px solid #c4b5fd; border-radius: 12px; padding: 14px 18px; }
 .pf-ico { font-size: 26px; } .pf-lot { font-size: 17px; font-weight: 800; color: #5b21b6; } .pf-prod { font-size: 13px; color: #6d28d9; font-weight: 600; margin-top: 1px; }
+.pf-fab { font-size: 11px; font-weight: 800; color: #15803d; background: #dcfce7; padding: 2px 8px; border-radius: 999px; vertical-align: middle; margin-left: 6px; }
+.import-box { background: linear-gradient(135deg, #f0fdfa, #ecfeff); border: 1px dashed #5eead4; border-radius: 11px; padding: 11px 13px; margin-bottom: 12px; }
+.import-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.import-t { font-size: 12.5px; font-weight: 800; color: #0f766e; }
+.import-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.imp-chip { font-size: 11.5px; font-weight: 600; color: #0f766e; background: #fff; border: 1px solid #99f6e4; border-radius: 7px; padding: 3px 8px; }
+.imp-chip b { font-weight: 800; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tbl th { text-align: left; font-size: 10.5px; color: #64748b; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; letter-spacing: .02em; }
 .tbl td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
