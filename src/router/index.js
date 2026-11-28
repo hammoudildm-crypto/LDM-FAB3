@@ -55,6 +55,7 @@ const routes = [
   { path: '/andon', name: 'andon', component: () => import('../views/AndonLignes.vue') },
   { path: '/tpm', name: 'tpm', component: () => import('../views/TpmMaintenance.vue') },
   { path: '/gmao', name: 'gmao', component: () => import('../views/Gmao.vue') },
+  { path: '/nettoyage', name: 'nettoyage', component: () => import('../views/Nettoyage.vue') },
   { path: '/smed', name: 'smed', component: () => import('../views/SmedChangements.vue') },
   { path: '/kaizen', name: 'kaizen', component: () => import('../views/KaizenActions.vue') },
   { path: '/avancement', name: 'avancement', component: () => import('../views/AvancementLots.vue') },
