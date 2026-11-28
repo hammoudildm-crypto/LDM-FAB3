@@ -66,6 +66,7 @@ const routes = [
   { path: '/qse', name: 'qse', component: () => import('../views/IndicateursQSE.vue') },
   { path: '/cadences', name: 'cadences', component: () => import('../views/Cadences.vue'), meta: { role: 'admin' } },
   { path: '/passation', name: 'passation', component: () => import('../views/PassationConsigne.vue') },
+  { path: '/matieres', name: 'matieres', component: () => import('../views/Matieres.vue') },
   { path: '/consommables', name: 'consommables', component: () => import('../views/Consommables.vue') },
   { path: '/consommables-tdb', name: 'consommables-tdb', component: () => import('../views/ConsommablesTableauBord.vue') },
   { path: '/compte', name: 'compte', component: () => import('../views/MonCompte.vue') },
