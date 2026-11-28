@@ -43,6 +43,8 @@ import ProductionAtelier from '../views/ProductionAtelier.vue'
 import SuiviTRS from '../views/SuiviTRS.vue'
 import SuiviCapacite from '../views/SuiviCapacite.vue'
 import EquipementDetail from '../views/EquipementDetail.vue'
+import ParcEquipements from '../views/ParcEquipements.vue'
+import FicheEquipement from '../views/FicheEquipement.vue'
 import IndicateursQSE from '../views/IndicateursQSE.vue'
 import Cadences from '../views/Cadences.vue'
 import PassationConsigne from '../views/PassationConsigne.vue'
@@ -116,6 +118,8 @@ const routes = [
   { path: '/suivi-trs', name: 'suivi-trs', component: SuiviTRS },
   { path: '/capacite', name: 'capacite', component: SuiviCapacite },
   { path: '/equipement', name: 'equipement', component: EquipementDetail },
+  { path: '/parc-equipements', name: 'parc-equipements', component: ParcEquipements },
+  { path: '/fiche-equipement', name: 'fiche-equipement', component: FicheEquipement },
   { path: '/qse', name: 'qse', component: IndicateursQSE },
   { path: '/cadences', name: 'cadences', component: Cadences , meta: { role: 'admin' } },
   { path: '/passation', name: 'passation', component: PassationConsigne },
