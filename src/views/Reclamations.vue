@@ -1,8 +1,12 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
 import { getProduits } from '../referentiels'
+
+const router = useRouter()
+function ouvrirImpact(r) { if (r.numero_lot) router.push({ path: '/tracabilite', query: { impact: r.numero_lot } }) }
 
 const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d }
 async function fetchAllPaged(make) { const page = 1000; let from = 0, all = []; while (true) { const { data, error } = await make().range(from, from + page - 1); if (error || !data || !data.length) break; all = all.concat(data); if (data.length < page) break; from += page } return all }
@@ -197,7 +201,7 @@ async function aSupprimer(r) { if (!confirm('Supprimer ce rappel ?')) return; aw
               <td class="r">{{ tauxRecup(r) == null ? '—' : tauxRecup(r) + ' %' }}</td>
               <td><span v-if="r.autorite_notifiee" class="oui">✓</span><span v-else class="dim">—</span></td>
               <td><span class="bdg" :style="{ color: (STATUT_RA[r.statut] || [])[1], background: (STATUT_RA[r.statut] || [])[2] }">{{ (STATUT_RA[r.statut] || [r.statut])[0] }}</span></td>
-              <td class="r nowrap"><button class="ic" @click="aEditer(r)" title="Éditer">✎</button><button class="ic del" @click="aSupprimer(r)" title="Supprimer">🗑</button></td>
+              <td class="r nowrap"><button v-if="r.numero_lot" class="ic" @click="ouvrirImpact(r)" title="Analyse d'impact du rappel">🚨</button><button class="ic" @click="aEditer(r)" title="Éditer">✎</button><button class="ic del" @click="aSupprimer(r)" title="Supprimer">🗑</button></td>
             </tr>
           </tbody>
         </table>

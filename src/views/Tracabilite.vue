@@ -1,5 +1,6 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
 
@@ -14,8 +15,14 @@ const REGION = { local: 'Local', national: 'National', export: 'Export' }
 const FORMAT_S = { datamatrix_gs1: 'DataMatrix GS1', qr: 'QR Code', autre: 'Autre' }
 const STATUT_S = { en_cours: ['En cours', '#1d4ed8', '#dbeafe'], agrege: ['Agrégé', '#6d28d9', '#ede9fe'], exporte: ['Exporté', '#15803d', '#dcfce7'], bloque: ['Bloqué', '#b91c1c', '#fee2e2'] }
 
+const route = useRoute()
 const tab = ref('geneal')
-onMounted(() => { chargerGeneal() })
+onMounted(async () => {
+  const q = route.query.impact ? String(route.query.impact) : ''
+  if (q) { tab.value = 'impact'; impactInput.value = q }
+  await chargerGeneal()
+  if (q) { chargerSer(); analyser() }
+})
 
 // ---------- GÉNÉALOGIE ----------
 const norm = (s) => String(s || '').trim().toUpperCase()
@@ -144,6 +151,45 @@ async function sEnregistrer() {
   sOpen.value = false; serCharge.value = false; await chargerSer()
 }
 async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) return; await supabase.from('serialisation').update({ actif: false }).eq('id', s.id); serCharge.value = false; await chargerSer() }
+
+// ---------- ANALYSE D'IMPACT (RAPPEL) ----------
+// À partir d'un lot PF rappelé : composants consommés (amont), AUTRES lots PF
+// ayant partagé un même lot de composant (périmètre élargi d'un rappel), et
+// toutes les expéditions à récupérer (aval). Réutilise la généalogie déjà chargée.
+const impactInput = ref(''), impactLot = ref('')
+function analyser() { impactLot.value = impactInput.value.trim(); if (impactLot.value) chargerSer() }
+const REGION_LBL = { local: 'Local', national: 'National', export: 'Export' }
+const impProduit = computed(() => pfDeLot(impactLot.value))
+const impComposants = computed(() => composantsAll.value.filter(c => norm(c.lot_pf) === norm(impactLot.value)))
+const impSerials = computed(() => serials.value.filter(s => norm(s.lot_pf) === norm(impactLot.value)))
+// Lots PF (hors lot rappelé) partageant au moins un lot de composant.
+const impLotsPartages = computed(() => {
+  const comps = new Set(impComposants.value.map(c => norm(c.lot_composant)).filter(Boolean))
+  if (!comps.size) return []
+  const map = {}
+  for (const c of composantsAll.value) {
+    if (!c.lot_composant || !comps.has(norm(c.lot_composant))) continue
+    if (norm(c.lot_pf) === norm(impactLot.value)) continue
+    const k = c.lot_pf; if (!k) continue
+    const e = map[k] || (map[k] = { lot_pf: k, produit_pf: c.produit_pf || pfDeLot(k), partages: new Set() })
+    e.partages.add((c.designation_composant || 'composant') + ' · ' + (c.lot_composant || '—'))
+  }
+  return Object.values(map).map(x => ({ lot_pf: x.lot_pf, produit_pf: x.produit_pf, partages: [...x.partages] })).sort((a, b) => String(a.lot_pf).localeCompare(String(b.lot_pf)))
+})
+const impLotsConcernes = computed(() => [...new Set([impactLot.value, ...impLotsPartages.value.map(x => x.lot_pf)].filter(Boolean).map(l => l))])
+const impDistributions = computed(() => {
+  const set = new Set(impLotsConcernes.value.map(norm))
+  return distributionsAll.value.filter(d => set.has(norm(d.lot_pf))).sort((a, b) => String(b.date_expedition || '').localeCompare(String(a.date_expedition || '')))
+})
+const impSynthese = computed(() => {
+  const dd = impDistributions.value, regions = new Set(dd.map(d => d.region).filter(Boolean))
+  return {
+    lotsAffectes: impLotsConcernes.value.length, lotsPartages: impLotsPartages.value.length,
+    destinations: new Set(dd.map(d => norm(d.destination)).filter(Boolean)).size, expeditions: dd.length,
+    quantite: dd.reduce((s, d) => s + num(d.quantite), 0), unites: impSerials.value.reduce((s, x) => s + num(x.nb_unites), 0),
+    regions: [...regions].map(r => REGION_LBL[r] || r), export: regions.has('export')
+  }
+})
 </script>
 
 <template>
@@ -152,6 +198,7 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
 
     <nav class="ctab-bar">
       <button class="ctab" :class="{ on: tab === 'geneal' }" @click="tab = 'geneal'; chargerGeneal()"><span>🧬</span>Généalogie des lots</button>
+      <button class="ctab" :class="{ on: tab === 'impact' }" @click="tab = 'impact'; chargerGeneal()"><span>🚨</span>Analyse d'impact (rappel)</button>
       <button class="ctab" :class="{ on: tab === 'serial' }" @click="tab = 'serial'; chargerSer()"><span>🔖</span>Sérialisation</button>
     </nav>
 
@@ -233,6 +280,74 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
             </div>
             <p v-else class="muted-sm">Aucune expédition enregistrée.</p>
           </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== ANALYSE D'IMPACT (RAPPEL) ===== -->
+    <div v-show="tab === 'impact'">
+      <section class="card">
+        <div class="lot-pick">
+          <input v-model="impactInput" list="dl-lots-imp" class="f-in big" type="search" placeholder="N° de lot PF rappelé…" @keyup.enter="analyser" />
+          <datalist id="dl-lots-imp"><option v-for="l in lotsConnus" :key="l" :value="l" /></datalist>
+          <button class="btn danger" @click="analyser">Analyser l'impact</button>
+        </div>
+        <p v-if="genLoading" class="muted-sm">Chargement…</p>
+        <p v-else-if="!impactLot" class="muted-sm">Saisissez le n° de lot d'un produit fini rappelé pour évaluer le périmètre : composants concernés, autres lots partageant un composant, et toutes les expéditions à récupérer.</p>
+
+        <div v-else>
+          <!-- Bandeau de synthèse -->
+          <div class="imp-synth" :class="{ grave: impSynthese.export }">
+            <div class="is-lot"><span class="is-ico">🚨</span><div><div class="is-lot-n">Lot rappelé : {{ impactLot }}</div><div v-if="impProduit" class="is-lot-p">{{ impProduit }}</div></div></div>
+            <div class="is-metrics">
+              <div class="is-m"><div class="is-v">{{ impSynthese.lotsAffectes }}</div><div class="is-l">Lots PF concernés</div></div>
+              <div class="is-m"><div class="is-v">{{ impSynthese.expeditions }}</div><div class="is-l">Expéditions</div></div>
+              <div class="is-m"><div class="is-v">{{ impSynthese.destinations }}</div><div class="is-l">Destinations</div></div>
+              <div class="is-m"><div class="is-v">{{ fmtN(impSynthese.quantite) }}</div><div class="is-l">Quantité distribuée</div></div>
+              <div class="is-m"><div class="is-v" :style="{ color: impSynthese.export ? '#b91c1c' : '#15803d' }">{{ impSynthese.export ? 'OUI' : 'non' }}</div><div class="is-l">Export touché</div></div>
+            </div>
+          </div>
+          <div v-if="impSynthese.regions.length" class="imp-reg">Régions : <b v-for="r in impSynthese.regions" :key="r" class="reg-pill">{{ r }}</b></div>
+
+          <!-- Composants du lot rappelé -->
+          <h4 class="imp-h">Composants du lot rappelé ({{ impComposants.length }})</h4>
+          <div v-if="impComposants.length" class="chips">
+            <div v-for="c in impComposants" :key="c.id" class="chip amont">
+              <span class="chip-bdg" :style="{ color: (TYPE_COMP[c.type_composant] || [])[1], background: (TYPE_COMP[c.type_composant] || [])[2] }">{{ (TYPE_COMP[c.type_composant] || [c.type_composant])[0] }}</span>
+              <div class="chip-main"><b>{{ c.designation_composant || '—' }}</b><span class="chip-sub">Lot {{ c.lot_composant || '—' }}<template v-if="c.quantite"> · {{ fmtN(c.quantite) }} {{ c.unite }}</template></span></div>
+            </div>
+          </div>
+          <p v-else class="muted-sm">Aucun composant enregistré pour ce lot (importez-les depuis l'onglet Généalogie).</p>
+
+          <!-- Lots partageant un composant -->
+          <h4 class="imp-h">Autres lots partageant un composant <span class="imp-warn" v-if="impLotsPartages.length">⚠ périmètre élargi</span></h4>
+          <table v-if="impLotsPartages.length" class="tbl">
+            <thead><tr><th>Lot PF</th><th>Produit</th><th>Composant(s) partagé(s)</th></tr></thead>
+            <tbody>
+              <tr v-for="l in impLotsPartages" :key="l.lot_pf">
+                <td class="mono"><b>{{ l.lot_pf }}</b></td>
+                <td class="dim">{{ l.produit_pf || '—' }}</td>
+                <td><span v-for="(p, i) in l.partages" :key="i" class="share-pill">{{ p }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="muted-sm">Aucun autre lot ne partage un composant de ce lot — rappel circonscrit à ce lot.</p>
+
+          <!-- Distribution à rappeler -->
+          <h4 class="imp-h">Expéditions à récupérer ({{ impDistributions.length }})</h4>
+          <table v-if="impDistributions.length" class="tbl">
+            <thead><tr><th>Lot PF</th><th>Destination</th><th>Région</th><th class="r">Quantité</th><th>Date</th></tr></thead>
+            <tbody>
+              <tr v-for="d in impDistributions" :key="d.id" :class="{ 'row-rappel': norm(d.lot_pf) === norm(impactLot) }">
+                <td class="mono"><b>{{ d.lot_pf }}</b></td>
+                <td>{{ d.destination }}</td>
+                <td><span class="bdg" :class="'reg-' + d.region">{{ REGION_LBL[d.region] || d.region }}</span></td>
+                <td class="r">{{ fmtN(d.quantite) }}</td>
+                <td class="dim">{{ fmtDate(d.date_expedition) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="muted-sm">Aucune expédition enregistrée pour les lots concernés.</p>
         </div>
       </section>
     </div>
@@ -338,5 +453,19 @@ async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) r
 .oui { color: #15803d; font-weight: 800; }
 .ic { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 3px 5px; border-radius: 6px; opacity: .75; }
 .ic:hover { opacity: 1; background: #f1f5f9; } .ic.del:hover { background: #fee2e2; }
+.btn.danger { background: #dc2626; border-color: #dc2626; color: #fff; } .btn.danger:hover { background: #b91c1c; }
+.imp-synth { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: linear-gradient(135deg, #fff7ed, #fef2f2); border: 1px solid #fecaca; border-left: 4px solid #f59e0b; border-radius: 12px; padding: 14px 16px; margin: 6px 0 12px; }
+.imp-synth.grave { border-left-color: #dc2626; background: linear-gradient(135deg, #fef2f2, #fee2e2); }
+.is-lot { display: flex; align-items: center; gap: 12px; } .is-ico { font-size: 26px; }
+.is-lot-n { font-size: 17px; font-weight: 800; color: #b91c1c; } .is-lot-p { font-size: 12.5px; color: #92400e; font-weight: 600; margin-top: 1px; }
+.is-metrics { display: flex; gap: 20px; flex-wrap: wrap; }
+.is-m { text-align: center; } .is-v { font-size: 20px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; line-height: 1.1; } .is-l { font-size: 10.5px; color: #64748b; font-weight: 700; margin-top: 2px; }
+.imp-reg { font-size: 12.5px; color: #64748b; font-weight: 600; margin: 0 0 8px; }
+.reg-pill { display: inline-block; font-size: 11px; font-weight: 800; color: #334155; background: #f1f5f9; border-radius: 999px; padding: 2px 9px; margin-left: 6px; }
+.imp-h { font-size: 13px; font-weight: 800; color: #0f172a; margin: 18px 0 9px; display: flex; align-items: center; gap: 9px; }
+.imp-warn { font-size: 11px; font-weight: 800; color: #b45309; background: #fef3c7; padding: 2px 9px; border-radius: 999px; }
+.share-pill { display: inline-block; font-size: 11px; font-weight: 600; color: #0f766e; background: #ccfbf1; border-radius: 6px; padding: 2px 7px; margin: 1px 4px 1px 0; }
+.row-rappel { background: #fef2f2; } .row-rappel td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+.reg-local { color: #0369a1; background: #e0f2fe; } .reg-national { color: #6d28d9; background: #ede9fe; } .reg-export { color: #b91c1c; background: #fee2e2; }
 @media (max-width: 820px) { .mf-grid { grid-template-columns: 1fr; } }
 </style>
