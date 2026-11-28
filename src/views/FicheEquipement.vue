@@ -131,6 +131,73 @@ const produitsFab = computed(() => {
   return Object.values(by).map(r => { const p = prodById.value[r.pid]; const ci = cadenceInfo(r.pid); return { ...r, code: p ? p.code_pf : '?', designation: p ? p.designation : '', cad: ci } }).sort((a, b) => b.prod - a.prod)
 })
 
+// ===== PERSONNEL HABILITÉ (branché Formation/Habilitations via organigramme) =====
+const normP = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+const eqNS = (s) => normP(s).replace(/ /g, '')
+const persoCharge = ref(false), persoLoading = ref(false)
+const organigramme = ref([]), formations = ref([]), formationsAll = ref([]), enregistrements = ref([]), requises = ref([])
+async function chargerPersonnel() {
+  if (persoCharge.value || persoLoading.value) return
+  persoLoading.value = true
+  const [ro, rf, rfa, re, rq] = await Promise.all([
+    fetchAllPaged(() => supabase.from('organigramme').select('id, nom, matricule, fonction, atelier_id, equipe, equipement, machine').eq('actif', true)),
+    fetchAllPaged(() => supabase.from('formations').select('id, nom, validite_mois, actif').eq('actif', true)),
+    fetchAllPaged(() => supabase.from('formations').select('id, nom')),
+    fetchAllPaged(() => supabase.from('formation_enregistrements').select('personne_id, formation_id, date_formation, resultat')),
+    fetchAllPaged(() => supabase.from('formation_requise').select('fonction, formation_id'))
+  ])
+  organigramme.value = ro || []; formations.value = rf || []; formationsAll.value = rfa || []; enregistrements.value = re || []; requises.value = rq || []
+  persoCharge.value = true; persoLoading.value = false
+}
+const nomCle = (nom) => normP(nom)
+const formationById = computed(() => { const m = {}; for (const f of formations.value) m[f.id] = f; return m })
+const toutesFormationsById = computed(() => { const m = {}; for (const f of formationsAll.value) m[f.id] = f; return m })
+const canonParNom = computed(() => { const m = {}; for (const f of formations.value) { const k = nomCle(f.nom); if (k && !(k in m)) m[k] = f.id } for (const f of formationsAll.value) { const k = nomCle(f.nom); if (k && !(k in m)) m[k] = f.id } return m })
+function canonId(fid) { const f = toutesFormationsById.value[fid] || formationById.value[fid]; if (!f) return fid; const k = nomCle(f.nom); return (k && canonParNom.value[k]) || fid }
+const requisParFonction = computed(() => { const m = {}; for (const r of requises.value) { (m[r.fonction] = m[r.fonction] || new Set()).add(canonId(r.formation_id)) } return m })
+function addMonths(dateStr, mo) { if (!dateStr) return null; const d = new Date(String(dateStr).slice(0, 10) + 'T00:00:00'); if (isNaN(d.getTime())) return null; d.setMonth(d.getMonth() + mo); return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10) }
+const today = new Date().toISOString().slice(0, 10)
+const dans60 = (() => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + 60); return d.toISOString().slice(0, 10) })()
+const enrEnrichis = computed(() => enregistrements.value.map(e => { const cfid = canonId(e.formation_id); const f = formationById.value[cfid]; const ds = e.date_formation ? String(e.date_formation).slice(0, 10) : ''; const exp = (f && f.validite_mois && ds) ? addMonths(ds, f.validite_mois) : null; let cell = 'valide'; if (e.resultat === 'non acquis') cell = 'expire'; else if (exp) cell = exp < today ? 'expire' : (exp <= dans60 ? 'bientot' : 'valide'); return { personne_id: e.personne_id, formation_id: cfid, date_formation: ds || e.date_formation, cell } }))
+const latestByKey = computed(() => { const m = {}; for (const e of enrEnrichis.value) { const k = e.personne_id + '|' + e.formation_id; if (!m[k] || String(e.date_formation) > String(m[k].date_formation)) m[k] = e } return m })
+const persAffectes = computed(() => {
+  const eq = equipement.value; if (!eq) return []
+  const codeNS = eqNS(eq.code), nomN = normP(eq.nom), typeN = normP(eq.type)
+  return organigramme.value.filter(p => {
+    const toks = [...String(p.machine || '').split(','), ...String(p.equipement || '').split(',')].map(t => t.trim()).filter(Boolean)
+    return toks.some(t => { const tN = normP(t), tNS = eqNS(t); if (tN.length < 3) return false; return tNS === codeNS || (nomN && (nomN.includes(tN) || tN.includes(nomN))) || (typeN && tN === typeN) })
+  })
+})
+const persById = computed(() => { const m = {}; for (const p of persAffectes.value) m[p.id] = p; return m })
+function cellStatut(pid, fid) { const cf = canonId(fid); const e = latestByKey.value[pid + '|' + cf]; if (e) return e.cell; const p = persById.value[pid]; const req = p && requisParFonction.value[p.fonction]; return (req && req.has(cf)) ? 'manquant' : 'absent' }
+const persHab = computed(() => persAffectes.value.map(p => {
+  const req = requisParFonction.value[p.fonction]
+  if (!req || !req.size) return { id: p.id, nom: p.nom, matricule: p.matricule, fonction: p.fonction, equipe: p.equipe, requises: 0, valides: 0, bientot: 0, expire: 0, manquant: 0, taux: null }
+  let valides = 0, bientot = 0, expire = 0, manquant = 0
+  for (const fid of req) { const st = cellStatut(p.id, fid); if (st === 'valide') valides++; else if (st === 'bientot') bientot++; else if (st === 'expire') expire++; else if (st === 'manquant') manquant++ }
+  return { id: p.id, nom: p.nom, matricule: p.matricule, fonction: p.fonction, equipe: p.equipe, requises: req.size, valides, bientot, expire, manquant, taux: valides / req.size * 100 }
+}).sort((a, b) => (a.taux == null ? 1000 : a.taux) - (b.taux == null ? 1000 : b.taux) || String(a.nom || '').localeCompare(String(b.nom || ''), 'fr')))
+const persKpi = computed(() => { const l = persHab.value, t = l.filter(p => p.taux != null); return { total: l.length, ajour: l.filter(p => p.taux != null && p.taux >= 100).length, avecEcart: l.filter(p => p.expire > 0 || p.manquant > 0).length, couverture: t.length ? t.reduce((s, p) => s + p.taux, 0) / t.length : null } })
+
+// ===== MAINTENANCE / TPM (dérivé de trs_postes, comme la page TPM) =====
+const tpm = computed(() => {
+  let ouv = 0, fonct = 0, maint = 0, panne = 0, evPanne = 0
+  for (const s of postes.value) {
+    const to = num(s.temps_ouverture_min); let arr = 0
+    for (const m of MOTIFS) arr += num(s[m[1]])
+    ouv += to; fonct += Math.max(0, to - arr); maint += num(s.arret_maintenance_min); panne += num(s.arret_panne_min)
+    if (num(s.arret_panne_min) > 0) evPanne++
+  }
+  return { ouv, fonct, maint, panne, evPanne, mtbf: evPanne ? fonct / evPanne : 0, mttr: evPanne ? panne / evPanne : 0, dispo: ouv ? fonct / ouv : 0, nb: postes.value.length }
+})
+const tpmMensuel = computed(() => {
+  const a = {}
+  for (const s of postes.value) { const mo = new Date(s.date).getMonth(); if (!a[mo]) a[mo] = { ouv: 0, fonct: 0, mp: 0 }; const to = num(s.temps_ouverture_min); let arr = 0; for (const m of MOTIFS) arr += num(s[m[1]]); a[mo].ouv += to; a[mo].fonct += Math.max(0, to - arr); a[mo].mp += num(s.arret_maintenance_min) + num(s.arret_panne_min) }
+  const out = []; for (let mo = 0; mo < 12; mo++) { const x = a[mo]; out.push({ lib: MOIS[mo], dispo: x && x.ouv ? x.fonct / x.ouv : null, mp: x ? x.mp : 0 }) }
+  return out
+})
+const tpmMax = computed(() => Math.max(0.01, ...tpmMensuel.value.map(m => m.dispo || 0)))
+
 const titre = computed(() => equipement.value ? (equipement.value.code + (equipement.value.nom ? ' — ' + equipement.value.nom : '')) : 'Fiche équipement')
 const sousTitre = computed(() => { const e = equipement.value; if (!e) return ''; return [atelierNom.value, e.type].filter(Boolean).join(' · ') })
 
@@ -181,6 +248,8 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
       <nav class="ctab-bar" role="tablist">
         <button class="ctab" :class="{ on: tab === 'identite' }" @click="tab = 'identite'"><span class="ctab-ico">🏷️</span>Identité &amp; technique</button>
         <button class="ctab" :class="{ on: tab === 'trs' }" @click="tab = 'trs'"><span class="ctab-ico">📈</span>Performance TRS</button>
+        <button class="ctab" :class="{ on: tab === 'personnel' }" @click="tab = 'personnel'; chargerPersonnel()"><span class="ctab-ico">👷</span>Personnel habilité</button>
+        <button class="ctab" :class="{ on: tab === 'maintenance' }" @click="tab = 'maintenance'"><span class="ctab-ico">🔧</span>Maintenance / TPM</button>
       </nav>
 
       <!-- ===================== IDENTITÉ ===================== -->
@@ -337,6 +406,71 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
           </section>
         </template>
       </div>
+
+      <!-- ===================== PERSONNEL HABILITÉ ===================== -->
+      <div v-show="tab === 'personnel'">
+        <p v-if="persoLoading" class="muted">Chargement du personnel…</p>
+        <template v-else-if="persoCharge">
+          <div class="tiles">
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ persKpi.total }}</div><div class="tile-l">Personnel affecté</div></div>
+            <div class="tile"><div class="tile-v" style="color:#15803d">{{ persKpi.ajour }}</div><div class="tile-l">Habilitations à jour</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: persKpi.avecEcart ? '#dc2626' : '#15803d' }">{{ persKpi.avecEcart }}</div><div class="tile-l">Avec écart (expiré/manquant)</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: persKpi.couverture == null ? '#94a3b8' : nivC(persKpi.couverture / 100) }">{{ persKpi.couverture == null ? '—' : Math.round(persKpi.couverture) + ' %' }}</div><div class="tile-l">Couverture formation moyenne</div></div>
+          </div>
+          <section class="card">
+            <h3 class="card-title">Personnel habilité sur l'équipement</h3>
+            <p v-if="!persHab.length" class="muted-sm">Aucun agent n'est rattaché à cet équipement dans l'organigramme (champs « équipement » / « machine »). Renseignez ces champs dans l'organigramme pour voir ici le personnel et son habilitation.</p>
+            <table v-else class="tbl">
+              <thead><tr><th>Agent</th><th>Fonction</th><th>Équipe</th><th class="r">Requises</th><th class="r">Valides</th><th class="r">Bientôt</th><th class="r">Expiré</th><th class="r">Manquant</th><th>Couverture</th></tr></thead>
+              <tbody>
+                <tr v-for="p in persHab" :key="p.id">
+                  <td><b>{{ p.nom }}</b><span v-if="p.matricule" class="dim"> · {{ p.matricule }}</span></td>
+                  <td class="dim">{{ p.fonction || '—' }}</td>
+                  <td class="dim">{{ p.equipe || '—' }}</td>
+                  <td class="r">{{ p.requises || '—' }}</td>
+                  <td class="r" style="color:#15803d;font-weight:700">{{ p.valides }}</td>
+                  <td class="r" :style="{ color: p.bientot ? '#b45309' : '#cbd5e1' }">{{ p.bientot }}</td>
+                  <td class="r" :style="{ color: p.expire ? '#dc2626' : '#cbd5e1', fontWeight: p.expire ? 700 : 400 }">{{ p.expire }}</td>
+                  <td class="r" :style="{ color: p.manquant ? '#dc2626' : '#cbd5e1', fontWeight: p.manquant ? 700 : 400 }">{{ p.manquant }}</td>
+                  <td>
+                    <div v-if="p.taux != null" class="cov"><div class="cov-bar"><span :style="{ width: Math.round(p.taux) + '%', background: nivC(p.taux / 100) }"></span></div><b :style="{ color: nivC(p.taux / 100) }">{{ Math.round(p.taux) }} %</b></div>
+                    <span v-else class="dim">Aucune exigence</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <a class="lien-detail" @click="router.push('/formations-matrice')">Matrice de formation complète →</a>
+          </section>
+          <p class="edit-note">Rattachement issu de l'organigramme (champs « équipement » et « machine »). Habilitation = formations valides ÷ formations requises pour la fonction de l'agent (validité calculée depuis la date de formation et la durée de validité).</p>
+        </template>
+      </div>
+
+      <!-- ===================== MAINTENANCE / TPM ===================== -->
+      <div v-show="tab === 'maintenance'">
+        <p v-if="!tpm.nb" class="muted">Aucune saisie TRS {{ annee }} : pas d'indicateur de maintenance pour cet équipement.</p>
+        <template v-else>
+          <div class="tiles">
+            <div class="tile"><div class="tile-v" :style="{ color: tpm.panne ? '#dc2626' : '#15803d' }">{{ fmtH(tpm.panne) }}</div><div class="tile-l">Pannes (temps)</div></div>
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ tpm.evPanne }}</div><div class="tile-l">Événements panne</div></div>
+            <div class="tile"><div class="tile-v" style="color:#4338ca">{{ fmtH(tpm.maint) }}</div><div class="tile-l">Maintenance préventive</div></div>
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ tpm.mtbf ? fmtH(tpm.mtbf) : '—' }}</div><div class="tile-l">MTBF moyen</div></div>
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ tpm.mttr ? fmtH(tpm.mttr) : '—' }}</div><div class="tile-l">MTTR moyen</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: nivC(tpm.dispo) }">{{ pct(tpm.dispo) }} %</div><div class="tile-l">Disponibilité</div></div>
+          </div>
+          <section class="card">
+            <h3 class="card-title">Disponibilité mensuelle — {{ annee }}</h3>
+            <div class="mois">
+              <div v-for="(m, i) in tpmMensuel" :key="i" class="mcol" :title="m.lib + (m.dispo != null ? ' : dispo ' + pct(m.dispo) + ' % · maint+panne ' + fmtH(m.mp) : ' : —')">
+                <span class="mval">{{ m.dispo != null ? pct(m.dispo) : '' }}</span>
+                <div class="mbars"><div class="mbar" :style="{ height: (m.dispo != null ? Math.max(2, Math.round(m.dispo / tpmMax * 100)) : 0) + '%', background: m.dispo != null ? nivC(m.dispo) : '#e2e8f0' }"></div></div>
+                <span class="mlbl">{{ m.lib }}</span>
+              </div>
+            </div>
+            <p class="edit-note">MTBF ≈ temps de fonctionnement ÷ nb d'événements de panne ; MTTR ≈ temps de panne ÷ nb d'événements. Un événement de panne = une saisie poste/jour avec panne &gt; 0 (le TRS est saisi au jour/poste). Indicateurs dérivés des arrêts saisis dans le TRS.</p>
+            <a class="lien-detail" @click="router.push('/tpm')">Page TPM — Maintenance complète →</a>
+          </section>
+        </template>
+      </div>
     </template>
   </div>
 </template>
@@ -420,6 +554,10 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
 .tbl .dim { color: #64748b; }
 .lien-detail { display: inline-block; margin-top: 12px; color: #0891b2; font-weight: 700; font-size: 13px; cursor: pointer; }
 .lien-detail:hover { text-decoration: underline; }
+.cov { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+.cov-bar { flex: 1; height: 8px; background: #f1f5f9; border-radius: 5px; overflow: hidden; }
+.cov-bar span { display: block; height: 100%; border-radius: 5px; }
+.cov b { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 820px) { .id-grid, .grid2 { grid-template-columns: 1fr; } .fgrid { grid-template-columns: 1fr; } .dl { grid-template-columns: 1fr; } }
 </style>
