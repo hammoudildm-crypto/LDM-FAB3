@@ -7,6 +7,7 @@ import { useFenetres } from './useFenetres'
 import GestionnaireFenetres from './components/GestionnaireFenetres.vue'
 import RecherchePalette from './components/RecherchePalette.vue'
 import { getAlertes, invaliderAlertes } from './alertes'
+import { chargerAcces, peutAcceder, rangDeRole } from './acces'
 
 const session = ref(null)
 const role = ref(null)
@@ -70,14 +71,15 @@ function onDbChange() {
 }
 
 const estAdmin = computed(() => role.value === 'admin')
-const peutEditer = computed(() => role.value === 'admin' || role.value === 'operateur')
-// Suppression réservée à l'admin : les opérateurs peuvent créer/modifier mais pas supprimer.
+// Édition : opérateur et au-dessus (lecture seule = consultation). Suppression :
+// admin uniquement (les niveaux intermédiaires créent/modifient sans supprimer).
+const peutEditer = computed(() => rangDeRole(role.value) >= 2)
 const peutSupprimer = computed(() => role.value === 'admin')
 provide('role', role)
 provide('peutEditer', peutEditer)
 provide('peutSupprimer', peutSupprimer)
 
-const roleLabel = computed(() => ({ admin: 'Admin', operateur: 'Opérateur', lecteur: 'Lecteur' }[role.value] || ''))
+const roleLabel = computed(() => ({ admin: 'Admin', direction: 'Direction', qualite: 'Qualité', superviseur: 'Superviseur', operateur: 'Opérateur', lecture: 'Lecture', lecteur: 'Lecture' }[role.value] || ''))
 // --- Présence temps réel : qui est en ligne ---
 const enLigne = ref([])
 let canalPresence = null
@@ -135,8 +137,11 @@ const LINK_ICONS = {
   '/qse': '<circle cx="12" cy="8" r="6"/><path d="M15.5 13.5 17 22l-5-3-5 3 1.5-8.5"/>',
   '/cadences': '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/>',
 }
-const NAV_GROUPS = MODULES
-function groupVisible(g) { return !g.admin || estAdmin.value }
+// Modules et pages filtrés selon le niveau de l'utilisateur : une page sans
+// accès disparaît du menu, un module sans page visible est masqué.
+const NAV_GROUPS = computed(() => MODULES
+  .map(g => ({ ...g, links: g.links.filter(l => peutAcceder(l[0], role.value)) }))
+  .filter(g => g.links.length))
 // Couleur d'accent de la page = couleur de son module (barre + lien actif)
 const couleurPage = computed(() => MODULE_COLOR[route.path] || '#5b9bd5')
 const estLogin = computed(() => route.path === '/login')   // page de connexion = plein écran, hors cadre
@@ -230,6 +235,7 @@ onMounted(async () => {
   if (res.error) { console.error('getSession:', res.error.message); return }
   session.value = res.data.session
   await chargerRole()
+  chargerAcces()  // config d'accès par niveau (menu filtré)
   setTimeout(() => chargerCompteurAlertes(), 2500)  // différé : ne bloque pas le premier rendu
   supabase.auth.onAuthStateChange(async (_event, s) => { session.value = s; await chargerRole(); if (s) chargerCompteurAlertes(); else { nbAlertes.value = 0; nbAlertesDanger.value = 0 } })
   autoRefreshTimer = setInterval(autoRefresh, AUTO_REFRESH_MS)
@@ -266,7 +272,7 @@ async function signOut() {
         <RouterLink to="/tableau-de-bord" class="side-link" @click="sidebarOpen = false"><span class="link-in"><span class="link-ic"><svg viewBox="0 0 24 24" v-html="LINK_ICONS['/']"></svg></span>Tableau de bord</span></RouterLink>
         <template v-if="session">
           <template v-for="g in NAV_GROUPS" :key="g.key">
-            <div v-if="groupVisible(g)" class="nav-group" :class="{ open: openGroups.has(g.key) }">
+            <div class="nav-group" :class="{ open: openGroups.has(g.key) }">
               <button class="side-group side-group-btn" :class="{ open: openGroups.has(g.key) }" @click="toggleGroup(g.key)">
                 <span class="grp-label"><span class="grp-ic"><svg viewBox="0 0 24 24" v-html="g.icon"></svg></span>{{ g.label }}</span>
                 <span class="grp-caret">▾</span>

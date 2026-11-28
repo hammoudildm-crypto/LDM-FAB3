@@ -1,10 +1,12 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { MODULES } from '../navigation.js'
 import { getEquipements } from '../referentiels'
+import { peutAcceder, chargerAcces } from '../acces'
 
 const router = useRouter()
+const role = inject('role', null)
 const ouvert = ref(false)
 const q = ref('')
 const sel = ref(0)
@@ -13,11 +15,13 @@ const liste = ref(null)
 const equipements = ref([])
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-// Toutes les pages, à plat, depuis la source de navigation unique.
-const pages = MODULES.flatMap(m => m.links.map(l => ({ type: 'page', key: 'p' + l[0], path: l[0], label: l[1], groupe: m.label, c: m.c })))
+// Toutes les pages accessibles au niveau de l'utilisateur, à plat.
+const pages = computed(() => MODULES.flatMap(m => m.links.map(l => ({ type: 'page', key: 'p' + l[0], path: l[0], label: l[1], groupe: m.label, c: m.c })))
+  .filter(p => peutAcceder(p.path, role && role.value)))
 
 async function ouvrir() {
   ouvert.value = true; q.value = ''; sel.value = 0
+  chargerAcces()
   await nextTick(); if (champ.value) champ.value.focus()
   if (!equipements.value.length) { try { equipements.value = await getEquipements() } catch (e) { /* ignore */ } }
 }
@@ -26,8 +30,8 @@ function fermer() { ouvert.value = false }
 const resultats = computed(() => {
   const term = norm(q.value.trim())
   const eqItems = equipements.value.map(e => ({ type: 'equip', key: 'e' + e.id, id: e.id, label: (e.code || '') + (e.nom ? ' — ' + e.nom : ''), groupe: 'Équipement', c: '#0891b2' }))
-  if (!term) return pages.slice(0, 8)
-  const all = [...pages, ...eqItems]
+  if (!term) return pages.value.slice(0, 8)
+  const all = [...pages.value, ...eqItems]
   const starts = [], contains = []
   for (const it of all) {
     const l = norm(it.label)

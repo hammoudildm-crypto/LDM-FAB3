@@ -2,12 +2,19 @@
 import { ref, computed, inject, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
+import { NIVEAUX, clefNiveau } from '../acces'
 
-const ROLES = [
-  { v: 'admin', l: 'Admin' },
-  { v: 'operateur', l: 'Opérateur' },
-  { v: 'lecteur', l: 'Lecteur' }
-]
+// Les 6 niveaux, du plus élevé au plus bas (admin en premier dans la liste).
+const ROLES = NIVEAUX.slice().reverse().map(n => ({ v: n.key, l: n.label, c: n.c }))
+const couleurRole = (v) => { const n = NIVEAUX.find(x => x.key === clefNiveau(v)); return n ? n.c : '#64748b' }
+const DESC = {
+  admin: "Tout, y compris la gestion des accès et des niveaux.",
+  direction: "Vision complète (pilotage, finances) ; pas d'administration.",
+  qualite: 'Qualité, réclamations, documentation, libérations.',
+  superviseur: "Supervision d'atelier et saisies d'équipe.",
+  operateur: 'Consulter + saisir / modifier les données.',
+  lecture: 'Consultation seule (aucune écriture).'
+}
 
 const role = inject('role', ref(null))
 const estAdmin = computed(() => role.value === 'admin')
@@ -73,8 +80,7 @@ async function basculerActif(u) {
   if (res.error) { erreur.value = res.error.message; return }
   await charger()
 }
-function labelRole(v) { const x = ROLES.find(z => z.v === v); return x ? x.l : v }
-function classeRole(v) { return { admin: 'r-admin', operateur: 'r-op', lecteur: 'r-lec' }[v] || 'r-lec' }
+function labelRole(v) { const x = ROLES.find(z => z.v === clefNiveau(v)); return x ? x.l : (v || '—') }
 
 onMounted(charger)
 </script>
@@ -93,10 +99,9 @@ onMounted(charger)
       <p v-if="message" class="ok">{{ message }}</p>
 
       <section class="legend">
-        <div class="leg"><span class="badge r-admin">Admin</span> Tout, y compris la gestion des accès.</div>
-        <div class="leg"><span class="badge r-op">Opérateur</span> Consulter + saisir / modifier les données.</div>
-        <div class="leg"><span class="badge r-lec">Lecteur</span> Consultation seule (aucune écriture).</div>
+        <div v-for="r in ROLES" :key="r.v" class="leg"><span class="badge" :style="{ background: r.c }">{{ r.l }}</span> {{ DESC[r.v] }}</div>
       </section>
+      <p class="niv-note">Les niveaux sont hiérarchiques : un niveau supérieur hérite des accès des niveaux inférieurs. Le détail des pages par niveau se règle dans <strong>Accès &amp; niveaux</strong>.</p>
 
       <div class="ajout-info">
         <strong>Ajouter un membre :</strong> crée son compte dans Supabase (Authentication → Users → <em>Add user</em>, avec un mot de passe et « Auto Confirm » coché). Il apparaîtra ici automatiquement — il ne te reste qu'à choisir son rôle.
@@ -125,8 +130,8 @@ onMounted(charger)
                   <span v-if="u.user_id === moiId" class="moi">(vous)</span>
                 </td>
                 <td>
-                  <span v-if="u.user_id === moiId" class="badge" :class="classeRole(u.role)">{{ labelRole(u.role) }}</span>
-                  <select v-else :value="u.role" @change="changerRole(u, $event)" class="role-select">
+                  <span v-if="u.user_id === moiId" class="badge" :style="{ background: couleurRole(u.role) }">{{ labelRole(u.role) }}</span>
+                  <select v-else :value="clefNiveau(u.role)" @change="changerRole(u, $event)" class="role-select">
                     <option v-for="r in ROLES" :key="r.v" :value="r.v">{{ r.l }}</option>
                   </select>
                 </td>
@@ -181,10 +186,8 @@ table.grid td { padding: 10px; border-bottom: 1px solid #eef2f6; }
 .role-select { font-size: 14px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1b2733; font-weight: 500; }
 .role-select:focus { outline: 2px solid #0f766e; border-color: #0f766e; }
 
-.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.r-admin { background: #0f766e; color: #fff; }
-.r-op { background: #1e40af; color: #fff; }
-.r-lec { background: #64748b; color: #fff; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; }
+.niv-note { font-size: 12.5px; color: #64748b; margin: 0 0 14px; line-height: 1.5; }
 .badge-actif { font-size: 12px; font-weight: 600; }
 .badge-actif.on { color: #166534; }
 

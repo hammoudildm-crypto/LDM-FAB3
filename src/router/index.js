@@ -1,5 +1,6 @@
 import { supabase } from '../supabase'
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { chargerAcces, peutAcceder } from '../acces'
 
 // Chargement paresseux (lazy) : chaque page est un chunk séparé, téléchargé
 // seulement quand on y accède. Évite un bundle unique de plusieurs Mo au démarrage.
@@ -46,6 +47,7 @@ const routes = [
   { path: '/reclamations', name: 'reclamations', component: () => import('../views/Reclamations.vue') },
   { path: '/audit', name: 'audit', component: () => import('../views/JournalAudit.vue') },
   { path: '/habilitations', name: 'habilitations', component: () => import('../views/Habilitations.vue'), meta: { role: 'admin' } },
+  { path: '/acces', name: 'acces', component: () => import('../views/AccesNiveaux.vue'), meta: { role: 'admin' } },
   { path: '/verification-ddl', name: 'verification-ddl', component: () => import('../views/VerificationDDL.vue') },
   { path: '/verification-ddl-cond', name: 'verification-ddl-cond', component: () => import('../views/VerificationDDLCond.vue') },
   { path: '/verification-ddl-aq', name: 'verification-ddl-aq', component: () => import('../views/VerificationDDLAQ.vue') },
@@ -100,13 +102,24 @@ async function roleCourant() {
 }
 supabase.auth.onAuthStateChange(() => { roleCache = null })   // re-vérifier après connexion ou déconnexion
 
+// Pages toujours accessibles à un utilisateur connecté (hors contrôle par niveau).
+const PAGES_LIBRES = new Set(['/', '/compte', '/login'])
+
 router.beforeEach(async (to) => {
   // Accès contrôlé : toute page exige une session, sauf la page de connexion.
   const s = await supabase.auth.getSession()
   const connecte = !!(s.data && s.data.session)
   if (!connecte && to.path !== '/login') return { path: '/login' }
   if (connecte && to.path === '/login') return { path: '/' }
-  if (to.meta && to.meta.role === 'admin' && (await roleCourant()) !== 'admin') return { path: '/' }
+  if (connecte) {
+    const r = await roleCourant()
+    if (to.meta && to.meta.role === 'admin' && r !== 'admin') return { path: '/' }
+    // Contrôle d'accès par niveau (table acces_pages + défauts du code).
+    if (!PAGES_LIBRES.has(to.path)) {
+      await chargerAcces()
+      if (!peutAcceder(to.path, r)) return { path: '/', query: { refus: to.path } }
+    }
+  }
   return true
 })
 

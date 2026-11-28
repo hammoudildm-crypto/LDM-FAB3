@@ -218,6 +218,7 @@ async function seConnecter() {
 }
 import { useRouter } from 'vue-router'
 import { MODULES } from '../navigation.js'
+import { peutAcceder, chargerAcces } from '../acces'
 
 const router = useRouter()
 function aller(p) { router.push(p) }
@@ -228,15 +229,18 @@ function toggle(i) { selected.value = selected.value === i ? null : i }
 const heure = ref('')
 let timer = null
 function maj() { heure.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
-onMounted(() => { maj(); timer = setInterval(maj, 1000) })
+onMounted(() => { maj(); timer = setInterval(maj, 1000); chargerAcces() })
 onUnmounted(() => clearInterval(timer))
 
 const S = 'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"'
 // Le rôle vient de App.vue. Les catégories marquées admin ne sont pas listées pour les autres.
 const role = inject('role', null)
-const estAdminHub = computed(() => (role && role.value) === 'admin')
 const flux = MODULES
-const fluxVisible = computed(() => flux.filter(f => !f.admin || estAdminHub.value))
+// Chaque module n'affiche que les pages accessibles au niveau de l'utilisateur ;
+// un module sans page visible disparaît.
+const fluxVisible = computed(() => flux
+  .map(f => ({ ...f, links: f.links.filter(l => peutAcceder(l[0], role && role.value)) }))
+  .filter(f => f.links.length))
 // Le rôle arrive après le premier rendu : un index hérité peut sortir des bornes.
 // Placé APRÈS fluxVisible : un watch s'exécute dès le setup, le référencer avant sa
 // déclaration lève une erreur d'initialisation et la page reste blanche.
