@@ -190,6 +190,72 @@ const impSynthese = computed(() => {
     regions: [...regions].map(r => REGION_LBL[r] || r), export: regions.has('export')
   }
 })
+
+// Export du dossier de rappel en PDF (jsPDF + autotable, import dynamique).
+const exportPDF = ref(false)
+async function exporterPDF() {
+  if (!impactLot.value) return
+  exportPDF.value = true
+  try {
+    const { jsPDF } = await import('jspdf')
+    const am = await import('jspdf-autotable')
+    const autoTable = am.default || am
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' })
+    const runTable = (opts) => { if (typeof autoTable === 'function') autoTable(doc, opts); else doc.autoTable(opts) }
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight()
+    const s = impSynthese.value, grave = s.export
+    const dstr = new Date().toLocaleDateString('fr-FR') + ' ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    const need = (yy, h = 80) => { if (yy > H - h) { doc.addPage(); return 50 } return yy }
+    // La police standard de jsPDF ne rend pas l'espace fine insécable (séparateur
+    // de milliers fr) — on la remplace par une espace normale.
+    const fmtP = (n) => fmtN(n).replace(/[  ]/g, ' ')
+    // Bandeau titre
+    doc.setFillColor(grave ? 185 : 220, grave ? 28 : 38, grave ? 28 : 38); doc.rect(0, 0, W, 66, 'F')
+    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text('DOSSIER DE RAPPEL DE LOT', 40, 30)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
+    doc.text('Lot ' + impactLot.value + (impProduit.value ? '  —  ' + impProduit.value : ''), 40, 50)
+    doc.setFontSize(9); doc.text('Édité le ' + dstr, W - 40, 30, { align: 'right' })
+    if (grave) { doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text('EXPORT CONCERNÉ', W - 40, 50, { align: 'right' }) }
+    // Synthèse
+    let y = 90
+    doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Synthèse du périmètre', 40, y)
+    runTable({
+      startY: y + 8, theme: 'grid',
+      head: [['Lots PF concernés', 'Expéditions', 'Destinations', 'Quantité distribuée', 'Export touché']],
+      body: [[String(s.lotsAffectes), String(s.expeditions), String(s.destinations), fmtP(s.quantite), grave ? 'OUI' : 'non']],
+      headStyles: { fillColor: [241, 245, 249], textColor: [51, 65, 85], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+      bodyStyles: { fontSize: 11, fontStyle: 'bold', halign: 'center' },
+      columnStyles: { 4: { textColor: grave ? [185, 28, 28] : [21, 128, 61] } }, margin: { left: 40, right: 40 }
+    })
+    y = doc.lastAutoTable.finalY + 4
+    if (s.regions.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text('Régions touchées : ' + s.regions.join(', '), 40, y + 10); y += 18 }
+    // Composants
+    y = need(y + 14); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(15, 23, 42); doc.text('Composants du lot rappelé', 40, y)
+    runTable({
+      startY: y + 8, head: [['Type', 'Désignation', 'Lot composant', 'Quantité']],
+      body: impComposants.value.length ? impComposants.value.map(c => [(TYPE_COMP[c.type_composant] || [c.type_composant])[0], c.designation_composant || '—', c.lot_composant || '—', c.quantite != null ? fmtP(c.quantite) + ' ' + (c.unite || '') : '—']) : [['—', 'Aucun composant enregistré', '—', '—']],
+      styles: { fontSize: 9, cellPadding: 4 }, headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 8 }, margin: { left: 40, right: 40 }
+    })
+    y = doc.lastAutoTable.finalY
+    // Lots partagés
+    if (impLotsPartages.value.length) {
+      y = need(y + 18); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(15, 23, 42); doc.text('Autres lots partageant un composant (périmètre élargi)', 40, y)
+      runTable({ startY: y + 8, head: [['Lot PF', 'Produit', 'Composant(s) partagé(s)']], body: impLotsPartages.value.map(l => [l.lot_pf, l.produit_pf || '—', l.partages.join(' ; ')]), styles: { fontSize: 9, cellPadding: 4 }, headStyles: { fillColor: [180, 83, 9], textColor: 255, fontSize: 8 }, margin: { left: 40, right: 40 } })
+      y = doc.lastAutoTable.finalY
+    }
+    // Expéditions
+    y = need(y + 18); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(15, 23, 42); doc.text('Expéditions à récupérer (' + impDistributions.value.length + ')', 40, y)
+    runTable({
+      startY: y + 8, head: [['Lot PF', 'Destination', 'Région', 'Quantité', 'Date']],
+      body: impDistributions.value.length ? impDistributions.value.map(d => [d.lot_pf, d.destination || '—', REGION_LBL[d.region] || d.region || '—', fmtP(d.quantite), fmtDate(d.date_expedition)]) : [['—', 'Aucune expédition enregistrée', '—', '—', '—']],
+      styles: { fontSize: 9, cellPadding: 4 }, headStyles: { fillColor: [109, 40, 217], textColor: 255, fontSize: 8 }, columnStyles: { 3: { halign: 'right' } }, margin: { left: 40, right: 40 }
+    })
+    // Pied de page
+    const pc = doc.internal.getNumberOfPages()
+    for (let i = 1; i <= pc; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(148, 163, 184); doc.text('ProdTrack — Dossier de rappel · ' + dstr, 40, H - 20); doc.text(i + ' / ' + pc, W - 40, H - 20, { align: 'right' }) }
+    doc.save('Rappel_' + String(impactLot.value).replace(/[^\w-]/g, '_') + '.pdf')
+  } catch (e) { alert('Erreur export PDF : ' + (e && e.message ? e.message : e)) } finally { exportPDF.value = false }
+}
 </script>
 
 <template>
@@ -296,6 +362,7 @@ const impSynthese = computed(() => {
         <p v-else-if="!impactLot" class="muted-sm">Saisissez le n° de lot d'un produit fini rappelé pour évaluer le périmètre : composants concernés, autres lots partageant un composant, et toutes les expéditions à récupérer.</p>
 
         <div v-else>
+          <div class="imp-actions"><button class="btn" :disabled="exportPDF" @click="exporterPDF">{{ exportPDF ? 'Génération…' : '⬇ Exporter le dossier (PDF)' }}</button></div>
           <!-- Bandeau de synthèse -->
           <div class="imp-synth" :class="{ grave: impSynthese.export }">
             <div class="is-lot"><span class="is-ico">🚨</span><div><div class="is-lot-n">Lot rappelé : {{ impactLot }}</div><div v-if="impProduit" class="is-lot-p">{{ impProduit }}</div></div></div>
@@ -454,6 +521,7 @@ const impSynthese = computed(() => {
 .ic { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 3px 5px; border-radius: 6px; opacity: .75; }
 .ic:hover { opacity: 1; background: #f1f5f9; } .ic.del:hover { background: #fee2e2; }
 .btn.danger { background: #dc2626; border-color: #dc2626; color: #fff; } .btn.danger:hover { background: #b91c1c; }
+.imp-actions { display: flex; justify-content: flex-end; margin: 2px 0 10px; }
 .imp-synth { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: linear-gradient(135deg, #fff7ed, #fef2f2); border: 1px solid #fecaca; border-left: 4px solid #f59e0b; border-radius: 12px; padding: 14px 16px; margin: 6px 0 12px; }
 .imp-synth.grave { border-left-color: #dc2626; background: linear-gradient(135deg, #fef2f2, #fee2e2); }
 .is-lot { display: flex; align-items: center; gap: 12px; } .is-ico { font-size: 26px; }
