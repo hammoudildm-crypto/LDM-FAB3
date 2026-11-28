@@ -5,6 +5,7 @@ import { supabase } from './supabase'
 import { MODULES, MODULE_COLOR, moduleDe } from './navigation.js'
 import { useFenetres } from './useFenetres'
 import GestionnaireFenetres from './components/GestionnaireFenetres.vue'
+import RecherchePalette from './components/RecherchePalette.vue'
 
 const session = ref(null)
 const role = ref(null)
@@ -16,6 +17,7 @@ provide('ouvrirFenetre', ouvrirFenetre)
 const lanceurOuvert = ref(false)
 const navRef = ref(null)
 const themeRef = ref(null)
+const palette = ref(null)
 const openMenu = ref(null)
 const sidebarOpen = ref(false)
 const sidebarMasquee = ref(false)
@@ -316,6 +318,10 @@ async function signOut() {
         <button class="burger" @click="sidebarMasquee = false; sidebarOpen = !sidebarOpen" aria-label="Menu">☰</button>
         <RouterLink to="/" class="brand-wm tb-brand" @click="sidebarOpen = false" title="Retour à l'accueil"><span class="tb-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M4 16 L10 11 L15 14 L20 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.7" fill="#fff"/><circle cx="10" cy="11" r="1.7" fill="#fff"/><circle cx="15" cy="14" r="1.7" fill="#fff"/><circle cx="20" cy="6" r="1.7" fill="#fff"/></svg></span>Prod<span class="brand-sub">Track</span></RouterLink>
         <div class="tb-spacer"></div>
+        <button v-if="session" class="tb-search" @click.stop="palette && palette.ouvrir()" title="Rechercher une page ou un équipement (⌘K)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="tb-search-txt">Rechercher</span><kbd class="tb-search-k">⌘K</kbd>
+        </button>
         <div class="tb-item" v-if="session && enLigne.length">
           <button class="tb-icon" @click.stop="presenceOuverte = !presenceOuverte" :title="enLigne.length + ' en ligne'"><span class="online-dot"></span>{{ enLigne.length }}</button>
           <div v-if="presenceOuverte" class="tb-drop">
@@ -352,6 +358,7 @@ async function signOut() {
       </main>
     </div>
     <GestionnaireFenetres />
+    <RecherchePalette ref="palette" />
     <Teleport to="body">
       <div v-if="lanceurOuvert" class="fl-back" @click="lanceurOuvert = false"></div>
       <div v-if="lanceurOuvert" class="fl-drop">
@@ -652,6 +659,10 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .fl-link:hover { backgroun
 .tb-brand { display: none; }
 .app-shell.masquee .tb-brand { display: inline-flex; }
 .tb-spacer { flex: 1; }
+.tb-search { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; margin-right: 8px; }
+.tb-search:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
+.tb-search-k { font-size: 11px; background: rgba(255,255,255,.12); border-radius: 4px; padding: 1px 6px; font-weight: 700; letter-spacing: .5px; }
+@media (max-width: 760px) { .tb-search-txt { display: none; } .tb-search { padding: 6px 9px; } }
 .tb-item { position: relative; }
 .tb-icon { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tb-icon:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
