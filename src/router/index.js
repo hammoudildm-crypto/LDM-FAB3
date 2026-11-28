@@ -51,6 +51,7 @@ const routes = [
   { path: '/suivi-triage', name: 'suivi-triage', component: () => import('../views/SuiviTriage.vue') },
   { path: '/andon', name: 'andon', component: () => import('../views/AndonLignes.vue') },
   { path: '/tpm', name: 'tpm', component: () => import('../views/TpmMaintenance.vue') },
+  { path: '/gmao', name: 'gmao', component: () => import('../views/Gmao.vue') },
   { path: '/smed', name: 'smed', component: () => import('../views/SmedChangements.vue') },
   { path: '/kaizen', name: 'kaizen', component: () => import('../views/KaizenActions.vue') },
   { path: '/avancement', name: 'avancement', component: () => import('../views/AvancementLots.vue') },
