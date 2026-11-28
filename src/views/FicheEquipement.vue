@@ -198,6 +198,93 @@ const tpmMensuel = computed(() => {
 })
 const tpmMax = computed(() => Math.max(0.01, ...tpmMensuel.value.map(m => m.dispo || 0)))
 
+// ===== QUALIFICATION & MÉTROLOGIE + DOCUMENTS (Phase 3) =====
+function fmtDateFr(d) { if (!d) return '—'; const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t.getTime()) ? String(d) : t.toLocaleDateString('fr-FR') }
+function statutEch(d) { if (!d) return { label: 'Permanent', c: '#475569', bg: '#f1f5f9' }; const ds = String(d).slice(0, 10); if (ds < today) return { label: 'Expiré', c: '#b91c1c', bg: '#fee2e2' }; if (ds <= dans60) return { label: 'Bientôt', c: '#b45309', bg: '#fef3c7' }; return { label: 'Valide', c: '#15803d', bg: '#dcfce7' } }
+const QUAL_TYPES = { QI: 'QI — Qualification installation', QO: 'QO — Qualification opérationnelle', QP: 'QP — Qualification performance', requalification: 'Requalification périodique', validation_nettoyage: 'Validation de nettoyage' }
+const DOC_CATS = { notice: 'Notice constructeur', mode_operatoire: 'Mode opératoire', nettoyage: 'Instruction de nettoyage', schema: 'Schéma / plan technique', certificat: 'Certificat', qualification: 'Rapport de qualification', autre: 'Autre' }
+
+const upLoading = ref(false)
+async function uploadFichier(file, dossier) {
+  const safe = String(file.name || 'fichier').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60)
+  const path = idEquip.value + '/' + dossier + '/' + Date.now() + '_' + safe
+  const { error } = await supabase.storage.from('equipements').upload(path, file, { upsert: false, cacheControl: '3600' })
+  if (error) throw error
+  return supabase.storage.from('equipements').getPublicUrl(path).data.publicUrl
+}
+async function choisirEtUploader(e, dossier) {
+  const f = e.target.files && e.target.files[0]; e.target.value = ''
+  if (!f) return null
+  upLoading.value = true
+  try { return await uploadFichier(f, dossier) } catch (err) { alert('Téléversement échoué : ' + err.message); return null } finally { upLoading.value = false }
+}
+async function photoUpload(e) { const u = await choisirEtUploader(e, 'photos'); if (u) form.photo_url = u }
+async function planUpload(e) { const u = await choisirEtUploader(e, 'plans'); if (u) form.plan_url = u }
+
+// --- Qualifications + instruments ---
+const qualCharge = ref(false), qualLoading = ref(false)
+const qualifs = ref([]), instruments = ref([])
+async function chargerQualif() {
+  if (qualCharge.value || qualLoading.value) return
+  qualLoading.value = true
+  const [rq, ri] = await Promise.all([
+    fetchAllPaged(() => supabase.from('equipement_qualifications').select('*').eq('equipement_id', idEquip.value).eq('actif', true)),
+    fetchAllPaged(() => supabase.from('equipement_instruments').select('*').eq('equipement_id', idEquip.value).eq('actif', true))
+  ])
+  qualifs.value = (rq || []).sort((a, b) => String(b.date_realisation || '').localeCompare(String(a.date_realisation || '')))
+  instruments.value = (ri || []).sort((a, b) => String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'))
+  qualCharge.value = true; qualLoading.value = false
+}
+const qualKpi = computed(() => {
+  const ech = (arr) => arr.filter(x => { const l = statutEch(x.date_echeance).label; return l === 'Expiré' || l === 'Bientôt' }).length
+  return { nbQ: qualifs.value.length, qEch: ech(qualifs.value), nbI: instruments.value.length, iEch: ech(instruments.value) }
+})
+const qForm = reactive({ id: null, type: 'QI', reference: '', date_realisation: '', date_echeance: '', document_url: '', observations: '' })
+const qOpen = ref(false)
+function qNouveau() { Object.assign(qForm, { id: null, type: 'QI', reference: '', date_realisation: '', date_echeance: '', document_url: '', observations: '' }); qOpen.value = true }
+function qEditer(r) { Object.assign(qForm, { id: r.id, type: r.type || 'QI', reference: r.reference || '', date_realisation: r.date_realisation || '', date_echeance: r.date_echeance || '', document_url: r.document_url || '', observations: r.observations || '' }); qOpen.value = true }
+async function qUpload(e) { const u = await choisirEtUploader(e, 'qualifications'); if (u) qForm.document_url = u }
+async function qEnregistrer() {
+  const row = { equipement_id: String(idEquip.value), type: qForm.type, reference: qForm.reference || null, date_realisation: qForm.date_realisation || null, date_echeance: qForm.date_echeance || null, document_url: qForm.document_url || null, observations: qForm.observations || null }
+  const r = qForm.id ? await supabase.from('equipement_qualifications').update(row).eq('id', qForm.id) : await supabase.from('equipement_qualifications').insert(row)
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  qOpen.value = false; qualCharge.value = false; await chargerQualif()
+}
+async function qSupprimer(r) { if (!confirm('Supprimer cette qualification ?')) return; await supabase.from('equipement_qualifications').update({ actif: false }).eq('id', r.id); qualCharge.value = false; await chargerQualif() }
+
+const iForm = reactive({ id: null, nom: '', repere: '', plage: '', date_etalonnage: '', date_echeance: '', certificat_url: '' })
+const iOpen = ref(false)
+function iNouveau() { Object.assign(iForm, { id: null, nom: '', repere: '', plage: '', date_etalonnage: '', date_echeance: '', certificat_url: '' }); iOpen.value = true }
+function iEditer(r) { Object.assign(iForm, { id: r.id, nom: r.nom || '', repere: r.repere || '', plage: r.plage || '', date_etalonnage: r.date_etalonnage || '', date_echeance: r.date_echeance || '', certificat_url: r.certificat_url || '' }); iOpen.value = true }
+async function iUpload(e) { const u = await choisirEtUploader(e, 'instruments'); if (u) iForm.certificat_url = u }
+async function iEnregistrer() {
+  const row = { equipement_id: String(idEquip.value), nom: iForm.nom || null, repere: iForm.repere || null, plage: iForm.plage || null, date_etalonnage: iForm.date_etalonnage || null, date_echeance: iForm.date_echeance || null, certificat_url: iForm.certificat_url || null }
+  const r = iForm.id ? await supabase.from('equipement_instruments').update(row).eq('id', iForm.id) : await supabase.from('equipement_instruments').insert(row)
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  iOpen.value = false; qualCharge.value = false; await chargerQualif()
+}
+async function iSupprimer(r) { if (!confirm('Supprimer cet instrument ?')) return; await supabase.from('equipement_instruments').update({ actif: false }).eq('id', r.id); qualCharge.value = false; await chargerQualif() }
+
+// --- Documents ---
+const docsCharge = ref(false), docsLoading = ref(false), documents = ref([])
+async function chargerDocs() {
+  if (docsCharge.value || docsLoading.value) return
+  docsLoading.value = true
+  const r = await fetchAllPaged(() => supabase.from('equipement_documents').select('*').eq('equipement_id', idEquip.value).eq('actif', true))
+  documents.value = (r || []).sort((a, b) => String(b.date_ajout || '').localeCompare(String(a.date_ajout || '')))
+  docsCharge.value = true; docsLoading.value = false
+}
+const dForm = reactive({ titre: '', categorie: 'notice', url: '' })
+const dOpen = ref(false)
+async function dUpload(e) { const f = e.target.files && e.target.files[0]; const nom = f ? f.name : ''; const u = await choisirEtUploader(e, 'documents'); if (u) { dForm.url = u; if (!dForm.titre) dForm.titre = nom.replace(/\.[^.]+$/, '') } }
+async function dEnregistrer() {
+  if (!dForm.url) { alert('Ajoutez un fichier ou une URL.'); return }
+  const r = await supabase.from('equipement_documents').insert({ equipement_id: String(idEquip.value), titre: dForm.titre || 'Document', categorie: dForm.categorie, url: dForm.url })
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  Object.assign(dForm, { titre: '', categorie: 'notice', url: '' }); dOpen.value = false; docsCharge.value = false; await chargerDocs()
+}
+async function dSupprimer(r) { if (!confirm('Supprimer ce document ?')) return; await supabase.from('equipement_documents').update({ actif: false }).eq('id', r.id); docsCharge.value = false; await chargerDocs() }
+
 const titre = computed(() => equipement.value ? (equipement.value.code + (equipement.value.nom ? ' — ' + equipement.value.nom : '')) : 'Fiche équipement')
 const sousTitre = computed(() => { const e = equipement.value; if (!e) return ''; return [atelierNom.value, e.type].filter(Boolean).join(' · ') })
 
@@ -250,6 +337,8 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
         <button class="ctab" :class="{ on: tab === 'trs' }" @click="tab = 'trs'"><span class="ctab-ico">📈</span>Performance TRS</button>
         <button class="ctab" :class="{ on: tab === 'personnel' }" @click="tab = 'personnel'; chargerPersonnel()"><span class="ctab-ico">👷</span>Personnel habilité</button>
         <button class="ctab" :class="{ on: tab === 'maintenance' }" @click="tab = 'maintenance'"><span class="ctab-ico">🔧</span>Maintenance / TPM</button>
+        <button class="ctab" :class="{ on: tab === 'qualif' }" @click="tab = 'qualif'; chargerQualif()"><span class="ctab-ico">✅</span>Qualification &amp; métrologie</button>
+        <button class="ctab" :class="{ on: tab === 'documents' }" @click="tab = 'documents'; chargerDocs()"><span class="ctab-ico">📎</span>Documents</button>
       </nav>
 
       <!-- ===================== IDENTITÉ ===================== -->
@@ -342,11 +431,11 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
             <label>Salle<input v-model="form.salle" /></label>
             <label class="full">Utilités requises<input v-model="form.utilites" placeholder="air comprimé, eau purifiée, vapeur, vide, azote…" /></label>
             <label class="full">Formats / outillages compatibles<input v-model="form.formats_compatibles" /></label>
-            <label class="full">Photo (URL)<input v-model="form.photo_url" placeholder="https://…" /></label>
-            <label class="full">Plan d'implantation (URL)<input v-model="form.plan_url" placeholder="https://…" /></label>
+            <label class="full">Photo<span class="upl"><input v-model="form.photo_url" placeholder="https://… ou téléverser un fichier" /><input type="file" accept="image/*" @change="photoUpload" /></span></label>
+            <label class="full">Plan d'implantation<span class="upl"><input v-model="form.plan_url" placeholder="https://… ou téléverser un fichier" /><input type="file" accept="image/*,application/pdf" @change="planUpload" /></span></label>
             <label class="full">Observations<textarea v-model="form.observations" rows="3"></textarea></label>
           </div>
-          <p class="edit-note">L'upload direct des photos et plans (sans URL) arrivera avec l'onglet Documents (phase suivante).</p>
+          <p class="edit-note">{{ upLoading ? 'Téléversement en cours…' : 'Téléversez la photo/plan ou collez une URL. Les fichiers sont stockés dans Supabase (bucket « equipements »).' }}</p>
         </div>
       </div>
 
@@ -471,6 +560,107 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
           </section>
         </template>
       </div>
+
+      <!-- ===================== QUALIFICATION & MÉTROLOGIE ===================== -->
+      <div v-show="tab === 'qualif'">
+        <p v-if="qualLoading" class="muted">Chargement…</p>
+        <template v-else-if="qualCharge">
+          <div class="tiles">
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ qualKpi.nbQ }}</div><div class="tile-l">Qualifications</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: qualKpi.qEch ? '#dc2626' : '#15803d' }">{{ qualKpi.qEch }}</div><div class="tile-l">Qualif. à échéance</div></div>
+            <div class="tile"><div class="tile-v" style="color:#0f172a">{{ qualKpi.nbI }}</div><div class="tile-l">Instruments suivis</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: qualKpi.iEch ? '#dc2626' : '#15803d' }">{{ qualKpi.iEch }}</div><div class="tile-l">Étalonnages à échéance</div></div>
+          </div>
+
+          <section class="card">
+            <div class="sec-head"><h3 class="card-title" style="margin:0">Qualifications (QI / QO / QP)</h3><button class="btn primary sm" @click="qNouveau">+ Ajouter</button></div>
+            <div v-if="qOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Type<select v-model="qForm.type"><option v-for="(l, k) in QUAL_TYPES" :key="k" :value="k">{{ l }}</option></select></label>
+                <label>Référence / protocole<input v-model="qForm.reference" /></label>
+                <label>Date de réalisation<input type="date" v-model="qForm.date_realisation" /></label>
+                <label>Échéance (requalif.)<input type="date" v-model="qForm.date_echeance" /></label>
+                <label class="full">Observations<input v-model="qForm.observations" /></label>
+                <label class="full">Document<span class="upl"><input type="file" @change="qUpload" /><a v-if="qForm.document_url" :href="qForm.document_url" target="_blank" class="lk-txt">voir le fichier</a></span></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="qOpen = false">Annuler</button><button class="btn primary sm" :disabled="upLoading" @click="qEnregistrer">{{ upLoading ? 'Téléversement…' : 'Enregistrer' }}</button></div>
+            </div>
+            <table v-if="qualifs.length" class="tbl">
+              <thead><tr><th>Type</th><th>Référence</th><th>Réalisée</th><th>Échéance</th><th>Statut</th><th>Doc</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="q in qualifs" :key="q.id">
+                  <td><b>{{ (q.type || '—').toUpperCase().startsWith('Q') ? q.type.toUpperCase() : (QUAL_TYPES[q.type] || q.type) }}</b></td>
+                  <td class="dim">{{ q.reference || '—' }}</td>
+                  <td>{{ fmtDateFr(q.date_realisation) }}</td>
+                  <td>{{ fmtDateFr(q.date_echeance) }}</td>
+                  <td><span class="badge" :style="{ color: statutEch(q.date_echeance).c, background: statutEch(q.date_echeance).bg }">{{ statutEch(q.date_echeance).label }}</span></td>
+                  <td><a v-if="q.document_url" :href="q.document_url" target="_blank" class="lk">📄</a><span v-else class="dim">—</span></td>
+                  <td class="r nowrap"><button class="ic" @click="qEditer(q)" title="Éditer">✎</button><button class="ic del" @click="qSupprimer(q)" title="Supprimer">🗑</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="muted-sm">Aucune qualification enregistrée. Ajoutez QI / QO / QP, requalification ou validation de nettoyage.</p>
+          </section>
+
+          <section class="card">
+            <div class="sec-head"><h3 class="card-title" style="margin:0">Métrologie — instruments de mesure</h3><button class="btn primary sm" @click="iNouveau">+ Ajouter</button></div>
+            <div v-if="iOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Instrument<input v-model="iForm.nom" placeholder="Manomètre, Balance, Sonde T°…" /></label>
+                <label>Repère / tag<input v-model="iForm.repere" /></label>
+                <label>Plage de mesure<input v-model="iForm.plage" /></label>
+                <label>Date d'étalonnage<input type="date" v-model="iForm.date_etalonnage" /></label>
+                <label>Échéance<input type="date" v-model="iForm.date_echeance" /></label>
+                <label class="full">Certificat<span class="upl"><input type="file" @change="iUpload" /><a v-if="iForm.certificat_url" :href="iForm.certificat_url" target="_blank" class="lk-txt">voir le fichier</a></span></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="iOpen = false">Annuler</button><button class="btn primary sm" :disabled="upLoading" @click="iEnregistrer">{{ upLoading ? 'Téléversement…' : 'Enregistrer' }}</button></div>
+            </div>
+            <table v-if="instruments.length" class="tbl">
+              <thead><tr><th>Instrument</th><th>Repère</th><th>Plage</th><th>Étalonné</th><th>Échéance</th><th>Statut</th><th>Cert.</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="it in instruments" :key="it.id">
+                  <td><b>{{ it.nom || '—' }}</b></td>
+                  <td class="dim">{{ it.repere || '—' }}</td>
+                  <td class="dim">{{ it.plage || '—' }}</td>
+                  <td>{{ fmtDateFr(it.date_etalonnage) }}</td>
+                  <td>{{ fmtDateFr(it.date_echeance) }}</td>
+                  <td><span class="badge" :style="{ color: statutEch(it.date_echeance).c, background: statutEch(it.date_echeance).bg }">{{ statutEch(it.date_echeance).label }}</span></td>
+                  <td><a v-if="it.certificat_url" :href="it.certificat_url" target="_blank" class="lk">📄</a><span v-else class="dim">—</span></td>
+                  <td class="r nowrap"><button class="ic" @click="iEditer(it)" title="Éditer">✎</button><button class="ic del" @click="iSupprimer(it)" title="Supprimer">🗑</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="muted-sm">Aucun instrument de mesure suivi.</p>
+          </section>
+        </template>
+      </div>
+
+      <!-- ===================== DOCUMENTS ===================== -->
+      <div v-show="tab === 'documents'">
+        <p v-if="docsLoading" class="muted">Chargement…</p>
+        <template v-else-if="docsCharge">
+          <section class="card">
+            <div class="sec-head"><h3 class="card-title" style="margin:0">Documents de l'équipement</h3><button class="btn primary sm" @click="dOpen = !dOpen">+ Ajouter</button></div>
+            <div v-if="dOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Titre<input v-model="dForm.titre" /></label>
+                <label>Catégorie<select v-model="dForm.categorie"><option v-for="(l, k) in DOC_CATS" :key="k" :value="k">{{ l }}</option></select></label>
+                <label class="full">Fichier<span class="upl"><input type="file" @change="dUpload" /><span v-if="dForm.url" class="ok-txt">✓ fichier prêt</span></span></label>
+                <label class="full">ou URL externe<input v-model="dForm.url" placeholder="https://…" /></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="dOpen = false">Annuler</button><button class="btn primary sm" :disabled="upLoading" @click="dEnregistrer">{{ upLoading ? 'Téléversement…' : 'Enregistrer' }}</button></div>
+            </div>
+            <div v-if="documents.length" class="doclist">
+              <div v-for="d in documents" :key="d.id" class="docrow">
+                <span class="doc-ic">📄</span>
+                <div class="doc-main"><a :href="d.url" target="_blank" class="doc-t">{{ d.titre }}</a><div class="doc-meta"><span class="doc-cat">{{ DOC_CATS[d.categorie] || d.categorie }}</span><span v-if="d.date_ajout" class="dim"> · {{ fmtDateFr(d.date_ajout) }}</span></div></div>
+                <button class="ic del" @click="dSupprimer(d)" title="Supprimer">🗑</button>
+              </div>
+            </div>
+            <p v-else class="muted-sm">Aucun document. Ajoutez la notice constructeur, les modes opératoires, instructions de nettoyage, schémas, certificats…</p>
+          </section>
+        </template>
+      </div>
     </template>
   </div>
 </template>
@@ -559,5 +749,35 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
 .cov-bar span { display: block; height: 100%; border-radius: 5px; }
 .cov b { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 820px) { .id-grid, .grid2 { grid-template-columns: 1fr; } .fgrid { grid-template-columns: 1fr; } .dl { grid-template-columns: 1fr; } }
+/* Phase 3 : qualif / docs */
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.btn.sm { padding: 6px 12px; font-size: 12.5px; }
+.miniform { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+.mf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 14px; }
+.mf-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #475569; }
+.mf-grid label.full { grid-column: 1 / -1; }
+.mf-grid input, .mf-grid select { font: inherit; font-size: 13.5px; font-weight: 500; color: #1b2733; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+.mf-act { display: flex; justify-content: flex-end; gap: 9px; margin-top: 12px; }
+.upl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.upl input[type=file] { font-size: 12px; font-weight: 500; }
+.lk-txt { color: #0891b2; font-weight: 700; font-size: 12px; }
+.ok-txt { color: #15803d; font-weight: 700; font-size: 12px; }
+.badge { font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.lk { text-decoration: none; font-size: 15px; }
+.nowrap { white-space: nowrap; }
+.ic { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 3px 5px; border-radius: 6px; opacity: .75; }
+.ic:hover { opacity: 1; background: #f1f5f9; }
+.ic.del:hover { background: #fee2e2; }
+.dim.sm { font-size: 11px; }
+.doclist { display: flex; flex-direction: column; gap: 8px; }
+.docrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.docrow:hover { border-color: #cbd5e1; background: #f8fafc; }
+.doc-ic { font-size: 18px; }
+.doc-main { flex: 1; min-width: 0; }
+.doc-t { font-size: 14px; font-weight: 700; color: #0f172a; text-decoration: none; }
+.doc-t:hover { color: #0891b2; text-decoration: underline; }
+.doc-meta { font-size: 11.5px; color: #94a3b8; margin-top: 1px; }
+.doc-cat { color: #0e7490; font-weight: 700; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 5px; padding: 1px 7px; }
+
+@media (max-width: 820px) { .id-grid, .grid2 { grid-template-columns: 1fr; } .fgrid, .mf-grid { grid-template-columns: 1fr; } .dl { grid-template-columns: 1fr; } }
 </style>
