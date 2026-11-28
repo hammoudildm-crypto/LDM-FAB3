@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader.vue'
 import MiniChart from '../components/MiniChart.vue'
 import { ICONS, TINTS } from '../icons.js'
 import { LOGO_HTML } from '../logo'
+import { getCadences } from '../referentiels'
 
 // Modèles téléchargeables (hébergés dans public/modeles/)
 const MODELES_BASE = import.meta.env.BASE_URL + 'modeles/'
@@ -40,7 +41,7 @@ async function charger() {
   // Chargements paginés : trs_postes (période) ET cadences_produit peuvent dépasser 1000 lignes.
   // Sans pagination -> postes tronqués et/ou cadences manquantes -> Performance/TRS à 0 % à tort.
   postes.value = await fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom), produits(code_pf, designation)').eq('actif', true).gte('date', du.value).lte('date', au.value))
-  cadences.value = await fetchAllPaged(() => supabase.from('cadences_produit').select('*'))
+  cadences.value = await getCadences()
   const ro = await supabase.from('equipements').select('id, objectif_trs').eq('actif', true)
   if (!ro.error) { colObjectif.value = true; const m = {}; for (const e of ro.data || []) m[e.id] = e.objectif_trs; objectifs.value = m }
   else colObjectif.value = false

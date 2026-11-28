@@ -24,8 +24,12 @@ function charge(cle, make) {
 }
 
 export function getEquipements() { return charge('equipements', () => supabase.from('equipements').select('*').eq('actif', true)) }
-export function getAteliers() { return charge('ateliers', () => supabase.from('ateliers').select('id, code, nom')) }
+export function getAteliers() { return charge('ateliers', () => supabase.from('ateliers').select('*')) }
 export function getProduits() { return charge('produits', () => supabase.from('produits').select('*').eq('actif', true)) }
+// Table complète des cadences (toutes lignes, toutes colonnes) — pour les pages
+// d'analyse qui chargent l'ensemble des cadences. Ne pas utiliser pour un filtre
+// par équipement (requête différente).
+export function getCadences() { return charge('cadences', () => supabase.from('cadences_produit').select('*')) }
 
 // Vider le cache (tout, ou une seule clé) après une modification du référentiel.
 export function invalider(cle) { if (cle) delete cache[cle]; else for (const k in cache) delete cache[k] }

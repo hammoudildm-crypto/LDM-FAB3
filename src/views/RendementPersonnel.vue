@@ -4,6 +4,7 @@ import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
 import MiniChart from '../components/MiniChart.vue'
 import { LOGO_HTML } from '../logo'
+import { getCadences } from '../referentiels'
 
 // Performance du personnel : on relie chaque saisie TRS à la personne (Fait par /
 // Vérifié par / Superviseur de shift) et on calcule son rendement, son TRS (global
@@ -48,7 +49,7 @@ async function charger() {
   chargement.value = true; msg.value = ''
   // Chargements paginés : trs_postes (période) ET cadences_produit peuvent dépasser 1000 lignes.
   postes.value = await fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom)').eq('actif', true).gte('date', du.value).lte('date', au.value))
-  cadences.value = await fetchAllPaged(() => supabase.from('cadences_produit').select('*'))
+  cadences.value = await getCadences()
   const ro = await supabase.from('organigramme').select('*'); if (!ro.error) personnel.value = ro.data || []
   const ra = await supabase.from('ateliers').select('id, code, nom').order('nom'); if (!ra.error) ateliers.value = ra.data || []
   const rp = await supabase.from('produits').select('id, unites_par_boite, poids_unitaire_mg, taille_lot'); if (!rp.error) produits.value = rp.data || []

@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import { useRoute, useRouter } from 'vue-router'
+import { getEquipements, getProduits, getCadences } from '../referentiels'
 
 const route = useRoute()
 const router = useRouter()
@@ -72,9 +73,9 @@ function heuresProduit(pid, boites) {
 async function charger() {
   chargement.value = true
   const [re, rp, rc, rt, rpl, rof] = await Promise.all([
-    fetchAllPaged(() => supabase.from('equipements').select('*').eq('actif', true)),
-    fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, unites_par_boite, taille_lot, poids_lot_kg, poids_unitaire_mg').eq('actif', true)),
-    fetchAllPaged(() => supabase.from('cadences_produit').select('*')),
+    getEquipements(),
+    getProduits(),
+    getCadences(),
     fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom), produits(code_pf, designation)').gte('date', annee.value + '-01-01').lte('date', annee.value + '-12-31')),
     fetchAllPaged(() => supabase.from('plan_production').select('produit_id, annee, mois, quantite_planifiee').eq('annee', annee.value)),
     fetchAllPaged(() => supabase.from('ordres_fabrication').select('produit_id, boites_fabriquees, date_fin_fabrication, statut'))
