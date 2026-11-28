@@ -1,0 +1,266 @@
+<script setup>
+import { ref, reactive, computed, onMounted } from 'vue'
+import { supabase } from '../supabase'
+import PageHeader from '../components/PageHeader.vue'
+
+const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d }
+async function fetchAllPaged(make) { const page = 1000; let from = 0, all = []; while (true) { const { data, error } = await make().range(from, from + page - 1); if (error || !data || !data.length) break; all = all.concat(data); if (data.length < page) break; from += page } return all }
+const today = new Date().toISOString().slice(0, 10)
+function fmtDate(d) { if (!d) return '—'; const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t.getTime()) ? String(d) : t.toLocaleDateString('fr-FR') }
+function fmtN(n) { return num(n).toLocaleString('fr-FR') }
+
+const TYPE_COMP = { matiere_premiere: ['Matière première', '#0f766e', '#ccfbf1'], article_cond: ['Article de cond.', '#4338ca', '#eef2ff'], semi_ouvre: ['Semi-ouvré', '#b45309', '#fef3c7'] }
+const REGION = { local: 'Local', national: 'National', export: 'Export' }
+const FORMAT_S = { datamatrix_gs1: 'DataMatrix GS1', qr: 'QR Code', autre: 'Autre' }
+const STATUT_S = { en_cours: ['En cours', '#1d4ed8', '#dbeafe'], agrege: ['Agrégé', '#6d28d9', '#ede9fe'], exporte: ['Exporté', '#15803d', '#dcfce7'], bloque: ['Bloqué', '#b91c1c', '#fee2e2'] }
+
+const tab = ref('geneal')
+onMounted(() => { chargerGeneal() })
+
+// ---------- GÉNÉALOGIE ----------
+const genCharge = ref(false), genLoading = ref(false)
+const composantsAll = ref([]), distributionsAll = ref([])
+async function chargerGeneal() {
+  if (genCharge.value || genLoading.value) return
+  genLoading.value = true
+  const [rc, rd] = await Promise.all([
+    fetchAllPaged(() => supabase.from('lot_genealogie').select('*').eq('actif', true)),
+    fetchAllPaged(() => supabase.from('lot_distribution').select('*').eq('actif', true))
+  ])
+  composantsAll.value = rc || []; distributionsAll.value = rd || []
+  genCharge.value = true; genLoading.value = false
+}
+const lotsConnus = computed(() => [...new Set([...composantsAll.value.map(c => c.lot_pf), ...distributionsAll.value.map(d => d.lot_pf)].filter(Boolean))].sort())
+const lotSel = ref('')
+const lotInput = ref('')
+function explorer() { lotSel.value = lotInput.value.trim() }
+const composants = computed(() => composantsAll.value.filter(c => c.lot_pf === lotSel.value))
+const distributions = computed(() => distributionsAll.value.filter(d => d.lot_pf === lotSel.value))
+const produitPf = computed(() => { const c = composants.value.find(x => x.produit_pf); return c ? c.produit_pf : '' })
+const genKpi = computed(() => ({ lots: lotsConnus.value.length, composants: composantsAll.value.length, distributions: distributionsAll.value.length }))
+
+const cForm = reactive({ type_composant: 'matiere_premiere', lot_composant: '', designation_composant: '', quantite: '', unite: 'kg', produit_pf: '' })
+const cOpen = ref(false)
+function cNouveau() { Object.assign(cForm, { type_composant: 'matiere_premiere', lot_composant: '', designation_composant: '', quantite: '', unite: 'kg', produit_pf: produitPf.value || '' }); cOpen.value = true }
+async function cEnregistrer() {
+  if (!lotSel.value) { alert('Sélectionnez d\'abord un lot PF.'); return }
+  if (!cForm.lot_composant && !cForm.designation_composant) { alert('Renseignez le lot ou la désignation du composant.'); return }
+  const r = await supabase.from('lot_genealogie').insert({ lot_pf: lotSel.value, produit_pf: cForm.produit_pf || produitPf.value || null, type_composant: cForm.type_composant, lot_composant: cForm.lot_composant || null, designation_composant: cForm.designation_composant || null, quantite: cForm.quantite === '' ? null : num(cForm.quantite), unite: cForm.unite || null })
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  cOpen.value = false; genCharge.value = false; await chargerGeneal()
+}
+async function cSupprimer(c) { if (!confirm('Supprimer ce lien ?')) return; await supabase.from('lot_genealogie').update({ actif: false }).eq('id', c.id); genCharge.value = false; await chargerGeneal() }
+
+const dForm = reactive({ destination: '', region: 'national', quantite: '', date_expedition: today })
+const dOpen = ref(false)
+function dNouveau() { Object.assign(dForm, { destination: '', region: 'national', quantite: '', date_expedition: today }); dOpen.value = true }
+async function dEnregistrer() {
+  if (!lotSel.value) { alert('Sélectionnez d\'abord un lot PF.'); return }
+  if (!dForm.destination) { alert('Renseignez la destination.'); return }
+  const r = await supabase.from('lot_distribution').insert({ lot_pf: lotSel.value, destination: dForm.destination, region: dForm.region, quantite: dForm.quantite === '' ? null : num(dForm.quantite), date_expedition: dForm.date_expedition || null })
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  dOpen.value = false; genCharge.value = false; await chargerGeneal()
+}
+async function dSupprimer(d) { if (!confirm('Supprimer cette expédition ?')) return; await supabase.from('lot_distribution').update({ actif: false }).eq('id', d.id); genCharge.value = false; await chargerGeneal() }
+
+// ---------- SÉRIALISATION ----------
+const serCharge = ref(false), serLoading = ref(false), serials = ref([])
+async function chargerSer() {
+  if (serCharge.value || serLoading.value) return
+  serLoading.value = true
+  const r = await fetchAllPaged(() => supabase.from('serialisation').select('*').eq('actif', true))
+  serials.value = (r || []).sort((a, b) => String(b.date_serialisation || '').localeCompare(String(a.date_serialisation || '')) || b.id - a.id)
+  serCharge.value = true; serLoading.value = false
+}
+const serKpi = computed(() => { const l = serials.value; return { lots: l.length, unites: l.reduce((s, x) => s + num(x.nb_unites), 0), exportes: l.filter(x => x.statut === 'exporte').length } })
+const sForm = reactive({ id: null, lot_pf: '', produit: '', nb_unites: '', serie_debut: '', serie_fin: '', format: 'datamatrix_gs1', statut: 'en_cours', date_serialisation: today, hub_notifie: false })
+const sOpen = ref(false)
+function sNouveau() { Object.assign(sForm, { id: null, lot_pf: '', produit: '', nb_unites: '', serie_debut: '', serie_fin: '', format: 'datamatrix_gs1', statut: 'en_cours', date_serialisation: today, hub_notifie: false }); sOpen.value = true }
+function sEditer(s) { Object.assign(sForm, { id: s.id, lot_pf: s.lot_pf || '', produit: s.produit || '', nb_unites: s.nb_unites ?? '', serie_debut: s.serie_debut || '', serie_fin: s.serie_fin || '', format: s.format || 'datamatrix_gs1', statut: s.statut || 'en_cours', date_serialisation: s.date_serialisation || today, hub_notifie: !!s.hub_notifie }); sOpen.value = true }
+async function sEnregistrer() {
+  if (!sForm.lot_pf) { alert('Renseignez le lot.'); return }
+  const row = { lot_pf: sForm.lot_pf, produit: sForm.produit || null, nb_unites: sForm.nb_unites === '' ? null : num(sForm.nb_unites), serie_debut: sForm.serie_debut || null, serie_fin: sForm.serie_fin || null, format: sForm.format, statut: sForm.statut, date_serialisation: sForm.date_serialisation || null, hub_notifie: !!sForm.hub_notifie }
+  const r = sForm.id ? await supabase.from('serialisation').update(row).eq('id', sForm.id) : await supabase.from('serialisation').insert(row)
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  sOpen.value = false; serCharge.value = false; await chargerSer()
+}
+async function sSupprimer(s) { if (!confirm('Supprimer cet enregistrement ?')) return; await supabase.from('serialisation').update({ actif: false }).eq('id', s.id); serCharge.value = false; await chargerSer() }
+</script>
+
+<template>
+  <div class="trac">
+    <PageHeader title="Traçabilité & généalogie" tone="violet" subtitle="Généalogie amont↔aval des lots (composants et distribution) et sérialisation track & trace." />
+
+    <nav class="ctab-bar">
+      <button class="ctab" :class="{ on: tab === 'geneal' }" @click="tab = 'geneal'; chargerGeneal()"><span>🧬</span>Généalogie des lots</button>
+      <button class="ctab" :class="{ on: tab === 'serial' }" @click="tab = 'serial'; chargerSer()"><span>🔖</span>Sérialisation</button>
+    </nav>
+
+    <!-- ===== GÉNÉALOGIE ===== -->
+    <div v-show="tab === 'geneal'">
+      <div class="tiles">
+        <div class="tile"><div class="tile-v">{{ genKpi.lots }}</div><div class="tile-l">Lots tracés</div></div>
+        <div class="tile"><div class="tile-v">{{ genKpi.composants }}</div><div class="tile-l">Liens composants</div></div>
+        <div class="tile"><div class="tile-v">{{ genKpi.distributions }}</div><div class="tile-l">Expéditions</div></div>
+      </div>
+      <section class="card">
+        <div class="lot-pick">
+          <input v-model="lotInput" list="dl-lots" class="f-in big" type="search" placeholder="N° de lot PF à explorer…" @keyup.enter="explorer" />
+          <datalist id="dl-lots"><option v-for="l in lotsConnus" :key="l" :value="l" /></datalist>
+          <button class="btn primary" @click="explorer">Explorer</button>
+        </div>
+
+        <p v-if="genLoading" class="muted-sm">Chargement…</p>
+        <p v-else-if="!lotSel" class="muted-sm">Saisissez un n° de lot de produit fini pour voir sa généalogie (composants en amont, distribution en aval).</p>
+
+        <div v-else class="arbre">
+          <!-- Amont -->
+          <div class="niveau">
+            <div class="niv-head amont"><span>⬆ Composants (amont)</span><button class="btn sm" @click="cNouveau">+ composant</button></div>
+            <div v-if="cOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Type<select v-model="cForm.type_composant"><option v-for="(m, k) in TYPE_COMP" :key="k" :value="k">{{ m[0] }}</option></select></label>
+                <label>N° de lot composant<input v-model="cForm.lot_composant" /></label>
+                <label>Désignation<input v-model="cForm.designation_composant" /></label>
+                <label>Quantité<input type="number" v-model="cForm.quantite" /></label>
+                <label>Unité<input v-model="cForm.unite" /></label>
+                <label>Produit PF<input v-model="cForm.produit_pf" /></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="cOpen = false">Annuler</button><button class="btn primary sm" @click="cEnregistrer">Ajouter</button></div>
+            </div>
+            <div v-if="composants.length" class="chips">
+              <div v-for="c in composants" :key="c.id" class="chip amont">
+                <span class="chip-bdg" :style="{ color: (TYPE_COMP[c.type_composant] || [])[1], background: (TYPE_COMP[c.type_composant] || [])[2] }">{{ (TYPE_COMP[c.type_composant] || [c.type_composant])[0] }}</span>
+                <div class="chip-main"><b>{{ c.designation_composant || '—' }}</b><span class="chip-sub">Lot {{ c.lot_composant || '—' }}<template v-if="c.quantite"> · {{ fmtN(c.quantite) }} {{ c.unite }}</template></span></div>
+                <button class="ic del" @click="cSupprimer(c)" title="Supprimer">🗑</button>
+              </div>
+            </div>
+            <p v-else class="muted-sm">Aucun composant enregistré.</p>
+          </div>
+
+          <div class="fleche">↓</div>
+          <!-- PF -->
+          <div class="pf-node"><span class="pf-ico">📦</span><div><div class="pf-lot">Lot PF : {{ lotSel }}</div><div v-if="produitPf" class="pf-prod">{{ produitPf }}</div></div></div>
+          <div class="fleche">↓</div>
+
+          <!-- Aval -->
+          <div class="niveau">
+            <div class="niv-head aval"><span>⬇ Distribution (aval)</span><button class="btn sm" @click="dNouveau">+ expédition</button></div>
+            <div v-if="dOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Destination<input v-model="dForm.destination" placeholder="Client / grossiste / hôpital" /></label>
+                <label>Région<select v-model="dForm.region"><option v-for="(l, k) in REGION" :key="k" :value="k">{{ l }}</option></select></label>
+                <label>Quantité<input type="number" v-model="dForm.quantite" /></label>
+                <label>Date d'expédition<input type="date" v-model="dForm.date_expedition" /></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="dOpen = false">Annuler</button><button class="btn primary sm" @click="dEnregistrer">Ajouter</button></div>
+            </div>
+            <div v-if="distributions.length" class="chips">
+              <div v-for="d in distributions" :key="d.id" class="chip aval">
+                <span class="chip-bdg" style="color:#6d28d9;background:#ede9fe">{{ REGION[d.region] || d.region }}</span>
+                <div class="chip-main"><b>{{ d.destination }}</b><span class="chip-sub">{{ fmtDate(d.date_expedition) }}<template v-if="d.quantite"> · {{ fmtN(d.quantite) }} boîtes</template></span></div>
+                <button class="ic del" @click="dSupprimer(d)" title="Supprimer">🗑</button>
+              </div>
+            </div>
+            <p v-else class="muted-sm">Aucune expédition enregistrée.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== SÉRIALISATION ===== -->
+    <div v-show="tab === 'serial'">
+      <div class="tiles">
+        <div class="tile"><div class="tile-v">{{ serKpi.lots }}</div><div class="tile-l">Lots sérialisés</div></div>
+        <div class="tile"><div class="tile-v">{{ fmtN(serKpi.unites) }}</div><div class="tile-l">Unités sérialisées</div></div>
+        <div class="tile"><div class="tile-v" style="color:#15803d">{{ serKpi.exportes }}</div><div class="tile-l">Lots exportés (hub)</div></div>
+      </div>
+      <section class="card">
+        <div class="sec-head"><h3 class="card-title" style="margin:0">Sérialisation — track &amp; trace</h3><button class="btn primary" @click="sNouveau">+ Nouveau lot sérialisé</button></div>
+        <div v-if="sOpen" class="miniform">
+          <div class="mf-grid">
+            <label>N° de lot<input v-model="sForm.lot_pf" /></label>
+            <label>Produit<input v-model="sForm.produit" /></label>
+            <label>Nb d'unités<input type="number" v-model="sForm.nb_unites" /></label>
+            <label>Série début<input v-model="sForm.serie_debut" /></label>
+            <label>Série fin<input v-model="sForm.serie_fin" /></label>
+            <label>Format<select v-model="sForm.format"><option v-for="(l, k) in FORMAT_S" :key="k" :value="k">{{ l }}</option></select></label>
+            <label>Statut<select v-model="sForm.statut"><option v-for="(m, k) in STATUT_S" :key="k" :value="k">{{ m[0] }}</option></select></label>
+            <label>Date<input type="date" v-model="sForm.date_serialisation" /></label>
+            <label class="chk"><input type="checkbox" v-model="sForm.hub_notifie" /> Hub national notifié</label>
+          </div>
+          <div class="mf-act"><button class="btn sm" @click="sOpen = false">Annuler</button><button class="btn primary sm" @click="sEnregistrer">Enregistrer</button></div>
+        </div>
+        <p v-if="serLoading" class="muted-sm">Chargement…</p>
+        <table v-else-if="serials.length" class="tbl">
+          <thead><tr><th>Lot</th><th>Produit</th><th class="r">Unités</th><th>Série</th><th>Format</th><th>Statut</th><th>Hub</th><th>Date</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="s in serials" :key="s.id">
+              <td class="mono"><b>{{ s.lot_pf }}</b></td>
+              <td>{{ s.produit || '—' }}</td>
+              <td class="r">{{ fmtN(s.nb_unites) }}</td>
+              <td class="mono dim">{{ s.serie_debut || '—' }}<template v-if="s.serie_fin"> → {{ s.serie_fin }}</template></td>
+              <td class="dim">{{ FORMAT_S[s.format] || s.format }}</td>
+              <td><span class="bdg" :style="{ color: (STATUT_S[s.statut] || [])[1], background: (STATUT_S[s.statut] || [])[2] }">{{ (STATUT_S[s.statut] || [s.statut])[0] }}</span></td>
+              <td><span v-if="s.hub_notifie" class="oui">✓</span><span v-else class="dim">—</span></td>
+              <td class="dim">{{ fmtDate(s.date_serialisation) }}</td>
+              <td class="r nowrap"><button class="ic" @click="sEditer(s)" title="Éditer">✎</button><button class="ic del" @click="sSupprimer(s)" title="Supprimer">🗑</button></td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="muted-sm">Aucun lot sérialisé.</p>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.trac { padding: 2px; }
+.muted-sm { color: #94a3b8; font-size: 13px; padding: 10px 2px; }
+.ctab-bar { display: flex; gap: 2px; border-bottom: 2px solid #e2e8f0; margin: 0 0 18px; overflow-x: auto; }
+.ctab { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: #64748b; padding: 11px 16px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+.ctab:hover { color: #7c3aed; }
+.ctab.on { color: #7c3aed; border-bottom-color: #7c3aed; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
+.tile-v { font-size: 25px; font-weight: 800; color: #0f172a; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.tile-l { font-size: 12.5px; color: #64748b; font-weight: 600; margin-top: 4px; }
+.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.card-title { font-size: 15px; font-weight: 800; color: #0f172a; }
+.lot-pick { display: flex; gap: 10px; margin-bottom: 8px; }
+.f-in { padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; }
+.f-in.big { flex: 1; font-size: 15px; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.btn { border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 700; font-size: 13px; padding: 8px 13px; border-radius: 9px; cursor: pointer; }
+.btn:hover { background: #f8fafc; } .btn.sm { padding: 6px 11px; font-size: 12.5px; }
+.btn.primary { background: #7c3aed; border-color: #7c3aed; color: #fff; } .btn.primary:hover { background: #6d28d9; }
+.miniform { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin: 10px 0; }
+.mf-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 11px 14px; }
+.mf-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #475569; }
+.mf-grid label.chk { flex-direction: row; align-items: center; gap: 7px; }
+.mf-grid input, .mf-grid select { font: inherit; font-size: 13.5px; font-weight: 500; color: #1b2733; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+.mf-grid label.chk input { width: auto; }
+.mf-act { display: flex; justify-content: flex-end; gap: 9px; margin-top: 12px; }
+.arbre { margin-top: 10px; }
+.niveau { }
+.niv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 800; margin-bottom: 10px; }
+.niv-head.amont { color: #0f766e; } .niv-head.aval { color: #6d28d9; }
+.chips { display: flex; flex-direction: column; gap: 8px; }
+.chip { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.chip.amont { border-left: 3px solid #0f766e; } .chip.aval { border-left: 3px solid #7c3aed; }
+.chip-bdg { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.chip-main { flex: 1; min-width: 0; } .chip-main b { font-size: 13.5px; } .chip-sub { display: block; font-size: 12px; color: #94a3b8; font-weight: 600; margin-top: 1px; }
+.fleche { text-align: center; font-size: 20px; color: #cbd5e1; margin: 4px 0; }
+.pf-node { display: flex; align-items: center; gap: 13px; background: linear-gradient(135deg, #f5f3ff, #ede9fe); border: 1.5px solid #c4b5fd; border-radius: 12px; padding: 14px 18px; }
+.pf-ico { font-size: 26px; } .pf-lot { font-size: 17px; font-weight: 800; color: #5b21b6; } .pf-prod { font-size: 13px; color: #6d28d9; font-weight: 600; margin-top: 1px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font-size: 10.5px; color: #64748b; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; letter-spacing: .02em; }
+.tbl td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
+.tbl .r { text-align: right; } .tbl .dim { color: #64748b; } .tbl .mono { font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.tbl .nowrap { white-space: nowrap; }
+.bdg { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.oui { color: #15803d; font-weight: 800; }
+.ic { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 3px 5px; border-radius: 6px; opacity: .75; }
+.ic:hover { opacity: 1; background: #f1f5f9; } .ic.del:hover { background: #fee2e2; }
+@media (max-width: 820px) { .mf-grid { grid-template-columns: 1fr; } }
+</style>

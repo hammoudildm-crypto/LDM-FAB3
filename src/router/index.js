@@ -24,6 +24,7 @@ const routes = [
   { path: '/dossier', name: 'dossier', component: () => import('../views/DossierLot.vue') },
   { path: '/dossier-ebmr', name: 'dossier-ebmr', component: () => import('../dossier/views/DossierLot.vue') },
   { path: '/historique', name: 'historique', component: () => import('../views/HistoriquePhases.vue') },
+  { path: '/tracabilite', name: 'tracabilite', component: () => import('../views/Tracabilite.vue') },
   { path: '/pqr-parametres', name: 'pqr-parametres', component: () => import('../views/PqrParametres.vue') },
   { path: '/pqr-saisie', name: 'pqr-saisie', component: () => import('../views/PqrSaisie.vue') },
   { path: '/pqr-tableau', name: 'pqr-tableau', component: () => import('../views/PqrDashboard.vue') },
