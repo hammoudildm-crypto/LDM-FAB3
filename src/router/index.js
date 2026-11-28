@@ -1,132 +1,71 @@
 import { supabase } from '../supabase'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import Home from '../views/Home.vue'
-import TableauBord from '../views/TableauBord.vue'
-import SuiviTempsReel from '../views/SuiviTempsReel.vue'
-import RealisationPDP from '../views/RealisationPDP.vue'
-import PdpEquipement from '../views/PdpEquipement.vue'
-import Hub from '../views/Hub.vue'
-import Accueil from '../views/Accueil.vue'
-import Ordonnancement from '../views/Ordonnancement.vue'
-import PlanningEquipements from '../views/PlanningEquipements.vue'
-import Login from '../views/Login.vue'
-import Referentiels from '../views/Referentiels.vue'
-import PlanDirecteur from '../views/PlanDirecteur.vue'
-import OrdresFabrication from '../views/OrdresFabrication.vue'
-import SuiviPhases from '../views/SuiviPhases.vue'
-import Conditionnement from '../views/Conditionnement.vue'
-import SaisieTRS from '../views/SaisieTRS.vue'
-import SaisieProduction from '../views/SaisieProduction.vue'
-import DossierLot from '../views/DossierLot.vue'
-import DossierLotEbmr from '../dossier/views/DossierLot.vue'
-import ChiffreAffaires from '../views/ChiffreAffaires.vue'
-import Effectifs from '../views/Effectifs.vue'
-import Organigramme from '../views/Organigramme.vue'
-import Qualite from '../views/Qualite.vue'
-import EnCours from '../views/EnCours.vue'
-import JournalAudit from '../views/JournalAudit.vue'
-import Habilitations from '../views/Habilitations.vue'
-import MonCompte from '../views/MonCompte.vue'
-import VerificationDDL from '../views/VerificationDDL.vue'
-import VerificationDDLCond from '../views/VerificationDDLCond.vue'
-import VerificationDDLAQ from '../views/VerificationDDLAQ.vue'
-import RealisationPlan from '../views/RealisationPlan.vue'
-import Rendement from '../views/Rendement.vue'
-import DisponibiliteEquipements from '../views/DisponibiliteEquipements.vue'
-import SuiviTriage from '../views/SuiviTriage.vue'
-import AndonLignes from '../views/AndonLignes.vue'
-import TpmMaintenance from '../views/TpmMaintenance.vue'
-import SmedChangements from '../views/SmedChangements.vue'
-import KaizenActions from '../views/KaizenActions.vue'
-import AvancementLots from '../views/AvancementLots.vue'
-import ProductionAtelier from '../views/ProductionAtelier.vue'
-import SuiviTRS from '../views/SuiviTRS.vue'
-import SuiviCapacite from '../views/SuiviCapacite.vue'
-import EquipementDetail from '../views/EquipementDetail.vue'
-import ParcEquipements from '../views/ParcEquipements.vue'
-import FicheEquipement from '../views/FicheEquipement.vue'
-import IndicateursQSE from '../views/IndicateursQSE.vue'
-import Cadences from '../views/Cadences.vue'
-import PassationConsigne from '../views/PassationConsigne.vue'
-import HistoriquePhases from '../views/HistoriquePhases.vue'
-import PqrParametres from '../views/PqrParametres.vue'
-import PqrSaisie from '../views/PqrSaisie.vue'
-import PqrDashboard from '../views/PqrDashboard.vue'
-import PqrValidation from '../views/PqrValidation.vue'
-import FormationReferentiel from '../views/FormationReferentiel.vue'
-import FormationEnregistrements from '../views/FormationEnregistrements.vue'
-import FormationMatrice from '../views/FormationMatrice.vue'
-import RendementPersonnel from '../views/RendementPersonnel.vue'
-import FormationExigences from '../views/FormationExigences.vue'
-import CalculPesee from '../views/CalculPesee.vue'
-import AnalyseGranulo from '../views/AnalyseGranulo.vue'
-import FormationPlanning from '../views/FormationPlanning.vue'
-import Consommables from '../views/Consommables.vue'
-import ConsommablesTableauBord from '../views/ConsommablesTableauBord.vue'
 
+// Chargement paresseux (lazy) : chaque page est un chunk séparé, téléchargé
+// seulement quand on y accède. Évite un bundle unique de plusieurs Mo au démarrage.
 const routes = [
-  { path: '/', name: 'home', component: Hub },
-  { path: '/tableau-de-bord', name: 'tableau-de-bord', component: TableauBord },
-  { path: '/temps-reel', name: 'temps-reel', component: SuiviTempsReel },
-  { path: '/realisation-pdp', name: 'realisation-pdp', component: RealisationPDP },
-  { path: '/planning-equipements', name: 'planning-equipements', component: PlanningEquipements },
-  { path: '/pdp-equipement', name: 'pdp-equipement', component: PdpEquipement },
-  { path: '/tableau-de-bord-classique', name: 'tb-classique', component: Home },
+  { path: '/', name: 'home', component: () => import('../views/Hub.vue') },
+  { path: '/tableau-de-bord', name: 'tableau-de-bord', component: () => import('../views/TableauBord.vue') },
+  { path: '/temps-reel', name: 'temps-reel', component: () => import('../views/SuiviTempsReel.vue') },
+  { path: '/realisation-pdp', name: 'realisation-pdp', component: () => import('../views/RealisationPDP.vue') },
+  { path: '/planning-equipements', name: 'planning-equipements', component: () => import('../views/PlanningEquipements.vue') },
+  { path: '/pdp-equipement', name: 'pdp-equipement', component: () => import('../views/PdpEquipement.vue') },
+  { path: '/tableau-de-bord-classique', name: 'tb-classique', component: () => import('../views/Home.vue') },
   { path: '/accueil', redirect: '/' },
-  { path: '/ordonnancement', name: 'ordonnancement', component: Ordonnancement },
-  { path: '/referentiels', name: 'referentiels', component: Referentiels , meta: { role: 'admin' } },
-  { path: '/plan', name: 'plan', component: PlanDirecteur },
-  { path: '/ordres', name: 'ordres', component: OrdresFabrication },
-  { path: '/suivi', name: 'suivi', component: SaisieProduction },
-  { path: '/conditionnement', name: 'conditionnement', component: Conditionnement },
-  { path: '/saisie-trs', name: 'saisie-trs', component: SaisieTRS },
-  { path: '/encours', name: 'encours', component: EnCours },
-  { path: '/dossier', name: 'dossier', component: DossierLot },
-  { path: '/dossier-ebmr', name: 'dossier-ebmr', component: DossierLotEbmr },
-  { path: '/historique', name: 'historique', component: HistoriquePhases },
-  { path: '/pqr-parametres', name: 'pqr-parametres', component: PqrParametres },
-  { path: '/pqr-saisie', name: 'pqr-saisie', component: PqrSaisie },
-  { path: '/pqr-tableau', name: 'pqr-tableau', component: PqrDashboard },
-  { path: '/pqr-validation', name: 'pqr-validation', component: PqrValidation },
-  { path: '/formations', name: 'formations', component: FormationReferentiel },
-  { path: '/formations-enreg', name: 'formations-enreg', component: FormationEnregistrements },
-  { path: '/formations-matrice', name: 'formations-matrice', component: FormationMatrice },
-  { path: '/rendement-personnel', name: 'rendement-personnel', component: RendementPersonnel },
-  { path: '/formations-exigences', name: 'formations-exigences', component: FormationExigences },
-  { path: '/calcul-pesee', name: 'calcul-pesee', component: CalculPesee },
-  { path: '/granulometrie', name: 'granulometrie', component: AnalyseGranulo },
-  { path: '/formations-planning', name: 'formations-planning', component: FormationPlanning },
-  { path: '/ca', name: 'ca', component: ChiffreAffaires },
-  { path: '/effectifs', name: 'effectifs', component: Effectifs },
-  { path: '/organigramme', name: 'organigramme', component: Organigramme },
-  { path: '/qualite', name: 'qualite', component: Qualite },
-  { path: '/audit', name: 'audit', component: JournalAudit },
-  { path: '/habilitations', name: 'habilitations', component: Habilitations , meta: { role: 'admin' } },
-  { path: '/verification-ddl', name: 'verification-ddl', component: VerificationDDL },
-  { path: '/verification-ddl-cond', name: 'verification-ddl-cond', component: VerificationDDLCond },
-  { path: '/verification-ddl-aq', name: 'verification-ddl-aq', component: VerificationDDLAQ },
-  { path: '/realisation-plan', name: 'realisation-plan', component: RealisationPlan },
-  { path: '/rendement', name: 'rendement', component: Rendement },
-  { path: '/dispo-equipements', name: 'dispo-equipements', component: DisponibiliteEquipements },
-  { path: '/suivi-triage', name: 'suivi-triage', component: SuiviTriage },
-  { path: '/andon', name: 'andon', component: AndonLignes },
-  { path: '/tpm', name: 'tpm', component: TpmMaintenance },
-  { path: '/smed', name: 'smed', component: SmedChangements },
-  { path: '/kaizen', name: 'kaizen', component: KaizenActions },
-  { path: '/avancement', name: 'avancement', component: AvancementLots },
-  { path: '/production-atelier', name: 'production-atelier', component: ProductionAtelier },
-  { path: '/suivi-trs', name: 'suivi-trs', component: SuiviTRS },
-  { path: '/capacite', name: 'capacite', component: SuiviCapacite },
-  { path: '/equipement', name: 'equipement', component: EquipementDetail },
-  { path: '/parc-equipements', name: 'parc-equipements', component: ParcEquipements },
-  { path: '/fiche-equipement', name: 'fiche-equipement', component: FicheEquipement },
-  { path: '/qse', name: 'qse', component: IndicateursQSE },
-  { path: '/cadences', name: 'cadences', component: Cadences , meta: { role: 'admin' } },
-  { path: '/passation', name: 'passation', component: PassationConsigne },
-  { path: '/consommables', name: 'consommables', component: Consommables },
-  { path: '/consommables-tdb', name: 'consommables-tdb', component: ConsommablesTableauBord },
-  { path: '/compte', name: 'compte', component: MonCompte },
-  { path: '/login', name: 'login', component: Login },
+  { path: '/ordonnancement', name: 'ordonnancement', component: () => import('../views/Ordonnancement.vue') },
+  { path: '/referentiels', name: 'referentiels', component: () => import('../views/Referentiels.vue'), meta: { role: 'admin' } },
+  { path: '/plan', name: 'plan', component: () => import('../views/PlanDirecteur.vue') },
+  { path: '/ordres', name: 'ordres', component: () => import('../views/OrdresFabrication.vue') },
+  { path: '/suivi', name: 'suivi', component: () => import('../views/SaisieProduction.vue') },
+  { path: '/conditionnement', name: 'conditionnement', component: () => import('../views/Conditionnement.vue') },
+  { path: '/saisie-trs', name: 'saisie-trs', component: () => import('../views/SaisieTRS.vue') },
+  { path: '/encours', name: 'encours', component: () => import('../views/EnCours.vue') },
+  { path: '/dossier', name: 'dossier', component: () => import('../views/DossierLot.vue') },
+  { path: '/dossier-ebmr', name: 'dossier-ebmr', component: () => import('../dossier/views/DossierLot.vue') },
+  { path: '/historique', name: 'historique', component: () => import('../views/HistoriquePhases.vue') },
+  { path: '/pqr-parametres', name: 'pqr-parametres', component: () => import('../views/PqrParametres.vue') },
+  { path: '/pqr-saisie', name: 'pqr-saisie', component: () => import('../views/PqrSaisie.vue') },
+  { path: '/pqr-tableau', name: 'pqr-tableau', component: () => import('../views/PqrDashboard.vue') },
+  { path: '/pqr-validation', name: 'pqr-validation', component: () => import('../views/PqrValidation.vue') },
+  { path: '/formations', name: 'formations', component: () => import('../views/FormationReferentiel.vue') },
+  { path: '/formations-enreg', name: 'formations-enreg', component: () => import('../views/FormationEnregistrements.vue') },
+  { path: '/formations-matrice', name: 'formations-matrice', component: () => import('../views/FormationMatrice.vue') },
+  { path: '/rendement-personnel', name: 'rendement-personnel', component: () => import('../views/RendementPersonnel.vue') },
+  { path: '/formations-exigences', name: 'formations-exigences', component: () => import('../views/FormationExigences.vue') },
+  { path: '/calcul-pesee', name: 'calcul-pesee', component: () => import('../views/CalculPesee.vue') },
+  { path: '/granulometrie', name: 'granulometrie', component: () => import('../views/AnalyseGranulo.vue') },
+  { path: '/formations-planning', name: 'formations-planning', component: () => import('../views/FormationPlanning.vue') },
+  { path: '/ca', name: 'ca', component: () => import('../views/ChiffreAffaires.vue') },
+  { path: '/effectifs', name: 'effectifs', component: () => import('../views/Effectifs.vue') },
+  { path: '/organigramme', name: 'organigramme', component: () => import('../views/Organigramme.vue') },
+  { path: '/qualite', name: 'qualite', component: () => import('../views/Qualite.vue') },
+  { path: '/audit', name: 'audit', component: () => import('../views/JournalAudit.vue') },
+  { path: '/habilitations', name: 'habilitations', component: () => import('../views/Habilitations.vue'), meta: { role: 'admin' } },
+  { path: '/verification-ddl', name: 'verification-ddl', component: () => import('../views/VerificationDDL.vue') },
+  { path: '/verification-ddl-cond', name: 'verification-ddl-cond', component: () => import('../views/VerificationDDLCond.vue') },
+  { path: '/verification-ddl-aq', name: 'verification-ddl-aq', component: () => import('../views/VerificationDDLAQ.vue') },
+  { path: '/realisation-plan', name: 'realisation-plan', component: () => import('../views/RealisationPlan.vue') },
+  { path: '/rendement', name: 'rendement', component: () => import('../views/Rendement.vue') },
+  { path: '/dispo-equipements', name: 'dispo-equipements', component: () => import('../views/DisponibiliteEquipements.vue') },
+  { path: '/suivi-triage', name: 'suivi-triage', component: () => import('../views/SuiviTriage.vue') },
+  { path: '/andon', name: 'andon', component: () => import('../views/AndonLignes.vue') },
+  { path: '/tpm', name: 'tpm', component: () => import('../views/TpmMaintenance.vue') },
+  { path: '/smed', name: 'smed', component: () => import('../views/SmedChangements.vue') },
+  { path: '/kaizen', name: 'kaizen', component: () => import('../views/KaizenActions.vue') },
+  { path: '/avancement', name: 'avancement', component: () => import('../views/AvancementLots.vue') },
+  { path: '/production-atelier', name: 'production-atelier', component: () => import('../views/ProductionAtelier.vue') },
+  { path: '/suivi-trs', name: 'suivi-trs', component: () => import('../views/SuiviTRS.vue') },
+  { path: '/capacite', name: 'capacite', component: () => import('../views/SuiviCapacite.vue') },
+  { path: '/equipement', name: 'equipement', component: () => import('../views/EquipementDetail.vue') },
+  { path: '/parc-equipements', name: 'parc-equipements', component: () => import('../views/ParcEquipements.vue') },
+  { path: '/fiche-equipement', name: 'fiche-equipement', component: () => import('../views/FicheEquipement.vue') },
+  { path: '/qse', name: 'qse', component: () => import('../views/IndicateursQSE.vue') },
+  { path: '/cadences', name: 'cadences', component: () => import('../views/Cadences.vue'), meta: { role: 'admin' } },
+  { path: '/passation', name: 'passation', component: () => import('../views/PassationConsigne.vue') },
+  { path: '/consommables', name: 'consommables', component: () => import('../views/Consommables.vue') },
+  { path: '/consommables-tdb', name: 'consommables-tdb', component: () => import('../views/ConsommablesTableauBord.vue') },
+  { path: '/compte', name: 'compte', component: () => import('../views/MonCompte.vue') },
+  { path: '/login', name: 'login', component: () => import('../views/Login.vue') },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import { useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import { getEquipements, getAteliers } from '../referentiels'
 
 const router = useRouter()
 const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d }
@@ -37,8 +38,8 @@ async function charger() {
   chargement.value = true
   const cols = 'equipement_id, produit_id, temps_ouverture_min, production_realisee, rebuts, arret_format_min, arret_vdlg_min, arret_vdlp_min, arret_nettoyage_min, arret_maintenance_min, arret_panne_min, arret_attente_min, arret_reglage_min, arret_autre_min'
   const [re, ra, rc, rt] = await Promise.all([
-    fetchAllPaged(() => supabase.from('equipements').select('*').eq('actif', true)),
-    fetchAllPaged(() => supabase.from('ateliers').select('id, code, nom')),
+    getEquipements(),
+    getAteliers(),
     fetchAllPaged(() => supabase.from('cadences_produit').select('equipement_id, produit_id, cadence_nominale, mode')),
     fetchAllPaged(() => supabase.from('trs_postes').select(cols).eq('actif', true).gte('date', annee.value + '-01-01').lte('date', annee.value + '-12-31'))
   ])

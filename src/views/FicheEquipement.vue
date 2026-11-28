@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import { getAteliers, getProduits, invalider } from '../referentiels'
 
 const route = useRoute()
 const router = useRouter()
@@ -47,9 +48,9 @@ async function charger() {
   const cols = 'equipement_id, produit_id, date, temps_ouverture_min, production_realisee, rebuts, arret_format_min, arret_vdlg_min, arret_vdlp_min, arret_nettoyage_min, arret_maintenance_min, arret_panne_min, arret_attente_min, arret_reglage_min, arret_autre_min'
   const [re, ra, rc, rp, rt] = await Promise.all([
     supabase.from('equipements').select('*').eq('id', idEquip.value).maybeSingle(),
-    fetchAllPaged(() => supabase.from('ateliers').select('id, code, nom')),
+    getAteliers(),
     fetchAllPaged(() => supabase.from('cadences_produit').select('equipement_id, produit_id, cadence_nominale, unite_cadence, mode').eq('equipement_id', idEquip.value)),
-    fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation').eq('actif', true)),
+    getProduits(),
     fetchAllPaged(() => supabase.from('trs_postes').select(cols).eq('equipement_id', idEquip.value).eq('actif', true).gte('date', annee.value + '-01-01').lte('date', annee.value + '-12-31'))
   ])
   equipement.value = re && re.data ? re.data : null
@@ -395,13 +396,14 @@ async function enregistrer() {
   const { error } = await supabase.from('equipements').update(patch).eq('id', idEquip.value)
   if (error) { sauveMsg.value = 'Erreur : ' + error.message; return }
   Object.assign(equipement.value, patch)
+  invalider('equipements')
   editing.value = false; sauveMsg.value = 'Fiche enregistrée ✓'
   setTimeout(() => { sauveMsg.value = '' }, 2500)
 }
 async function majStatut(e) {
   const v = e.target.value
   const { error } = await supabase.from('equipements').update({ statut: v }).eq('id', idEquip.value)
-  if (!error) equipement.value.statut = v
+  if (!error) { equipement.value.statut = v; invalider('equipements') }
 }
 const lienDetail = computed(() => { const e = equipement.value; if (!e) return '/equipement'; return '/equipement?nom=' + encodeURIComponent(e.nom || '') + '&codes=' + encodeURIComponent(e.code || '') + '&annee=' + annee.value })
 </script>
