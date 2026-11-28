@@ -285,6 +285,95 @@ async function dEnregistrer() {
 }
 async function dSupprimer(r) { if (!confirm('Supprimer ce document ?')) return; await supabase.from('equipement_documents').update({ actif: false }).eq('id', r.id); docsCharge.value = false; await chargerDocs() }
 
+// ===== COMPTEURS machine (cumul toutes périodes, dérivé de trs_postes) =====
+const cptCharge = ref(false), cptLoading = ref(false)
+const compteurs = ref(null)
+async function chargerCompteurs() {
+  if (cptCharge.value || cptLoading.value) return
+  cptLoading.value = true
+  const cols = 'date, temps_ouverture_min, production_realisee, arret_format_min, arret_vdlg_min, arret_vdlp_min, arret_nettoyage_min, arret_maintenance_min, arret_panne_min, arret_attente_min, arret_reglage_min, arret_autre_min'
+  const r = await fetchAllPaged(() => supabase.from('trs_postes').select(cols).eq('equipement_id', idEquip.value).eq('actif', true))
+  let ouv = 0, fonct = 0, prod = 0, nbP = 0, d0 = null, d1 = null
+  for (const s of (r || [])) {
+    const to = num(s.temps_ouverture_min); let arr = 0; for (const m of MOTIFS) arr += num(s[m[1]])
+    ouv += to; fonct += Math.max(0, to - arr); prod += num(s.production_realisee); nbP++
+    const dd = String(s.date || '').slice(0, 10); if (dd) { if (!d0 || dd < d0) d0 = dd; if (!d1 || dd > d1) d1 = dd }
+  }
+  compteurs.value = { ouv, fonct, prod, nbP, d0, d1 }
+  cptCharge.value = true; cptLoading.value = false
+}
+
+// ===== JOURNAL (change control) =====
+const JRN_TYPES = { modification: 'Modification', deplacement: 'Déplacement', arret: "Mise à l'arrêt", remise_service: 'Remise en service', intervention: 'Intervention', autre: 'Autre' }
+const JRN_COL = { modification: '#4338ca', deplacement: '#0891b2', arret: '#b91c1c', remise_service: '#15803d', intervention: '#b45309', autre: '#64748b' }
+const jrnCharge = ref(false), jrnLoading = ref(false), journal = ref([])
+async function chargerJournal() {
+  if (jrnCharge.value || jrnLoading.value) return
+  jrnLoading.value = true
+  const r = await fetchAllPaged(() => supabase.from('equipement_journal').select('*').eq('equipement_id', idEquip.value).eq('actif', true))
+  journal.value = (r || []).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.id - a.id)
+  jrnCharge.value = true; jrnLoading.value = false
+}
+const jForm = reactive({ date: today, type: 'modification', description: '', auteur: '' })
+const jOpen = ref(false)
+function jNouveau() { Object.assign(jForm, { date: today, type: 'modification', description: '', auteur: '' }); jOpen.value = true }
+async function jEnregistrer() {
+  if (!jForm.description) { alert('Ajoutez une description.'); return }
+  const r = await supabase.from('equipement_journal').insert({ equipement_id: String(idEquip.value), date: jForm.date || today, type: jForm.type, description: jForm.description, auteur: jForm.auteur || null })
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  jOpen.value = false; jrnCharge.value = false; await chargerJournal()
+}
+async function jSupprimer(r) { if (!confirm('Supprimer cette entrée du journal ?')) return; await supabase.from('equipement_journal').update({ actif: false }).eq('id', r.id); jrnCharge.value = false; await chargerJournal() }
+
+// ===== EXPORT PDF de la fiche =====
+const pdfBusy = ref(false)
+async function exporterPDF() {
+  if (pdfBusy.value || !equipement.value) return
+  pdfBusy.value = true
+  try {
+    await Promise.all([chargerPersonnel(), chargerQualif(), chargerDocs(), chargerJournal(), chargerCompteurs()])
+    const jm = await import('jspdf'); const jsPDF = jm.jsPDF || jm.default
+    const am = await import('jspdf-autotable'); const autoTable = am.default || am
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' })
+    const runTable = (opts) => { if (typeof autoTable === 'function') autoTable(doc, opts); else doc.autoTable(opts) }
+    const e = equipement.value, W = doc.internal.pageSize.getWidth(), M = 40
+    const dd = (d) => fmtDateFr(d)
+    // En-tête
+    doc.setFillColor(8, 145, 178); doc.rect(0, 0, W, 76, 'F')
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(16)
+    doc.text('Fiche équipement — ' + (e.code || ''), M, 32)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(11)
+    doc.text((e.nom || '') + '   ·   ' + [atelierNom.value, e.type, (STATUTS[e.statut || 'en_service'] || {}).label].filter(Boolean).join('  ·  '), M, 52)
+    doc.setFontSize(8.5); doc.text('Édité le ' + new Date().toLocaleDateString('fr-FR') + ' — ProdTrack / LDM', M, 68)
+    doc.setTextColor(30, 39, 51)
+    let y = 96
+    const sec = (t) => { if (y > 770) { doc.addPage(); y = 50 } doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(13, 110, 120); doc.text(t, M, y); doc.setTextColor(30, 39, 51); doc.setFont('helvetica', 'normal'); y += 6 }
+    const tbl = (head, body) => { runTable({ head: head ? [head] : undefined, body, startY: y + 4, margin: { left: M, right: M }, styles: { fontSize: 8.5, cellPadding: 3 }, headStyles: { fillColor: [241, 245, 249], textColor: [71, 85, 105], fontStyle: 'bold' }, theme: 'grid' }); y = doc.lastAutoTable.finalY + 16 }
+    // Identité
+    sec('Identité & technique')
+    const id = [['Code', e.code || '—', 'Désignation', e.nom || '—'], ['Atelier', atelierNom.value || '—', 'Type', e.type || '—'], ['Fabricant', e.fabricant || '—', 'Modèle', e.modele || '—'], ['N° série', e.num_serie || '—', 'N° inventaire', e.num_inventaire || '—'], ['Année', e.annee_service || '—', 'Fournisseur', e.fournisseur || '—'], ['Capacité', e.capacite_nominale || '—', 'Vitesse max', e.vitesse_max || '—'], ['Dimensions', e.dimensions || '—', 'Poids', e.poids_kg ? e.poids_kg + ' kg' : '—'], ['Puissance', e.puissance_kw ? e.puissance_kw + ' kW' : '—', 'Criticité', e.criticite || '—'], ['Zone GMP', e.zone_classe || '—', 'Salle', e.salle || '—'], ['Utilités', e.utilites || '—', 'Formats', e.formats_compatibles || '—']]
+    tbl(null, id)
+    // TRS
+    sec('Performance TRS (' + annee.value + ')')
+    tbl(['TRS global', 'TRS technique', 'Disponibilité', 'Performance', 'Qualité'], [[pct(trs.value.trs) + ' %', pct(trs.value.trsTech) + ' %', pct(trs.value.dispo) + ' %', pct(trs.value.perf) + ' %', pct(trs.value.qualite) + ' %']])
+    // Compteurs
+    if (compteurs.value) { sec('Compteurs machine (cumul des saisies)'); tbl(['Heures de marche', "Heures d'ouverture", 'Production cumulée', 'Postes saisis', 'Période'], [[Math.round(compteurs.value.fonct / 60).toLocaleString('fr-FR') + ' h', Math.round(compteurs.value.ouv / 60).toLocaleString('fr-FR') + ' h', compteurs.value.prod.toLocaleString('fr-FR'), String(compteurs.value.nbP), (compteurs.value.d0 ? dd(compteurs.value.d0) + ' au ' + dd(compteurs.value.d1) : '-')]]) }
+    // Maintenance
+    sec('Maintenance / TPM (' + annee.value + ')')
+    tbl(['Pannes', 'Év. panne', 'Maint. prév.', 'MTBF', 'MTTR', 'Dispo'], [[fmtH(tpm.value.panne), String(tpm.value.evPanne), fmtH(tpm.value.maint), tpm.value.mtbf ? fmtH(tpm.value.mtbf) : '—', tpm.value.mttr ? fmtH(tpm.value.mttr) : '—', pct(tpm.value.dispo) + ' %']])
+    // Personnel
+    if (persHab.value.length) { sec('Personnel habilité'); tbl(['Agent', 'Fonction', 'Requises', 'Valides', 'Expiré', 'Manquant', 'Couv.'], persHab.value.map(p => [p.nom, p.fonction || '', String(p.requises || '—'), String(p.valides), String(p.expire), String(p.manquant), (p.taux == null ? '—' : Math.round(p.taux) + ' %')])) }
+    // Qualifications
+    if (qualifs.value.length) { sec('Qualifications'); tbl(['Type', 'Référence', 'Réalisée', 'Échéance', 'Statut'], qualifs.value.map(q => [(QUAL_TYPES[q.type] || q.type || ''), q.reference || '', dd(q.date_realisation), dd(q.date_echeance), statutEch(q.date_echeance).label])) }
+    if (instruments.value.length) { sec('Métrologie — instruments'); tbl(['Instrument', 'Repère', 'Plage', 'Étalonné', 'Échéance', 'Statut'], instruments.value.map(it => [it.nom || '', it.repere || '', it.plage || '', dd(it.date_etalonnage), dd(it.date_echeance), statutEch(it.date_echeance).label])) }
+    // Documents
+    if (documents.value.length) { sec('Documents'); tbl(['Titre', 'Catégorie', 'Ajouté'], documents.value.map(d => [d.titre || '', DOC_CATS[d.categorie] || d.categorie || '', dd(d.date_ajout)])) }
+    // Journal
+    if (journal.value.length) { sec('Journal'); tbl(['Date', 'Type', 'Description', 'Auteur'], journal.value.map(j => [dd(j.date), JRN_TYPES[j.type] || j.type || '', j.description || '', j.auteur || ''])) }
+    doc.save('Fiche_' + (e.code || 'equipement').replace(/[^a-zA-Z0-9_-]/g, '_') + '.pdf')
+  } catch (err) { alert('Export PDF échoué : ' + err.message) } finally { pdfBusy.value = false }
+}
+
 const titre = computed(() => equipement.value ? (equipement.value.code + (equipement.value.nom ? ' — ' + equipement.value.nom : '')) : 'Fiche équipement')
 const sousTitre = computed(() => { const e = equipement.value; if (!e) return ''; return [atelierNom.value, e.type].filter(Boolean).join(' · ') })
 
@@ -326,6 +415,7 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
         :style="{ color: statutMeta.c, background: statutMeta.bg, borderColor: statutMeta.c }">
         <option v-for="(m, k) in STATUTS" :key="k" :value="k">{{ m.label }}</option>
       </select>
+      <button v-if="equipement" class="pdf-btn" :disabled="pdfBusy" @click="exporterPDF">{{ pdfBusy ? 'Génération…' : '⬇ PDF' }}</button>
     </PageHeader>
 
     <p v-if="chargement" class="muted">Chargement de la fiche…</p>
@@ -336,9 +426,10 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
         <button class="ctab" :class="{ on: tab === 'identite' }" @click="tab = 'identite'"><span class="ctab-ico">🏷️</span>Identité &amp; technique</button>
         <button class="ctab" :class="{ on: tab === 'trs' }" @click="tab = 'trs'"><span class="ctab-ico">📈</span>Performance TRS</button>
         <button class="ctab" :class="{ on: tab === 'personnel' }" @click="tab = 'personnel'; chargerPersonnel()"><span class="ctab-ico">👷</span>Personnel habilité</button>
-        <button class="ctab" :class="{ on: tab === 'maintenance' }" @click="tab = 'maintenance'"><span class="ctab-ico">🔧</span>Maintenance / TPM</button>
+        <button class="ctab" :class="{ on: tab === 'maintenance' }" @click="tab = 'maintenance'; chargerCompteurs()"><span class="ctab-ico">🔧</span>Maintenance / TPM</button>
         <button class="ctab" :class="{ on: tab === 'qualif' }" @click="tab = 'qualif'; chargerQualif()"><span class="ctab-ico">✅</span>Qualification &amp; métrologie</button>
         <button class="ctab" :class="{ on: tab === 'documents' }" @click="tab = 'documents'; chargerDocs()"><span class="ctab-ico">📎</span>Documents</button>
+        <button class="ctab" :class="{ on: tab === 'journal' }" @click="tab = 'journal'; chargerJournal()"><span class="ctab-ico">🗒️</span>Journal</button>
       </nav>
 
       <!-- ===================== IDENTITÉ ===================== -->
@@ -558,6 +649,19 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
             <p class="edit-note">MTBF ≈ temps de fonctionnement ÷ nb d'événements de panne ; MTTR ≈ temps de panne ÷ nb d'événements. Un événement de panne = une saisie poste/jour avec panne &gt; 0 (le TRS est saisi au jour/poste). Indicateurs dérivés des arrêts saisis dans le TRS.</p>
             <a class="lien-detail" @click="router.push('/tpm')">Page TPM — Maintenance complète →</a>
           </section>
+          <section class="card" v-if="cptLoading || compteurs">
+            <h3 class="card-title">Compteurs machine (cumul de toutes les saisies)</h3>
+            <p v-if="cptLoading" class="muted-sm">Calcul en cours…</p>
+            <template v-else-if="compteurs">
+              <div class="tiles" style="margin:0">
+                <div class="tile"><div class="tile-v" style="color:#0f172a">{{ Math.round(compteurs.fonct / 60).toLocaleString('fr-FR') }} h</div><div class="tile-l">Heures de marche</div></div>
+                <div class="tile"><div class="tile-v" style="color:#0f172a">{{ Math.round(compteurs.ouv / 60).toLocaleString('fr-FR') }} h</div><div class="tile-l">Heures d'ouverture</div></div>
+                <div class="tile"><div class="tile-v" style="color:#0f172a">{{ compteurs.prod.toLocaleString('fr-FR') }}</div><div class="tile-l">Production cumulée</div></div>
+                <div class="tile"><div class="tile-v" style="color:#0f172a">{{ compteurs.nbP.toLocaleString('fr-FR') }}</div><div class="tile-l">Postes saisis</div></div>
+              </div>
+              <p v-if="compteurs.d0" class="edit-note">Période couverte : {{ fmtDateFr(compteurs.d0) }} → {{ fmtDateFr(compteurs.d1) }} — cumul de toutes les saisies TRS de l'équipement, tous millésimes confondus.</p>
+            </template>
+          </section>
         </template>
       </div>
 
@@ -658,6 +762,35 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
               </div>
             </div>
             <p v-else class="muted-sm">Aucun document. Ajoutez la notice constructeur, les modes opératoires, instructions de nettoyage, schémas, certificats…</p>
+          </section>
+        </template>
+      </div>
+
+      <!-- ===================== JOURNAL (change control) ===================== -->
+      <div v-show="tab === 'journal'">
+        <p v-if="jrnLoading" class="muted">Chargement…</p>
+        <template v-else-if="jrnCharge">
+          <section class="card">
+            <div class="sec-head"><h3 class="card-title" style="margin:0">Journal des modifications</h3><button class="btn primary sm" @click="jNouveau">+ Ajouter</button></div>
+            <div v-if="jOpen" class="miniform">
+              <div class="mf-grid">
+                <label>Date<input type="date" v-model="jForm.date" /></label>
+                <label>Type<select v-model="jForm.type"><option v-for="(l, k) in JRN_TYPES" :key="k" :value="k">{{ l }}</option></select></label>
+                <label class="full">Description<input v-model="jForm.description" placeholder="Nature de la modification / déplacement / intervention…" /></label>
+                <label>Auteur<input v-model="jForm.auteur" /></label>
+              </div>
+              <div class="mf-act"><button class="btn sm" @click="jOpen = false">Annuler</button><button class="btn primary sm" @click="jEnregistrer">Enregistrer</button></div>
+            </div>
+            <ul v-if="journal.length" class="jrn">
+              <li v-for="j in journal" :key="j.id">
+                <span class="jrn-dot" :style="{ background: JRN_COL[j.type] || '#64748b' }"></span>
+                <div class="jrn-body">
+                  <div class="jrn-top"><span class="jrn-type" :style="{ color: JRN_COL[j.type] || '#64748b' }">{{ JRN_TYPES[j.type] || j.type }}</span><span class="jrn-date">{{ fmtDateFr(j.date) }}</span><span v-if="j.auteur" class="dim"> · {{ j.auteur }}</span><button class="ic del jrn-del" @click="jSupprimer(j)" title="Supprimer">🗑</button></div>
+                  <div class="jrn-desc">{{ j.description }}</div>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="muted-sm">Aucune entrée. Consignez ici les modifications, déplacements, mises à l'arrêt / remises en service et interventions notables.</p>
           </section>
         </template>
       </div>
@@ -778,6 +911,19 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
 .doc-t:hover { color: #0891b2; text-decoration: underline; }
 .doc-meta { font-size: 11.5px; color: #94a3b8; margin-top: 1px; }
 .doc-cat { color: #0e7490; font-weight: 700; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 5px; padding: 1px 7px; }
+.pdf-btn { height: 34px; padding: 0 14px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 700; font-size: 13px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.pdf-btn:hover:not(:disabled) { background: #f8fafc; border-color: #0891b2; color: #0891b2; }
+.pdf-btn:disabled { opacity: .6; cursor: default; }
+.jrn { list-style: none; margin: 0; padding: 4px 0 0; }
+.jrn li { display: flex; gap: 13px; padding: 0 0 16px; position: relative; }
+.jrn li:not(:last-child)::before { content: ''; position: absolute; left: 5px; top: 16px; bottom: 0; width: 2px; background: #e2e8f0; }
+.jrn-dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; flex-shrink: 0; position: relative; z-index: 1; }
+.jrn-body { flex: 1; min-width: 0; }
+.jrn-top { display: flex; align-items: center; gap: 8px; }
+.jrn-type { font-size: 12px; font-weight: 800; }
+.jrn-date { font-size: 12.5px; font-weight: 700; color: #334155; }
+.jrn-del { margin-left: auto; }
+.jrn-desc { font-size: 13.5px; color: #334155; margin-top: 2px; line-height: 1.45; }
 
 @media (max-width: 820px) { .id-grid, .grid2 { grid-template-columns: 1fr; } .fgrid, .mf-grid { grid-template-columns: 1fr; } .dl { grid-template-columns: 1fr; } }
 </style>

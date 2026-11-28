@@ -117,6 +117,14 @@ const liste = computed(() => {
   return arr
 })
 
+// Vue par atelier (embryon de plan d'implantation)
+const vueMode = ref('grille')
+const listeParAtelier = computed(() => {
+  const groups = {}
+  for (const e of liste.value) { const k = e._atelier || 'Sans atelier'; (groups[k] = groups[k] || []).push(e) }
+  return Object.keys(groups).sort((a, b) => a === 'Sans atelier' ? 1 : b === 'Sans atelier' ? -1 : a.localeCompare(b, 'fr')).map(k => ({ nom: k, items: groups[k] }))
+})
+
 // KPIs
 const kpis = computed(() => {
   const list = equipements.value
@@ -154,31 +162,37 @@ function ouvrirFiche(e) { router.push({ path: '/fiche-equipement', query: { id: 
       <select v-model="typeF" class="tb-sel"><option value="">Tous les types</option><option v-for="t in typesListe" :key="t" :value="t">{{ t }}</option></select>
       <select v-model="statutF" class="tb-sel"><option value="">Tous les statuts</option><option v-for="(m, k) in STATUTS" :key="k" :value="k">{{ m.label }}</option></select>
       <select v-model="tri" class="tb-sel"><option value="code">Tri : code</option><option value="atelier">Tri : atelier</option><option value="trs">Tri : TRS ↓</option></select>
+      <div class="vswitch"><button :class="{ on: vueMode === 'grille' }" @click="vueMode = 'grille'">Grille</button><button :class="{ on: vueMode === 'atelier' }" @click="vueMode = 'atelier'">Par atelier</button></div>
     </div>
 
     <p v-if="chargement" class="muted">Chargement du parc…</p>
     <p v-else-if="!liste.length" class="muted">Aucun équipement ne correspond.</p>
 
-    <div v-else class="grid">
-      <button v-for="e in liste" :key="e.id" class="eqcard" @click="ouvrirFiche(e)">
-        <div class="ec-top">
-          <span class="ec-code">{{ e.code }}</span>
-          <span class="ec-statut" :style="{ color: statutMeta(e.statut).c, background: statutMeta(e.statut).bg }">{{ statutMeta(e.statut).label }}</span>
+    <div v-else>
+      <template v-for="(zone, zi) in (vueMode === 'atelier' ? listeParAtelier : [{ nom: null, items: liste }])" :key="zi">
+        <div v-if="zone.nom" class="zone-head"><span class="zone-ico">🏭</span>{{ zone.nom }}<span class="zone-n">{{ zone.items.length }}</span></div>
+        <div class="grid" :class="{ 'grid-zone': zone.nom }">
+          <button v-for="e in zone.items" :key="e.id" class="eqcard" @click="ouvrirFiche(e)">
+            <div class="ec-top">
+              <span class="ec-code">{{ e.code }}</span>
+              <span class="ec-statut" :style="{ color: statutMeta(e.statut).c, background: statutMeta(e.statut).bg }">{{ statutMeta(e.statut).label }}</span>
+            </div>
+            <div class="ec-nom" :title="e.nom">{{ e.nom || '—' }}</div>
+            <div class="ec-meta">
+              <span v-if="e._atelier && vueMode !== 'atelier'" class="ec-tag">{{ e._atelier }}</span>
+              <span v-if="e.type" class="ec-tag alt">{{ e.type }}</span>
+            </div>
+            <div class="ec-trs">
+              <template v-if="e._trs">
+                <div class="ec-bar"><span :style="{ width: Math.min(100, pct(e._trs.trs)) + '%', background: trsCol(e._trs.trs, e._obj) }"></span></div>
+                <b :style="{ color: trsCol(e._trs.trs, e._obj) }">{{ pct(e._trs.trs) }} %</b>
+                <span class="ec-trs-l">TRS</span>
+              </template>
+              <span v-else class="ec-nodata">Pas de saisie TRS {{ annee }}</span>
+            </div>
+          </button>
         </div>
-        <div class="ec-nom" :title="e.nom">{{ e.nom || '—' }}</div>
-        <div class="ec-meta">
-          <span v-if="e._atelier" class="ec-tag">{{ e._atelier }}</span>
-          <span v-if="e.type" class="ec-tag alt">{{ e.type }}</span>
-        </div>
-        <div class="ec-trs">
-          <template v-if="e._trs">
-            <div class="ec-bar"><span :style="{ width: Math.min(100, pct(e._trs.trs)) + '%', background: trsCol(e._trs.trs, e._obj) }"></span></div>
-            <b :style="{ color: trsCol(e._trs.trs, e._obj) }">{{ pct(e._trs.trs) }} %</b>
-            <span class="ec-trs-l">TRS</span>
-          </template>
-          <span v-else class="ec-nodata">Pas de saisie TRS {{ annee }}</span>
-        </div>
-      </button>
+      </template>
     </div>
   </div>
 </template>
@@ -199,6 +213,14 @@ function ouvrirFiche(e) { router.push({ path: '/fiche-equipement', query: { id: 
 .toolbar { display: flex; gap: 9px; flex-wrap: wrap; margin-bottom: 16px; }
 .tb-search { flex: 1 1 260px; min-width: 200px; padding: 9px 13px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 14px; }
 .tb-sel { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; font-size: 13.5px; font-weight: 600; color: #1b2733; cursor: pointer; }
+.vswitch { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 9px; overflow: hidden; }
+.vswitch button { border: 0; background: #fff; font: inherit; font-size: 13px; font-weight: 700; color: #64748b; padding: 9px 14px; cursor: pointer; }
+.vswitch button.on { background: #0891b2; color: #fff; }
+.zone-head { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 800; color: #0f172a; margin: 22px 0 12px; padding-bottom: 7px; border-bottom: 2px solid #e2e8f0; }
+.zone-head:first-child { margin-top: 2px; }
+.zone-ico { font-size: 16px; }
+.zone-n { margin-left: 4px; font-size: 12px; font-weight: 800; color: #0e7490; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 999px; padding: 1px 9px; }
+.grid-zone { margin-bottom: 6px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
 .eqcard { text-align: left; background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 14px 15px 13px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 9px; transition: box-shadow .15s, border-color .15s, transform .1s; }
