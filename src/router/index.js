@@ -40,6 +40,7 @@ const routes = [
   { path: '/effectifs', name: 'effectifs', component: () => import('../views/Effectifs.vue') },
   { path: '/organigramme', name: 'organigramme', component: () => import('../views/Organigramme.vue') },
   { path: '/qualite', name: 'qualite', component: () => import('../views/Qualite.vue') },
+  { path: '/ged', name: 'ged', component: () => import('../views/GedDocuments.vue') },
   { path: '/audit', name: 'audit', component: () => import('../views/JournalAudit.vue') },
   { path: '/habilitations', name: 'habilitations', component: () => import('../views/Habilitations.vue'), meta: { role: 'admin' } },
   { path: '/verification-ddl', name: 'verification-ddl', component: () => import('../views/VerificationDDL.vue') },
