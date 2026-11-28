@@ -322,6 +322,9 @@ async function signOut() {
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <span class="tb-search-txt">Rechercher</span><kbd class="tb-search-k">⌘K</kbd>
         </button>
+        <RouterLink v-if="session" to="/alertes" class="tb-bell" title="Centre d'alertes">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </RouterLink>
         <div class="tb-item" v-if="session && enLigne.length">
           <button class="tb-icon" @click.stop="presenceOuverte = !presenceOuverte" :title="enLigne.length + ' en ligne'"><span class="online-dot"></span>{{ enLigne.length }}</button>
           <div v-if="presenceOuverte" class="tb-drop">
@@ -663,6 +666,8 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .fl-link:hover { backgroun
 .tb-search:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
 .tb-search-k { font-size: 11px; background: rgba(255,255,255,.12); border-radius: 4px; padding: 1px 6px; font-weight: 700; letter-spacing: .5px; }
 @media (max-width: 760px) { .tb-search-txt { display: none; } .tb-search { padding: 6px 9px; } }
+.tb-bell { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; margin-right: 8px; text-decoration: none; }
+.tb-bell:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
 .tb-item { position: relative; }
 .tb-icon { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--topbar-border); color: var(--topbar-muted); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tb-icon:hover { color: var(--topbar-text); border-color: var(--topbar-muted); }
