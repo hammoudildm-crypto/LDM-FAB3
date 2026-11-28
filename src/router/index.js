@@ -66,6 +66,7 @@ const routes = [
   { path: '/parc-equipements', name: 'parc-equipements', component: () => import('../views/ParcEquipements.vue') },
   { path: '/fiche-equipement', name: 'fiche-equipement', component: () => import('../views/FicheEquipement.vue') },
   { path: '/qse', name: 'qse', component: () => import('../views/IndicateursQSE.vue') },
+  { path: '/energie', name: 'energie', component: () => import('../views/Energie.vue') },
   { path: '/cadences', name: 'cadences', component: () => import('../views/Cadences.vue'), meta: { role: 'admin' } },
   { path: '/passation', name: 'passation', component: () => import('../views/PassationConsigne.vue') },
   { path: '/matieres', name: 'matieres', component: () => import('../views/Matieres.vue') },

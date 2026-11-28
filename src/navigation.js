@@ -9,7 +9,7 @@ const S = 'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="
 export const MODULES = [
   { key: 'pilotage', label: 'Pilotage', c: '#22c55e',
     icon: `<g ${S}><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></g>`,
-    links: [['/cockpit', 'Cockpit Direction'], ['/tableau-de-bord', 'Tableau de bord'], ['/realisation-plan', 'Réalisation vs Plan'], ['/realisation-pdp', 'Réalisation PDP par phase'], ['/rendement', 'Rendement'], ['/ca', "Chiffre d'affaires"], ['/qse', 'Indicateurs QSE'], ['/kaizen', 'Kaizen / PDCA']] },
+    links: [['/cockpit', 'Cockpit Direction'], ['/tableau-de-bord', 'Tableau de bord'], ['/realisation-plan', 'Réalisation vs Plan'], ['/realisation-pdp', 'Réalisation PDP par phase'], ['/rendement', 'Rendement'], ['/ca', "Chiffre d'affaires"], ['/qse', 'Indicateurs QSE'], ['/energie', 'Suivi énergétique'], ['/kaizen', 'Kaizen / PDCA']] },
   { key: 'planification', label: 'Planification', c: '#6366f1',
     icon: `<g ${S}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></g>`,
     links: [['/plan', 'Plan directeur'], ['/ordonnancement', 'Ordonnancement'], ['/ordres', 'Ordres de fabrication'], ['/pdp-equipement', 'PDP par équipement'], ['/planning-equipements', 'Planning équipements'], ['/capacite', 'Capacité équipements']] },
