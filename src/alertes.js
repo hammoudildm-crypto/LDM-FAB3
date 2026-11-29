@@ -51,6 +51,7 @@ function construire(equipements, S) {
   for (const r of (S.reclam || [])) { if (r.gravite === 'critique' && r.statut !== 'cloturee' && r.statut !== 'rejetee') push('danger', 'reclamation', (r.numero || '') + ' — ' + (r.produit || 'réclamation'), 'Réclamation critique ouverte', '', '/reclamations') }
   for (const r of (S.rappels || [])) { if (r.classe === 'I' && r.statut === 'en_cours') push('danger', 'rappel', (r.numero || '') + ' — ' + (r.produit || 'lot'), 'Rappel Classe I en cours', '', '/reclamations') }
   for (const c of (S.cmd || [])) { if ((c.statut === 'en_cours' || c.statut === 'partielle') && c.date_livraison_prevue && String(c.date_livraison_prevue).slice(0, 10) < today) push('warn', 'commande', (c.numero || 'Commande') + ' — ' + (c.fournisseur || ''), 'Livraison en retard (' + fmtDate(c.date_livraison_prevue) + ')', c.date_livraison_prevue, '/matieres') }
+  for (const a of (S.fach || [])) { if ((a.statut === 'commande' || a.statut === 'partielle') && a.date_livraison_prevue && String(a.date_livraison_prevue).slice(0, 10) < today && !a.date_reception) push('warn', 'commande', (a.numero || 'Commande format') + ' — ' + (a.fournisseur || ''), 'Format en retard de livraison (' + fmtDate(a.date_livraison_prevue) + ')', a.date_livraison_prevue, '/formats') }
   for (const o of (S.ofval || [])) { if (/rejet/i.test(String(o.statut || ''))) continue; const d = String(o.date_fin_validite || '').slice(0, 10); if (!d) continue; const code = o.produits ? o.produits.code_pf : ''; const design = o.produits ? o.produits.designation : ''; push(d < today ? 'danger' : 'warn', 'validite', (o.numero_lot || 'OF') + (code ? ' — ' + code : ''), (design ? design + ' · ' : '') + (d < today ? 'Péremption dépassée le ' : 'Validité expire le ') + fmtDate(d), d, { path: '/ordres', query: { edit: o.id } }) }
   const ordSev = { danger: 0, warn: 1 }
   return out.sort((a, b) => (ordSev[a.sev] - ordSev[b.sev]) || String(a.date || '9').localeCompare(String(b.date || '9')))
@@ -66,7 +67,7 @@ export function getAlertes(force) {
     const d2 = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
     const limiteVal = new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10)
     const cols = 'equipement_id, produit_id, temps_ouverture_min, production_realisee, rebuts, arret_format_min, arret_vdlg_min, arret_vdlp_min, arret_nettoyage_min, arret_maintenance_min, arret_panne_min, arret_attente_min, arret_reglage_min, arret_autre_min'
-    const [eq, cad, postes, qualif, instr, conso, mat, bons, prev, nep, ged, reclam, rappels, cmd, ofval] = await Promise.all([
+    const [eq, cad, postes, qualif, instr, conso, mat, bons, prev, nep, ged, reclam, rappels, cmd, fach, ofval] = await Promise.all([
       getEquipements(), getCadences(),
       safe(() => supabase.from('trs_postes').select(cols).eq('actif', true).gte('date', m1).lte('date', d2)),
       safe(() => supabase.from('equipement_qualifications').select('equipement_id, type, date_echeance').eq('actif', true)),
@@ -80,9 +81,10 @@ export function getAlertes(force) {
       safe(() => supabase.from('reclamations').select('numero, produit, gravite, statut').eq('actif', true)),
       safe(() => supabase.from('rappels_lots').select('numero, produit, classe, statut').eq('actif', true)),
       safe(() => supabase.from('commandes_achats').select('numero, fournisseur, statut, date_livraison_prevue').eq('actif', true)),
+      safe(() => supabase.from('formats_achats').select('numero, fournisseur, statut, date_livraison_prevue, date_reception').eq('actif', true)),
       safe(() => supabase.from('ordres_fabrication').select('id, numero_lot, statut, date_fin_validite, date_fin_fabrication, produits(code_pf, designation)').eq('actif', true).not('date_fin_validite', 'is', null).is('date_fin_fabrication', null).lte('date_fin_validite', limiteVal))
     ])
-    try { return construire(eq || [], { cad: cad || [], postes, qualif, instr, conso, mat, bons, prev, nep, ged, reclam, rappels, cmd, ofval }) } catch (e) { return [] }
+    try { return construire(eq || [], { cad: cad || [], postes, qualif, instr, conso, mat, bons, prev, nep, ged, reclam, rappels, cmd, fach, ofval }) } catch (e) { return [] }
   })()
   return cache
 }

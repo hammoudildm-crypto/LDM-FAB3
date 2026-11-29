@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader.vue'
 import { getEquipements } from '../referentiels'
 
 const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d }
+const fmtN = (n) => num(n).toLocaleString('fr-FR')
 async function fetchAllPaged(make) { const page = 1000; let from = 0, all = []; while (true) { const { data, error } = await make().range(from, from + page - 1); if (error || !data || !data.length) break; all = all.concat(data); if (data.length < page) break; from += page } return all }
 const today = new Date().toISOString().slice(0, 10)
 function fmtDate(d) { if (!d) return '—'; const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t.getTime()) ? String(d) : t.toLocaleDateString('fr-FR') }
@@ -16,6 +17,8 @@ const SENS = { sortie: ['Sortie → Production', '#1d4ed8', '#dbeafe'], retour: 
 const CONFORMITE = { conforme: ['Conforme', '#15803d', '#dcfce7'], reserve: ['Conforme avec réserve', '#b45309', '#fef3c7'], non_conforme: ['Non conforme', '#b91c1c', '#fee2e2'] }
 const ETAT_RETOUR = { bon: 'Bon état', usure: 'Usure', casse: 'Casse', manquant: 'Pièce manquante' }
 const DECISION = { stock: 'Remise en stock', maintenance: 'Vers maintenance', rebut: 'Rebut' }
+const ACH_PORTEE = { jeu: 'Jeu complet', pieces: 'Pièces' }
+const ACH_STATUT = { demande: ['Demandé', '#64748b', '#f1f5f9'], commande: ['Commandé', '#1d4ed8', '#dbeafe'], partielle: ['Livraison partielle', '#b45309', '#fef3c7'], recu: ['Reçu', '#15803d', '#dcfce7'], annule: ['Annulé', '#b91c1c', '#fee2e2'] }
 const CHECKS = [['ctrl_proprete', 'Propreté / nettoyage'], ['ctrl_complet', 'Jeu complet'], ['ctrl_dommage', 'Absence d\'usure / dommage'], ['ctrl_cotes', 'Cotes / calibre conformes'], ['ctrl_marquage', 'Marquage / identification'], ['ctrl_fiche', 'Fiche de vie à jour']]
 // Contrôle pièce par pièce
 const P_TYPES = { poincon_sup: 'Poinçon sup.', poincon_inf: 'Poinçon inf.', matrice_segment: 'Matrice / segment' }
@@ -31,20 +34,25 @@ function confDePieces(statuts) {
 const tab = ref('parc')
 const equipements = ref([])
 const equipCode = (id) => { const e = equipements.value.find(x => String(x.id) === String(id)); return e ? e.code : '—' }
-const formatsAll = ref([]), mouvementsAll = ref([]), piecesAll = ref([])
+const formatsAll = ref([]), mouvementsAll = ref([]), piecesAll = ref([]), achatsAll = ref([]), fournisseurs = ref([])
 const chargement = ref(false), charge = ref(false)
+async function safe(make) { try { return await fetchAllPaged(make) } catch (e) { return [] } }
 async function chargerTout(force) {
   if ((charge.value && !force) || chargement.value) return
   chargement.value = true
-  const [f, m, pc, eq] = await Promise.all([
+  const [f, m, pc, ac, fo, eq] = await Promise.all([
     fetchAllPaged(() => supabase.from('formats').select('*').eq('actif', true)),
     fetchAllPaged(() => supabase.from('formats_mouvements').select('*').eq('actif', true)),
     fetchAllPaged(() => supabase.from('formats_pieces').select('*').eq('actif', true)),
+    safe(() => supabase.from('formats_achats').select('*').eq('actif', true)),
+    safe(() => supabase.from('fournisseurs').select('nom').eq('actif', true)),
     equipements.value.length ? Promise.resolve(equipements.value) : getEquipements()
   ])
   formatsAll.value = f || []
   mouvementsAll.value = (m || []).sort((a, b) => String(b.date_mouvement || '').localeCompare(String(a.date_mouvement || '')) || b.id - a.id)
   piecesAll.value = pc || []
+  achatsAll.value = (ac || []).sort((a, b) => String(b.date_commande || '').localeCompare(String(a.date_commande || '')) || b.id - a.id)
+  fournisseurs.value = [...new Set((fo || []).map(x => x.nom).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   equipements.value = eq || []
   charge.value = true; chargement.value = false
 }
@@ -244,6 +252,23 @@ const piecesStats = computed(() => { const l = piecesAll.value, o = { total: l.l
 const histId = ref('')
 const histMouv = computed(() => histId.value ? mouvementsAll.value.filter(m => String(m.format_id) === String(histId.value)) : [])
 const enMaintListe = computed(() => formatsAll.value.filter(f => f.etat === 'en_maintenance').sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''))))
+
+// ---------- ACHATS / APPROVISIONNEMENT ----------
+const ADEF = { id: null, numero: '', fournisseur: '', date_commande: today, format_id: '', designation: '', portee: 'jeu', type_piece: 'poincon_sup', quantite: '', cout: '', date_livraison_prevue: '', date_reception: '', statut: 'demande', observation: '' }
+const aForm = reactive({ ...ADEF })
+const aOpen = ref(false)
+function aNouveau() { Object.assign(aForm, ADEF); aOpen.value = true }
+function aEditer(a) { Object.assign(aForm, { id: a.id, numero: a.numero || '', fournisseur: a.fournisseur || '', date_commande: a.date_commande || today, format_id: a.format_id ? String(a.format_id) : '', designation: a.designation || '', portee: a.portee || 'jeu', type_piece: a.type_piece || 'poincon_sup', quantite: a.quantite ?? '', cout: a.cout ?? '', date_livraison_prevue: a.date_livraison_prevue || '', date_reception: a.date_reception || '', statut: a.statut || 'demande', observation: a.observation || '' }); aOpen.value = true }
+async function aEnregistrer() {
+  const row = { numero: aForm.numero || null, fournisseur: aForm.fournisseur || null, date_commande: aForm.date_commande || null, format_id: aForm.format_id ? num(aForm.format_id) : null, designation: aForm.designation || null, portee: aForm.portee, type_piece: aForm.portee === 'pieces' ? aForm.type_piece : null, quantite: aForm.quantite === '' ? null : num(aForm.quantite), cout: aForm.cout === '' ? null : num(aForm.cout), date_livraison_prevue: aForm.date_livraison_prevue || null, date_reception: aForm.date_reception || null, statut: aForm.statut, observation: aForm.observation || null }
+  const r = aForm.id ? await supabase.from('formats_achats').update(row).eq('id', aForm.id) : await supabase.from('formats_achats').insert(row)
+  if (r.error) { alert('Erreur : ' + r.error.message); return }
+  aOpen.value = false; await chargerTout(true)
+}
+async function aSupprimer(a) { if (!confirm('Supprimer cette commande ?')) return; await supabase.from('formats_achats').update({ actif: false }).eq('id', a.id); await chargerTout(true) }
+const achEnRetard = (a) => (a.statut === 'commande' || a.statut === 'partielle') && a.date_livraison_prevue && String(a.date_livraison_prevue).slice(0, 10) < today && !a.date_reception
+const achatLibelle = (a) => a.format_id ? formatLbl(a.format_id) : (a.designation || '—')
+const achatsKpi = computed(() => { const l = achatsAll.value; return { enCours: l.filter(a => a.statut === 'demande' || a.statut === 'commande' || a.statut === 'partielle').length, retard: l.filter(achEnRetard).length, recues: l.filter(a => a.statut === 'recu').length, cout: l.reduce((s, a) => s + num(a.cout), 0) } })
 </script>
 
 <template>
@@ -253,6 +278,7 @@ const enMaintListe = computed(() => formatsAll.value.filter(f => f.etat === 'en_
     <nav class="ctab-bar">
       <button class="ctab" :class="{ on: tab === 'parc' }" @click="tab = 'parc'"><span>🧩</span>Parc des formats</button>
       <button class="ctab" :class="{ on: tab === 'mouv' }" @click="tab = 'mouv'"><span>🔁</span>Sorties &amp; retours</button>
+      <button class="ctab" :class="{ on: tab === 'achats' }" @click="tab = 'achats'"><span>🧾</span>Achats</button>
       <button class="ctab" :class="{ on: tab === 'tdb' }" @click="tab = 'tdb'"><span>📊</span>Tableau de bord</button>
     </nav>
 
@@ -439,6 +465,55 @@ const enMaintListe = computed(() => formatsAll.value.filter(f => f.etat === 'en_
           </tbody>
         </table>
         <p v-else class="muted-sm">Aucune remise enregistrée.</p>
+      </section>
+    </div>
+
+    <!-- ===== ACHATS ===== -->
+    <div v-show="tab === 'achats'">
+      <div class="tiles">
+        <div class="tile"><div class="tile-v">{{ achatsKpi.enCours }}</div><div class="tile-l">Commandes en cours</div></div>
+        <div class="tile"><div class="tile-v" :style="{ color: achatsKpi.retard ? '#dc2626' : '#15803d' }">{{ achatsKpi.retard }}</div><div class="tile-l">En retard</div></div>
+        <div class="tile"><div class="tile-v" style="color:#15803d">{{ achatsKpi.recues }}</div><div class="tile-l">Reçues</div></div>
+        <div class="tile"><div class="tile-v">{{ fmtN(achatsKpi.cout) }}</div><div class="tile-l">Coût total</div></div>
+      </div>
+      <section class="card">
+        <div class="sec-head"><h3 class="card-title" style="margin:0">Commandes de format</h3><button class="btn primary" @click="aNouveau">+ Nouvelle commande</button></div>
+        <div v-if="aOpen" class="miniform">
+          <div class="mf-grid">
+            <label>N° commande<input v-model="aForm.numero" /></label>
+            <label>Fournisseur<input v-model="aForm.fournisseur" list="dl-fourn" /><datalist id="dl-fourn"><option v-for="f in fournisseurs" :key="f" :value="f" /></datalist></label>
+            <label>Date commande<input type="date" v-model="aForm.date_commande" /></label>
+            <label>Format concerné<select v-model="aForm.format_id"><option value="">— nouveau / autre —</option><option v-for="f in formatsAll" :key="f.id" :value="String(f.id)">{{ f.code }}{{ f.designation ? ' — ' + f.designation : '' }}</option></select></label>
+            <label class="full2">Désignation (si nouveau / libre)<input v-model="aForm.designation" placeholder="Jeu poinçons Ø 10 mm, poinçons sup de rechange…" /></label>
+            <label>Portée<select v-model="aForm.portee"><option v-for="(l, k) in ACH_PORTEE" :key="k" :value="k">{{ l }}</option></select></label>
+            <label v-if="aForm.portee === 'pieces'">Type de pièce<select v-model="aForm.type_piece"><option v-for="(l, k) in P_TYPES" :key="k" :value="k">{{ l }}</option></select></label>
+            <label>Quantité<input type="number" v-model="aForm.quantite" /></label>
+            <label>Coût<input type="number" v-model="aForm.cout" /></label>
+            <label>Livraison prévue<input type="date" v-model="aForm.date_livraison_prevue" /></label>
+            <label>Date réception<input type="date" v-model="aForm.date_reception" /></label>
+            <label>Statut<select v-model="aForm.statut"><option v-for="(m, k) in ACH_STATUT" :key="k" :value="k">{{ m[0] }}</option></select></label>
+            <label class="full">Observation<input v-model="aForm.observation" /></label>
+          </div>
+          <div class="mf-act"><button class="btn" @click="aOpen = false">Annuler</button><button class="btn primary" @click="aEnregistrer">Enregistrer</button></div>
+        </div>
+        <p v-if="chargement" class="muted-sm">Chargement…</p>
+        <table v-else-if="achatsAll.length" class="tbl">
+          <thead><tr><th>N°</th><th>Fournisseur</th><th>Objet</th><th>Portée</th><th class="r">Qté</th><th class="r">Coût</th><th>Livraison prévue</th><th>Statut</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="a in achatsAll" :key="a.id" :class="{ 'row-crit': achEnRetard(a) }">
+              <td class="mono"><b>{{ a.numero || '—' }}</b></td>
+              <td>{{ a.fournisseur || '—' }}</td>
+              <td>{{ achatLibelle(a) }}</td>
+              <td class="dim">{{ ACH_PORTEE[a.portee] || a.portee }}<span v-if="a.portee === 'pieces' && a.type_piece" class="sub">{{ P_TYPES[a.type_piece] || a.type_piece }}</span></td>
+              <td class="r">{{ a.quantite ?? '—' }}</td>
+              <td class="r">{{ a.cout != null ? fmtN(a.cout) : '—' }}</td>
+              <td class="dim">{{ fmtDate(a.date_livraison_prevue) }}<span v-if="achEnRetard(a)" class="sub" style="color:#b91c1c">en retard</span></td>
+              <td><span class="bdg" :style="{ color: (ACH_STATUT[a.statut] || [])[1], background: (ACH_STATUT[a.statut] || [])[2] }">{{ (ACH_STATUT[a.statut] || [a.statut])[0] }}</span></td>
+              <td class="r nowrap"><button class="ic" @click="aEditer(a)" title="Éditer">✎</button><button class="ic del" @click="aSupprimer(a)" title="Supprimer">🗑</button></td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="muted-sm">Aucune commande. Enregistre tes achats de jeux et de pièces de format.</p>
       </section>
     </div>
 
