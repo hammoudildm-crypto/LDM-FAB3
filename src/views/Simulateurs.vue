@@ -15,23 +15,25 @@ const ETYPES = { choix: 'Choix multiple', numerique: 'Valeur numérique' }
 const tm = (k) => TYPES[k] || [k, '#64748b', '#f1f5f9']
 const badge = (k) => ({ color: tm(k)[1], background: tm(k)[2] })
 
-const equipements = ref([]), personnel = ref([])
+const equipements = ref([]), personnel = ref([]), formations = ref([])
 const equipCode = (id) => { const e = equipements.value.find(x => String(x.id) === String(id)); return e ? e.code : '' }
 const scenarios = ref([]), etapesAll = ref([]), resultats = ref([])
 const chargement = ref(false)
 async function chargerTout() {
   chargement.value = true
-  const [sc, et, rz, pe, eq] = await Promise.all([
+  const [sc, et, rz, pe, fo, eq] = await Promise.all([
     safe(() => supabase.from('simulateurs').select('*').eq('actif', true)),
     safe(() => supabase.from('simulateur_etapes').select('*').eq('actif', true)),
     safe(() => supabase.from('simulateur_resultats').select('*').eq('actif', true)),
     safe(() => supabase.from('organigramme').select('id, nom, matricule, fonction').eq('actif', true)),
+    safe(() => supabase.from('formations').select('id, nom, code_sop').eq('actif', true)),
     equipements.value.length ? Promise.resolve(equipements.value) : getEquipements()
   ])
   scenarios.value = (sc || []).sort((a, b) => String(a.titre || '').localeCompare(String(b.titre || '')))
   etapesAll.value = et || []
   resultats.value = rz || []
   personnel.value = (pe || []).sort((a, b) => String(a.nom || '').localeCompare(String(b.nom || '')))
+  formations.value = (fo || []).sort((a, b) => String(a.nom || '').localeCompare(String(b.nom || '')))
   equipements.value = eq || []
   chargement.value = false
 }
@@ -41,6 +43,7 @@ const nbEtapes = (sid) => etapesAll.value.filter(e => String(e.simulateur_id) ==
 const nbSessions = (sid) => resultats.value.filter(r => String(r.simulateur_id) === String(sid)).length
 const scenarioNom = (id) => { const s = scenarios.value.find(x => String(x.id) === String(id)); return s ? (s.titre || 'Sans titre') : '—' }
 const scenarioType = (id) => { const s = scenarios.value.find(x => String(x.id) === String(id)); return s ? s.type : 'procedure' }
+const formationNom = (id) => { const f = formations.value.find(x => String(x.id) === String(id)); return f ? (f.nom || '') : '' }
 
 // ---------- CATALOGUE ----------
 const onglet = ref('catalogue')   // catalogue | historique
@@ -64,18 +67,18 @@ const vue = ref('liste')   // liste | edition
 const editId = ref(null)
 const editScenario = computed(() => scenarios.value.find(s => String(s.id) === String(editId.value)) || null)
 const etapesEdit = computed(() => editId.value ? etapesDe(editId.value) : [])
-const SDEF = { titre: '', equipement_id: '', type: 'procedure', description: '', seuil_reussite: 80 }
+const SDEF = { titre: '', equipement_id: '', type: 'procedure', description: '', seuil_reussite: 80, formation_id: '' }
 const sForm = reactive({ ...SDEF })
 async function sNouveau() {
   const r = await supabase.from('simulateurs').insert({ ...SDEF, titre: 'Nouveau scénario' }).select('id').maybeSingle()
   if (r.error) { alert('Erreur : ' + r.error.message); return }
   await chargerTout(); editId.value = r.data ? r.data.id : null
-  if (editScenario.value) Object.assign(sForm, { titre: editScenario.value.titre, equipement_id: editScenario.value.equipement_id || '', type: editScenario.value.type, description: editScenario.value.description || '', seuil_reussite: editScenario.value.seuil_reussite })
+  if (editScenario.value) Object.assign(sForm, { titre: editScenario.value.titre, equipement_id: editScenario.value.equipement_id || '', type: editScenario.value.type, description: editScenario.value.description || '', seuil_reussite: editScenario.value.seuil_reussite, formation_id: editScenario.value.formation_id || '' })
   vue.value = 'edition'
 }
-function editer(s) { editId.value = s.id; Object.assign(sForm, { titre: s.titre || '', equipement_id: s.equipement_id || '', type: s.type || 'procedure', description: s.description || '', seuil_reussite: s.seuil_reussite ?? 80 }); vue.value = 'edition' }
+function editer(s) { editId.value = s.id; Object.assign(sForm, { titre: s.titre || '', equipement_id: s.equipement_id || '', type: s.type || 'procedure', description: s.description || '', seuil_reussite: s.seuil_reussite ?? 80, formation_id: s.formation_id || '' }); vue.value = 'edition' }
 async function sEnregistrer() {
-  const r = await supabase.from('simulateurs').update({ titre: sForm.titre || null, equipement_id: sForm.equipement_id || null, type: sForm.type, description: sForm.description || null, seuil_reussite: num(sForm.seuil_reussite, 80) }).eq('id', editId.value)
+  const r = await supabase.from('simulateurs').update({ titre: sForm.titre || null, equipement_id: sForm.equipement_id || null, type: sForm.type, description: sForm.description || null, seuil_reussite: num(sForm.seuil_reussite, 80), formation_id: sForm.formation_id || null }).eq('id', editId.value)
   if (r.error) { alert('Erreur : ' + r.error.message); return }
   await chargerTout()
 }
@@ -132,7 +135,7 @@ function lancer(sc) {
   const et = etapesDe(sc.id)
   if (!et.length) { alert("Ce scénario n'a pas encore d'étapes."); return }
   saisieNum.value = ''
-  session.value = { sc, etapes: et, idx: 0, choix: {}, valeurs: {}, operateur_id: '', enregistre: false, termine: false }
+  session.value = { sc, etapes: et, idx: 0, choix: {}, valeurs: {}, operateur_id: '', lierFormation: true, noteForm: '', enregistre: false, termine: false }
 }
 const etapeCourante = computed(() => { const s = session.value; return s && !s.termine ? s.etapes[s.idx] : null })
 const estNumCourante = computed(() => { const e = etapeCourante.value; return !!e && e.type_etape === 'numerique' })
@@ -163,13 +166,26 @@ const scoreSession = computed(() => {
   return { got, max, pct, reussi: pct >= num(s.sc.seuil_reussite, 80) }
 })
 function etCorrige(i) { const s = session.value, et = s.etapes[i]; if (et.type_etape === 'numerique') return numOk(et, s.valeurs[i]); const ci = s.choix[i]; return !!(ci != null && et.options[ci] && et.options[ci].correct) }
+async function validerFormation(personneId, formationId) {
+  const today = new Date().toISOString().slice(0, 10)
+  const payload = { personne_id: personneId, formation_id: formationId, date_formation: today, formateur: 'Simulateur de formation', resultat: 'acquis' }
+  const ex = await supabase.from('formation_enregistrements').select('id').eq('personne_id', personneId).eq('formation_id', formationId).limit(1)
+  if (ex.data && ex.data.length) return supabase.from('formation_enregistrements').update(payload).eq('id', ex.data[0].id)
+  return supabase.from('formation_enregistrements').insert(payload)
+}
 async function enregistrerResultat() {
   const s = session.value, sc = scoreSession.value
+  if (!s.operateur_id) { alert("Sélectionne l'opérateur évalué."); return }
   const op = personnel.value.find(p => String(p.id) === String(s.operateur_id))
   const row = { simulateur_id: num(s.sc.id), operateur: op ? op.nom : null, operateur_id: s.operateur_id || null, score_points: sc.got, score_max: sc.max, pourcentage: sc.pct, reussi: sc.reussi }
   const r = await supabase.from('simulateur_resultats').insert(row)
   if (r.error) { alert('Erreur : ' + r.error.message); return }
-  s.enregistre = true; await chargerTout()
+  let note = ''
+  if (s.lierFormation && sc.reussi && s.sc.formation_id) {
+    const rf = await validerFormation(num(s.operateur_id), num(s.sc.formation_id))
+    note = (rf && rf.error) ? ('Résultat enregistré. Compétence non validée : ' + rf.error.message) : ('Compétence « ' + formationNom(s.sc.formation_id) + ' » validée (Acquis) dans la matrice.')
+  }
+  s.noteForm = note; s.enregistre = true; await chargerTout()
 }
 </script>
 
@@ -208,7 +224,7 @@ async function enregistrerResultat() {
               <div class="sc-top"><span class="bdg" :style="badge(s.type)">{{ tm(s.type)[0] }}</span><span v-if="s.equipement_id" class="sc-eq">{{ equipCode(s.equipement_id) }}</span></div>
               <div class="sc-titre">{{ s.titre || 'Sans titre' }}</div>
               <div v-if="s.description" class="sc-desc">{{ s.description }}</div>
-              <div class="sc-meta">{{ nbEtapes(s.id) }} étape(s) · réussite ≥ {{ s.seuil_reussite }} %<template v-if="nbSessions(s.id)"> · {{ nbSessions(s.id) }} session(s)</template></div>
+              <div class="sc-meta">{{ nbEtapes(s.id) }} étape(s) · réussite ≥ {{ s.seuil_reussite }} %<template v-if="nbSessions(s.id)"> · {{ nbSessions(s.id) }} session(s)</template><template v-if="s.formation_id"> · 🎓 habilitation</template></div>
               <div class="sc-act">
                 <button class="btn primary sm" :disabled="!nbEtapes(s.id)" @click="lancer(s)">▶ Lancer</button>
                 <button v-if="peutEditer" class="btn sm" @click="editer(s)">✎ Éditer</button>
@@ -264,6 +280,7 @@ async function enregistrerResultat() {
           <label>Équipement<select v-model="sForm.equipement_id"><option value="">— général —</option><option v-for="e in equipements" :key="e.id" :value="String(e.id)">{{ e.code }}{{ e.nom ? ' — ' + e.nom : '' }}</option></select></label>
           <label>Seuil de réussite (%)<input type="number" v-model="sForm.seuil_reussite" min="0" max="100" /></label>
           <label class="full">Description<input v-model="sForm.description" placeholder="Objectif pédagogique du scénario…" /></label>
+          <label class="full">Formation liée (habilitation)<select v-model="sForm.formation_id"><option value="">— aucune —</option><option v-for="f in formations" :key="f.id" :value="String(f.id)">{{ f.nom }}{{ f.code_sop ? ' · ' + f.code_sop : '' }}</option></select><span class="muted-sm" style="font-weight:600;margin-top:3px">Un scénario réussi validera automatiquement cette compétence (Acquis) pour l'opérateur dans la matrice de formation.</span></label>
         </div>
         <div class="mf-act"><button class="btn primary" @click="sEnregistrer">Enregistrer le scénario</button></div>
       </section>
@@ -375,10 +392,14 @@ async function enregistrerResultat() {
             </div>
           </div>
           <div class="pl-save" v-if="!session.enregistre">
-            <label>Opérateur évalué<select v-model="session.operateur_id"><option value="">— sélectionner —</option><option v-for="p in personnel" :key="p.id" :value="String(p.id)">{{ p.nom }}{{ p.matricule ? ' (' + p.matricule + ')' : '' }}</option></select></label>
-            <button class="btn primary" @click="enregistrerResultat">Enregistrer le résultat</button>
+            <div class="pl-save-row">
+              <label>Opérateur évalué<select v-model="session.operateur_id"><option value="">— sélectionner —</option><option v-for="p in personnel" :key="p.id" :value="String(p.id)">{{ p.nom }}{{ p.matricule ? ' (' + p.matricule + ')' : '' }}</option></select></label>
+              <button class="btn primary" @click="enregistrerResultat">Enregistrer le résultat</button>
+            </div>
+            <label v-if="session.sc.formation_id && scoreSession.reussi" class="pl-lier"><input type="checkbox" v-model="session.lierFormation" /> Valider la formation « {{ formationNom(session.sc.formation_id) }} » (Acquis) dans la matrice</label>
+            <p v-else-if="session.sc.formation_id" class="muted-sm" style="margin:0">Formation liée : « {{ formationNom(session.sc.formation_id) }} » — non validée (score sous le seuil).</p>
           </div>
-          <div class="pl-saved" v-else>✓ Résultat enregistré dans l'historique.</div>
+          <div class="pl-saved" v-else>✓ Résultat enregistré dans l'historique.<template v-if="session.noteForm"> {{ session.noteForm }}</template></div>
           <div class="pl-nav"><button class="btn" @click="lancer(session.sc)">Recommencer</button><button class="btn primary" @click="fermerLecteur">Terminer</button></div>
         </template>
       </div>
@@ -473,9 +494,11 @@ async function enregistrerResultat() {
 .cor-ic { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #fff; margin-top: 1px; }
 .cor-ic.ok { background: #15803d; } .cor-ic.ko { background: #dc2626; }
 .cor-main b { font-size: 13.5px; font-weight: 600; color: #0f172a; } .cor-bonne { display: block; font-size: 12.5px; color: #15803d; font-weight: 600; margin-top: 1px; }
-.pl-save { display: flex; align-items: flex-end; gap: 10px; margin-top: 16px; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; }
-.pl-save label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #475569; flex: 1; }
+.pl-save { display: flex; flex-direction: column; gap: 11px; margin-top: 16px; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; }
+.pl-save-row { display: flex; align-items: flex-end; gap: 10px; }
+.pl-save label:not(.pl-lier) { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #475569; flex: 1; }
 .pl-save select { font: inherit; font-size: 13.5px; color: #1b2733; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; }
+.pl-lier { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; }
 .pl-saved { margin-top: 16px; padding: 12px 14px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 11px; font-size: 13.5px; font-weight: 700; }
-@media (max-width: 720px) { .mf-grid { grid-template-columns: 1fr; } .mf-grid label.full2 { grid-column: 1; } .opt-row { flex-wrap: wrap; } .pl-save { flex-direction: column; align-items: stretch; } }
+@media (max-width: 720px) { .mf-grid { grid-template-columns: 1fr; } .mf-grid label.full2 { grid-column: 1; } .opt-row { flex-wrap: wrap; } .pl-save-row { flex-direction: column; align-items: stretch; } }
 </style>
