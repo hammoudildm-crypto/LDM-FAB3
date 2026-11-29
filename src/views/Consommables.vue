@@ -55,7 +55,8 @@ const mvtMois = computed(() => { const n = new Date(); return mouvements.value.f
 const mvtsAffiches = computed(() => mouvements.value.slice(0, 40))
 
 const fmt = (n) => Number(n || 0).toLocaleString('fr-FR')
-const fmtDA = (n) => Number(Math.round(n) || 0).toLocaleString('fr-FR') + ' DA'
+// Format comptable : 2 décimales, séparateurs de milliers, négatifs entre parenthèses.
+const fmtDA = (n) => { const v = Number(n) || 0; const a = Math.abs(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (v < 0 ? '(' + a + ')' : a) + ' DA' }
 const valeurDe = (c) => totalStock(c) * (Number(c.prix_unitaire) || 0)
 const valeurMp = computed(() => consommables.value.reduce((s, c) => s + sMp(c) * (Number(c.prix_unitaire) || 0), 0))
 const valeurFab = computed(() => consommables.value.reduce((s, c) => s + sFab(c) * (Number(c.prix_unitaire) || 0), 0))
@@ -555,7 +556,7 @@ async function validerReception() {
 .card-title { margin: 0 0 12px; font-size: 16px; }
 .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; border-left: 4px solid #b45309; }
-.kpi-v { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; }
+.kpi-v { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .kpi-l { font-size: 12px; color: #64748b; font-weight: 600; margin-top: 3px; }
 .kpi.alerte { border-left-color: #d97706; } .kpi.alerte .kpi-v { color: #b45309; }
 .kpi.rupture { border-left-color: #dc2626; } .kpi.rupture .kpi-v { color: #dc2626; }
@@ -585,6 +586,7 @@ async function validerReception() {
 .tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; font-weight: 800; padding: 8px 12px; border-bottom: 2px solid #eef2f6; white-space: nowrap; }
 .tbl td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; }
 .tbl th.r, .tbl td.r { text-align: right; }
+.tbl td.r { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tbl td.nom { font-weight: 700; color: #0f172a; }
 .tbl td.unit { color: #64748b; }
 .stock2 { font-variant-numeric: tabular-nums; white-space: nowrap; }
