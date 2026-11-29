@@ -32,7 +32,7 @@ async function charger() {
     getEquipements(), getAteliers(), getCadences(),
     fetchAllPaged(() => supabase.from('trs_postes').select(cols).eq('actif', true).gte('date', m1).lte('date', m2)),
     fetchAllPaged(() => supabase.from('plan_production').select('annee, mois, quantite_planifiee').eq('annee', Y)),
-    fetchAllPaged(() => supabase.from('ordres_fabrication').select('boites_fabriquees, date_fin_fabrication').eq('actif', true).not('date_fin_fabrication', 'is', null).gte('date_fin_fabrication', Y + '-01-01').lt('date_fin_fabrication', (Y + 1) + '-01-01')),
+    fetchAllPaged(() => supabase.from('ordres_fabrication').select('boites_fabriquees, date_fin_fabrication, produits(taille_lot)').eq('actif', true).not('date_fin_fabrication', 'is', null).gte('date_fin_fabrication', Y + '-01-01').lt('date_fin_fabrication', (Y + 1) + '-01-01')),
     fetchAllPaged(() => supabase.from('consommables').select('*').eq('actif', true)),
     fetchAllPaged(() => supabase.from('equipement_qualifications').select('equipement_id, type, date_echeance').eq('actif', true)),
     fetchAllPaged(() => supabase.from('equipement_instruments').select('equipement_id, nom, date_echeance').eq('actif', true))
@@ -76,12 +76,15 @@ const sousObjectif = computed(() => trsByEquip.value.filter(e => e.trs < e.obj).
 
 // Réalisation du plan (mois courant + cumul année)
 const planMois = computed(() => plan.value.filter(r => Number(r.mois) === Mo + 1).reduce((s, r) => s + num(r.quantite_planifiee), 0))
-// Réalisé = boîtes fabriquées (ordres_fabrication) par mois de fin de fabrication,
-// même source que « Réalisation vs Plan » (la table realisations n'est pas tenue à jour).
+// Réalisé = boîtes des OF terminés (par mois de fin de fabrication), même logique
+// que « Production par atelier » : boîtes réellement fabriquées si saisies, sinon
+// la taille de lot nominale (ce que compte Production par atelier). La table
+// realisations n'étant pas tenue à jour, on ne l'utilise plus.
 const moisDe = (d) => { const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t.getTime()) ? 0 : t.getMonth() + 1 }
-const realMois = computed(() => ofab.value.filter(o => moisDe(o.date_fin_fabrication) === Mo + 1).reduce((s, o) => s + num(o.boites_fabriquees), 0))
+const boitesOF = (o) => num(o.boites_fabriquees) || num(o.produits && o.produits.taille_lot)
+const realMois = computed(() => ofab.value.filter(o => moisDe(o.date_fin_fabrication) === Mo + 1).reduce((s, o) => s + boitesOF(o), 0))
 const planYTD = computed(() => plan.value.filter(r => Number(r.mois) <= Mo + 1).reduce((s, r) => s + num(r.quantite_planifiee), 0))
-const realYTD = computed(() => ofab.value.filter(o => moisDe(o.date_fin_fabrication) <= Mo + 1).reduce((s, o) => s + num(o.boites_fabriquees), 0))
+const realYTD = computed(() => ofab.value.filter(o => moisDe(o.date_fin_fabrication) <= Mo + 1).reduce((s, o) => s + boitesOF(o), 0))
 const tauxPlanMois = computed(() => planMois.value > 0 ? realMois.value / planMois.value : null)
 const tauxPlanYTD = computed(() => planYTD.value > 0 ? realYTD.value / planYTD.value : null)
 
