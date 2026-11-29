@@ -67,18 +67,18 @@ const vue = ref('liste')   // liste | edition
 const editId = ref(null)
 const editScenario = computed(() => scenarios.value.find(s => String(s.id) === String(editId.value)) || null)
 const etapesEdit = computed(() => editId.value ? etapesDe(editId.value) : [])
-const SDEF = { titre: '', equipement_id: '', type: 'procedure', description: '', seuil_reussite: 80, formation_id: '' }
+const SDEF = { titre: '', equipement_id: '', type: 'procedure', description: '', seuil_reussite: 80, formation_id: '', video_url: '' }
 const sForm = reactive({ ...SDEF })
 async function sNouveau() {
   const r = await supabase.from('simulateurs').insert({ ...SDEF, titre: 'Nouveau scénario' }).select('id').maybeSingle()
   if (r.error) { alert('Erreur : ' + r.error.message); return }
   await chargerTout(); editId.value = r.data ? r.data.id : null
-  if (editScenario.value) Object.assign(sForm, { titre: editScenario.value.titre, equipement_id: editScenario.value.equipement_id || '', type: editScenario.value.type, description: editScenario.value.description || '', seuil_reussite: editScenario.value.seuil_reussite, formation_id: editScenario.value.formation_id || '' })
+  if (editScenario.value) Object.assign(sForm, { titre: editScenario.value.titre, equipement_id: editScenario.value.equipement_id || '', type: editScenario.value.type, description: editScenario.value.description || '', seuil_reussite: editScenario.value.seuil_reussite, formation_id: editScenario.value.formation_id || '', video_url: editScenario.value.video_url || '' })
   vue.value = 'edition'
 }
-function editer(s) { editId.value = s.id; Object.assign(sForm, { titre: s.titre || '', equipement_id: s.equipement_id || '', type: s.type || 'procedure', description: s.description || '', seuil_reussite: s.seuil_reussite ?? 80, formation_id: s.formation_id || '' }); vue.value = 'edition' }
+function editer(s) { editId.value = s.id; Object.assign(sForm, { titre: s.titre || '', equipement_id: s.equipement_id || '', type: s.type || 'procedure', description: s.description || '', seuil_reussite: s.seuil_reussite ?? 80, formation_id: s.formation_id || '', video_url: s.video_url || '' }); vue.value = 'edition' }
 async function sEnregistrer() {
-  const r = await supabase.from('simulateurs').update({ titre: sForm.titre || null, equipement_id: sForm.equipement_id || null, type: sForm.type, description: sForm.description || null, seuil_reussite: num(sForm.seuil_reussite, 80), formation_id: sForm.formation_id || null }).eq('id', editId.value)
+  const r = await supabase.from('simulateurs').update({ titre: sForm.titre || null, equipement_id: sForm.equipement_id || null, type: sForm.type, description: sForm.description || null, seuil_reussite: num(sForm.seuil_reussite, 80), formation_id: sForm.formation_id || null, video_url: sForm.video_url || null }).eq('id', editId.value)
   if (r.error) { alert('Erreur : ' + r.error.message); return }
   await chargerTout()
 }
@@ -86,7 +86,7 @@ async function sSupprimer(s) { if (!confirm('Supprimer ce scénario et ses étap
 function retourListe() { vue.value = 'liste'; editId.value = null; eOpen.value = false }
 
 // ---------- ÉDITEUR ÉTAPE ----------
-const EDEF = () => ({ id: null, type_etape: 'choix', enonce: '', points: 1, feedback: '', options: [{ texte: '', correct: true, feedback: '' }, { texte: '', correct: false, feedback: '' }], cible: '', tol_min: '', tol_max: '', unite: '' })
+const EDEF = () => ({ id: null, type_etape: 'choix', enonce: '', points: 1, feedback: '', options: [{ texte: '', correct: true, feedback: '' }, { texte: '', correct: false, feedback: '' }], cible: '', tol_min: '', tol_max: '', unite: '', video_url: '' })
 const eForm = reactive(EDEF())
 const eOpen = ref(false)
 function eNouveau() { Object.assign(eForm, EDEF()); eForm.options = [{ texte: '', correct: true, feedback: '' }, { texte: '', correct: false, feedback: '' }]; eOpen.value = true }
@@ -94,7 +94,7 @@ function eEditer(e) {
   Object.assign(eForm, {
     id: e.id, type_etape: e.type_etape || 'choix', enonce: e.enonce || '', points: e.points ?? 1, feedback: e.feedback || '',
     options: Array.isArray(e.options) && e.options.length ? e.options.map(o => ({ texte: o.texte || '', correct: !!o.correct, feedback: o.feedback || '' })) : [{ texte: '', correct: true, feedback: '' }],
-    cible: e.cible ?? '', tol_min: e.tol_min ?? '', tol_max: e.tol_max ?? '', unite: e.unite || ''
+    cible: e.cible ?? '', tol_min: e.tol_min ?? '', tol_max: e.tol_max ?? '', unite: e.unite || '', video_url: e.video_url || ''
   }); eOpen.value = true
 }
 function ajoutOption() { eForm.options.push({ texte: '', correct: false, feedback: '' }) }
@@ -104,12 +104,12 @@ async function eEnregistrer() {
   let row
   if (eForm.type_etape === 'numerique') {
     if (eForm.cible === '' && eForm.tol_min === '' && eForm.tol_max === '') { alert('Indique une valeur cible ou des bornes de tolérance.'); return }
-    row = { simulateur_id: num(editId.value), enonce: eForm.enonce, type_etape: 'numerique', options: [], cible: eForm.cible === '' ? null : num(eForm.cible), tol_min: eForm.tol_min === '' ? null : num(eForm.tol_min), tol_max: eForm.tol_max === '' ? null : num(eForm.tol_max), unite: eForm.unite || null, points: num(eForm.points, 1), feedback: eForm.feedback || null }
+    row = { simulateur_id: num(editId.value), enonce: eForm.enonce, type_etape: 'numerique', options: [], cible: eForm.cible === '' ? null : num(eForm.cible), tol_min: eForm.tol_min === '' ? null : num(eForm.tol_min), tol_max: eForm.tol_max === '' ? null : num(eForm.tol_max), unite: eForm.unite || null, points: num(eForm.points, 1), feedback: eForm.feedback || null, video_url: eForm.video_url || null }
   } else {
     const opts = eForm.options.filter(o => (o.texte || '').trim()).map(o => ({ texte: o.texte, correct: !!o.correct, feedback: o.feedback || '' }))
     if (opts.length < 2) { alert('Saisis au moins 2 réponses.'); return }
     if (!opts.some(o => o.correct)) { alert('Coche au moins une bonne réponse.'); return }
-    row = { simulateur_id: num(editId.value), enonce: eForm.enonce, type_etape: 'choix', options: opts, cible: null, tol_min: null, tol_max: null, unite: null, points: num(eForm.points, 1), feedback: eForm.feedback || null }
+    row = { simulateur_id: num(editId.value), enonce: eForm.enonce, type_etape: 'choix', options: opts, cible: null, tol_min: null, tol_max: null, unite: null, points: num(eForm.points, 1), feedback: eForm.feedback || null, video_url: eForm.video_url || null }
   }
   let r
   if (eForm.id) r = await supabase.from('simulateur_etapes').update(row).eq('id', eForm.id)
@@ -126,7 +126,13 @@ async function deplacer(e, sens) {
   await supabase.from('simulateur_etapes').update({ ordre: num(a.ordre) }).eq('id', b.id)
   await chargerTout()
 }
-function etResume(e) { return e.type_etape === 'numerique' ? ('Valeur numérique' + (e.unite ? ' (' + e.unite + ')' : '') + ' · ' + (e.points || 1) + ' pt') : ((e.options || []).length + ' réponse(s) · ' + (e.points || 1) + ' pt') }
+function etResume(e) { const base = e.type_etape === 'numerique' ? ('Valeur numérique' + (e.unite ? ' (' + e.unite + ')' : '') + ' · ' + (e.points || 1) + ' pt') : ((e.options || []).length + ' réponse(s) · ' + (e.points || 1) + ' pt'); return base + (e.video_url ? ' · 🎬 vidéo' : '') }
+
+// ---------- VIDÉO (intégration) ----------
+function ytId(u) { const m = String(u || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : null }
+function vimeoId(u) { const m = String(u || '').match(/vimeo\.com\/(?:video\/)?(\d+)/); return m ? m[1] : null }
+function embedType(u) { if (!u) return null; if (ytId(u)) return 'yt'; if (vimeoId(u)) return 'vimeo'; return 'file' }
+function embedSrc(u) { const y = ytId(u); if (y) return 'https://www.youtube.com/embed/' + y; const v = vimeoId(u); if (v) return 'https://player.vimeo.com/video/' + v; return u }
 
 // ---------- LECTEUR ----------
 const session = ref(null)
@@ -135,7 +141,7 @@ function lancer(sc) {
   const et = etapesDe(sc.id)
   if (!et.length) { alert("Ce scénario n'a pas encore d'étapes."); return }
   saisieNum.value = ''
-  session.value = { sc, etapes: et, idx: 0, choix: {}, valeurs: {}, operateur_id: '', lierFormation: true, noteForm: '', enregistre: false, termine: false }
+  session.value = { sc, etapes: et, idx: 0, choix: {}, valeurs: {}, operateur_id: '', lierFormation: true, noteForm: '', phase: sc.video_url ? 'intro' : 'jeu', enregistre: false, termine: false }
 }
 const etapeCourante = computed(() => { const s = session.value; return s && !s.termine ? s.etapes[s.idx] : null })
 const estNumCourante = computed(() => { const e = etapeCourante.value; return !!e && e.type_etape === 'numerique' })
@@ -154,6 +160,7 @@ function attenduTxt(et) {
 }
 function suivant() { const s = session.value; saisieNum.value = ''; if (s.idx < s.etapes.length - 1) s.idx++; else s.termine = true }
 function fermerLecteur() { session.value = null }
+function commencer() { if (session.value) session.value.phase = 'jeu' }
 const scoreSession = computed(() => {
   const s = session.value; if (!s) return null
   let got = 0, max = 0
@@ -224,7 +231,7 @@ async function enregistrerResultat() {
               <div class="sc-top"><span class="bdg" :style="badge(s.type)">{{ tm(s.type)[0] }}</span><span v-if="s.equipement_id" class="sc-eq">{{ equipCode(s.equipement_id) }}</span></div>
               <div class="sc-titre">{{ s.titre || 'Sans titre' }}</div>
               <div v-if="s.description" class="sc-desc">{{ s.description }}</div>
-              <div class="sc-meta">{{ nbEtapes(s.id) }} étape(s) · réussite ≥ {{ s.seuil_reussite }} %<template v-if="nbSessions(s.id)"> · {{ nbSessions(s.id) }} session(s)</template><template v-if="s.formation_id"> · 🎓 habilitation</template></div>
+              <div class="sc-meta">{{ nbEtapes(s.id) }} étape(s) · réussite ≥ {{ s.seuil_reussite }} %<template v-if="nbSessions(s.id)"> · {{ nbSessions(s.id) }} session(s)</template><template v-if="s.formation_id"> · 🎓 habilitation</template><template v-if="s.video_url"> · 🎬 vidéo</template></div>
               <div class="sc-act">
                 <button class="btn primary sm" :disabled="!nbEtapes(s.id)" @click="lancer(s)">▶ Lancer</button>
                 <button v-if="peutEditer" class="btn sm" @click="editer(s)">✎ Éditer</button>
@@ -281,6 +288,7 @@ async function enregistrerResultat() {
           <label>Seuil de réussite (%)<input type="number" v-model="sForm.seuil_reussite" min="0" max="100" /></label>
           <label class="full">Description<input v-model="sForm.description" placeholder="Objectif pédagogique du scénario…" /></label>
           <label class="full">Formation liée (habilitation)<select v-model="sForm.formation_id"><option value="">— aucune —</option><option v-for="f in formations" :key="f.id" :value="String(f.id)">{{ f.nom }}{{ f.code_sop ? ' · ' + f.code_sop : '' }}</option></select><span class="muted-sm" style="font-weight:600;margin-top:3px">Un scénario réussi validera automatiquement cette compétence (Acquis) pour l'opérateur dans la matrice de formation.</span></label>
+          <label class="full">Vidéo d'introduction (URL YouTube, Vimeo ou lien MP4 — optionnel)<input v-model="sForm.video_url" placeholder="https://youtu.be/… ou https://…/demo.mp4" /></label>
         </div>
         <div class="mf-act"><button class="btn primary" @click="sEnregistrer">Enregistrer le scénario</button></div>
       </section>
@@ -292,6 +300,7 @@ async function enregistrerResultat() {
             <label class="full">Type d'étape<select v-model="eForm.type_etape"><option v-for="(lab, k) in ETYPES" :key="k" :value="k">{{ lab }}</option></select></label>
           </div>
           <label class="fld">Énoncé / situation<textarea v-model="eForm.enonce" rows="2" placeholder="Que faut-il vérifier avant de lancer la compression ?"></textarea></label>
+          <label class="fld">Vidéo de la phase (URL YouTube, Vimeo ou lien MP4 — optionnel)<input v-model="eForm.video_url" placeholder="https://youtu.be/… ou https://…/phase.mp4" /></label>
 
           <!-- Choix multiple -->
           <div v-if="eForm.type_etape === 'choix'" class="opts">
@@ -345,9 +354,22 @@ async function enregistrerResultat() {
           <button class="ic" @click="fermerLecteur" title="Quitter">✕</button>
         </div>
 
-        <template v-if="!session.termine">
+        <template v-if="session.phase === 'intro'">
+          <div class="pl-video" v-if="embedType(session.sc.video_url)">
+            <iframe v-if="embedType(session.sc.video_url) !== 'file'" :src="embedSrc(session.sc.video_url)" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            <video v-else :src="session.sc.video_url" controls></video>
+          </div>
+          <div v-if="session.sc.description" class="pl-intro-desc">{{ session.sc.description }}</div>
+          <div class="pl-nav"><button class="btn primary" @click="commencer">Commencer →</button></div>
+        </template>
+
+        <template v-else-if="!session.termine">
           <div class="pl-prog"><div class="pl-prog-f" :style="{ width: (session.idx / session.etapes.length * 100) + '%' }"></div></div>
           <div class="pl-step">Étape {{ session.idx + 1 }} / {{ session.etapes.length }}</div>
+          <div class="pl-video" v-if="embedType(etapeCourante.video_url)">
+            <iframe v-if="embedType(etapeCourante.video_url) !== 'file'" :src="embedSrc(etapeCourante.video_url)" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            <video v-else :src="etapeCourante.video_url" controls></video>
+          </div>
           <div class="pl-enonce">{{ etapeCourante.enonce }}</div>
 
           <!-- Choix -->
@@ -469,6 +491,9 @@ async function enregistrerResultat() {
 .pl-prog-f { height: 100%; background: #0d9488; transition: width .25s; }
 .pl-step { font-size: 12px; font-weight: 700; color: #94a3b8; }
 .pl-enonce { font-size: 17px; font-weight: 700; color: #0f172a; margin: 8px 0 16px; line-height: 1.4; }
+.pl-video { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; margin: 4px 0 14px; }
+.pl-video iframe, .pl-video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.pl-intro-desc { font-size: 14.5px; color: #334155; line-height: 1.5; margin-bottom: 4px; }
 .pl-opts { display: flex; flex-direction: column; gap: 9px; }
 .pl-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 1.5px solid #e2e8f0; background: #fff; border-radius: 11px; padding: 13px 15px; font: inherit; font-size: 14.5px; font-weight: 600; color: #334155; cursor: pointer; }
 .pl-opt:hover:not(:disabled) { border-color: #0d9488; background: #f0fdfa; }
