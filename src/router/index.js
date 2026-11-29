@@ -35,6 +35,7 @@ const routes = [
   { path: '/formations-enreg', name: 'formations-enreg', component: () => import('../views/FormationEnregistrements.vue') },
   { path: '/formations-matrice', name: 'formations-matrice', component: () => import('../views/FormationMatrice.vue') },
   { path: '/rendement-personnel', name: 'rendement-personnel', component: () => import('../views/RendementPersonnel.vue') },
+  { path: '/simulateurs', name: 'simulateurs', component: () => import('../views/Simulateurs.vue') },
   { path: '/formations-exigences', name: 'formations-exigences', component: () => import('../views/FormationExigences.vue') },
   { path: '/calcul-pesee', name: 'calcul-pesee', component: () => import('../views/CalculPesee.vue') },
   { path: '/granulometrie', name: 'granulometrie', component: () => import('../views/AnalyseGranulo.vue') },
