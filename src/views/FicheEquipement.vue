@@ -327,7 +327,7 @@ async function jEnregistrer() {
 async function jSupprimer(r) { if (!confirm('Supprimer cette entrée du journal ?')) return; await supabase.from('equipement_journal').update({ actif: false }).eq('id', r.id); jrnCharge.value = false; await chargerJournal() }
 
 // ===== FORMATS rattachés à cet équipement =====
-const FMT_CAT = { poincon_matrice: 'Poinçons / matrices', format_gelule: 'Format géluleuse', format_blister: 'Format blister', format_etui: 'Format étui / cartonneuse', format_flacon: 'Format flacon', format_etiquetage: 'Format étiquetage', autre: 'Autre' }
+const FMT_CAT = { poincon_matrice: 'Poinçons / segments', format_gelule: 'Format géluleuse', format_blister: 'Format blister', format_etui: 'Format étui / cartonneuse', format_flacon: 'Format flacon', format_etiquetage: 'Format étiquetage', autre: 'Autre' }
 const FMT_ETAT = { disponible: ['Disponible', '#15803d', '#dcfce7'], en_production: ['En production', '#1d4ed8', '#dbeafe'], en_maintenance: ['En maintenance', '#b45309', '#fef3c7'], rebut: ['Rebut', '#b91c1c', '#fee2e2'] }
 const FMT_SENS = { sortie: ['Sortie', '#1d4ed8', '#dbeafe'], retour: ['Retour', '#7c3aed', '#ede9fe'] }
 const FMT_CONF = { conforme: ['Conforme', '#15803d', '#dcfce7'], reserve: ['Réserve', '#b45309', '#fef3c7'], non_conforme: ['Non conforme', '#b91c1c', '#fee2e2'] }

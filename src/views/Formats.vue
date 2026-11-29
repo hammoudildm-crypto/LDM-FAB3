@@ -9,7 +9,7 @@ async function fetchAllPaged(make) { const page = 1000; let from = 0, all = []; 
 const today = new Date().toISOString().slice(0, 10)
 function fmtDate(d) { if (!d) return '—'; const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t.getTime()) ? String(d) : t.toLocaleDateString('fr-FR') }
 
-const CATEGORIES = { poincon_matrice: 'Poinçons / matrices', format_gelule: 'Format géluleuse', format_blister: 'Format blister', format_etui: 'Format étui / cartonneuse', format_flacon: 'Format flacon', format_etiquetage: 'Format étiquetage', autre: 'Autre' }
+const CATEGORIES = { poincon_matrice: 'Poinçons / segments', format_gelule: 'Format géluleuse', format_blister: 'Format blister', format_etui: 'Format étui / cartonneuse', format_flacon: 'Format flacon', format_etiquetage: 'Format étiquetage', autre: 'Autre' }
 const ATELIERS = { fabrication: 'Fabrication', conditionnement: 'Conditionnement' }
 const ETATS = { disponible: ['Disponible', '#15803d', '#dcfce7'], en_production: ['En production', '#1d4ed8', '#dbeafe'], en_maintenance: ['En maintenance', '#b45309', '#fef3c7'], rebut: ['Rebut', '#b91c1c', '#fee2e2'] }
 const SENS = { sortie: ['Sortie → Production', '#1d4ed8', '#dbeafe'], retour: ['Retour → Maintenance', '#7c3aed', '#ede9fe'] }
@@ -102,6 +102,51 @@ async function mEnregistrer() {
 }
 async function mSupprimer(m) { if (!confirm('Supprimer ce mouvement ?')) return; await supabase.from('formats_mouvements').update({ actif: false }).eq('id', m.id); await chargerTout(true) }
 const mouvKpi = computed(() => { const l = mouvementsAll.value, moi = today.slice(0, 7); return { mois: l.filter(m => String(m.date_mouvement || '').slice(0, 7) === moi).length, enProd: formatsAll.value.filter(f => f.etat === 'en_production').length, nonConf: l.filter(m => m.conformite === 'non_conforme').length } })
+
+// Export PDF — bon de remise de format (checklist + signatures)
+const CONF_RGB = { conforme: [21, 128, 61], reserve: [180, 83, 9], non_conforme: [185, 28, 28] }
+const bonBusy = ref(false)
+async function exporterBon(m) {
+  if (bonBusy.value) return
+  bonBusy.value = true
+  try {
+    const { jsPDF } = await import('jspdf')
+    const am = await import('jspdf-autotable'); const autoTable = am.default || am
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' })
+    const runTable = (opts) => { if (typeof autoTable === 'function') autoTable(doc, opts); else doc.autoTable(opts) }
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight()
+    const fmt = formatDe(m.format_id) || {}, sortie = m.sens === 'sortie', conf = m.conformite
+    // La police jsPDF ne rend pas la flèche « → » : libellé ASCII pour le PDF.
+    const sensTxt = sortie ? 'Sortie vers Production' : m.sens === 'retour' ? 'Retour vers Maintenance' : m.sens
+    doc.setFillColor(8, 145, 178); doc.rect(0, 0, W, 60, 'F')
+    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text('BON DE REMISE DE FORMAT', 40, 27)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(sensTxt + '   ·   ' + fmtDate(m.date_mouvement), 40, 45)
+    doc.setFontSize(9); doc.text('N° ' + (m.id || ''), W - 40, 27, { align: 'right' })
+    let y = 86
+    doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text((fmt.code || '—') + (fmt.designation ? ' — ' + fmt.designation : ''), 40, y)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(100, 116, 139)
+    doc.text([CATEGORIES[fmt.categorie] || fmt.categorie || '', ATELIERS[fmt.atelier] || fmt.atelier || '', 'Équipement : ' + (m.equipement_id ? equipCode(m.equipement_id) : '—'), fmt.nb_pieces != null ? fmt.nb_pieces + ' pièces' : ''].filter(Boolean).join('   ·   '), 40, y + 16)
+    y += 34
+    runTable({ startY: y, theme: 'plain', body: [['N° OF / lot', m.of_lot || '—', 'Série / présentation', m.serie || '—'], ['Demandeur (production)', m.demandeur || '—', 'Date', fmtDate(m.date_mouvement)], ['Remis par', m.remis_par || '—', 'Reçu par', m.recu_par || '—']], styles: { fontSize: 9.5, cellPadding: 3 }, columnStyles: { 0: { fontStyle: 'bold', textColor: [71, 85, 105], cellWidth: 125 }, 2: { fontStyle: 'bold', textColor: [71, 85, 105], cellWidth: 125 } }, margin: { left: 40, right: 40 } })
+    y = doc.lastAutoTable.finalY + 16
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(15, 23, 42); doc.text('Contrôle de conformité — ' + (sortie ? 'à la sortie' : 'au retour'), 40, y)
+    const rgb = CONF_RGB[conf] || [71, 85, 105]; doc.setFontSize(10.5); doc.setTextColor(rgb[0], rgb[1], rgb[2]); doc.text((CONFORMITE[conf] ? CONFORMITE[conf][0] : conf || '—').toUpperCase(), W - 40, y, { align: 'right' })
+    y += 8
+    if (sortie) runTable({ startY: y, head: [['Point de contrôle', 'Résultat']], body: CHECKS.map(c => [c[1], m[c[0]] ? 'Conforme' : 'NON CONFORME']), styles: { fontSize: 9.5, cellPadding: 4 }, headStyles: { fillColor: [8, 145, 178], textColor: 255, fontSize: 8.5 }, columnStyles: { 1: { cellWidth: 120, halign: 'center' } }, margin: { left: 40, right: 40 } })
+    else runTable({ startY: y, theme: 'grid', body: [['État après usage', ETAT_RETOUR[m.etat_retour] || '—'], ['Nettoyage effectué', m.nettoyage ? 'Oui' : 'Non'], ['Décision', DECISION[m.decision] || '—']], styles: { fontSize: 9.5, cellPadding: 4 }, columnStyles: { 0: { fontStyle: 'bold', textColor: [71, 85, 105], cellWidth: 170 } }, margin: { left: 40, right: 40 } })
+    y = doc.lastAutoTable.finalY + 14
+    if (m.observation) { doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(71, 85, 105); doc.text('Observation / réserves :', 40, y); doc.setFont('helvetica', 'normal'); doc.setTextColor(30, 41, 59); const ls = doc.splitTextToSize(String(m.observation), W - 80); doc.text(ls, 40, y + 13); y += 13 + ls.length * 12 }
+    y = Math.max(y + 24, H - 118)
+    const colW = (W - 80 - 30) / 2
+    doc.setDrawColor(203, 213, 225); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(71, 85, 105)
+    doc.text('Remis par (Maintenance)', 40, y); doc.text('Reçu par (Production)', 40 + colW + 30, y)
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139); doc.text(m.remis_par || '', 40, y + 14); doc.text(m.demandeur || m.recu_par || '', 40 + colW + 30, y + 14)
+    doc.line(40, y + 42, 40 + colW, y + 42); doc.line(40 + colW + 30, y + 42, 40 + colW + 30 + colW, y + 42)
+    doc.setFontSize(8); doc.text('Date et signature', 40, y + 54); doc.text('Date et signature', 40 + colW + 30, y + 54)
+    doc.setTextColor(148, 163, 184); doc.text('ProdTrack — Bon de remise de format · ' + fmtDate(today), 40, H - 20)
+    doc.save('Bon_remise_' + String(fmt.code || 'format').replace(/[^\w-]/g, '_') + '_' + String(m.date_mouvement || '').replace(/[^\w-]/g, '') + '.pdf')
+  } catch (e) { alert('Erreur export PDF : ' + (e && e.message ? e.message : e)) } finally { bonBusy.value = false }
+}
 
 // ---------- TABLEAU DE BORD ----------
 const tdbKpi = computed(() => {
@@ -232,7 +277,7 @@ const enMaintListe = computed(() => formatsAll.value.filter(f => f.etat === 'en_
               <td class="dim">{{ m.of_lot || '—' }}</td>
               <td><span class="bdg" :style="{ color: (CONFORMITE[m.conformite] || [])[1], background: (CONFORMITE[m.conformite] || [])[2] }">{{ (CONFORMITE[m.conformite] || [m.conformite])[0] }}</span><span v-if="m.sens === 'retour' && m.decision" class="sub">{{ DECISION[m.decision] }}</span></td>
               <td class="dim sm">{{ m.sens === 'sortie' ? (m.remis_par || '—') + ' → ' + (m.demandeur || '—') : (m.demandeur || '—') + ' → ' + (m.recu_par || '—') }}</td>
-              <td class="r nowrap"><button class="ic del" @click="mSupprimer(m)" title="Supprimer">🗑</button></td>
+              <td class="r nowrap"><button class="ic" @click="exporterBon(m)" title="Bon de remise (PDF)">⬇</button><button class="ic del" @click="mSupprimer(m)" title="Supprimer">🗑</button></td>
             </tr>
           </tbody>
         </table>
