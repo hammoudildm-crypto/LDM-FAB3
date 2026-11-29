@@ -60,6 +60,7 @@ const routes = [
   { path: '/gmao', name: 'gmao', component: () => import('../views/Gmao.vue') },
   { path: '/nettoyage', name: 'nettoyage', component: () => import('../views/Nettoyage.vue') },
   { path: '/smed', name: 'smed', component: () => import('../views/SmedChangements.vue') },
+  { path: '/formats', name: 'formats', component: () => import('../views/Formats.vue') },
   { path: '/kaizen', name: 'kaizen', component: () => import('../views/KaizenActions.vue') },
   { path: '/avancement', name: 'avancement', component: () => import('../views/AvancementLots.vue') },
   { path: '/production-atelier', name: 'production-atelier', component: () => import('../views/ProductionAtelier.vue') },
