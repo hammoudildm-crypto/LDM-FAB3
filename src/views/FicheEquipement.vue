@@ -326,6 +326,27 @@ async function jEnregistrer() {
 }
 async function jSupprimer(r) { if (!confirm('Supprimer cette entrée du journal ?')) return; await supabase.from('equipement_journal').update({ actif: false }).eq('id', r.id); jrnCharge.value = false; await chargerJournal() }
 
+// ===== FORMATS rattachés à cet équipement =====
+const FMT_CAT = { poincon_matrice: 'Poinçons / matrices', format_gelule: 'Format géluleuse', format_blister: 'Format blister', format_etui: 'Format étui / cartonneuse', format_flacon: 'Format flacon', format_etiquetage: 'Format étiquetage', autre: 'Autre' }
+const FMT_ETAT = { disponible: ['Disponible', '#15803d', '#dcfce7'], en_production: ['En production', '#1d4ed8', '#dbeafe'], en_maintenance: ['En maintenance', '#b45309', '#fef3c7'], rebut: ['Rebut', '#b91c1c', '#fee2e2'] }
+const FMT_SENS = { sortie: ['Sortie', '#1d4ed8', '#dbeafe'], retour: ['Retour', '#7c3aed', '#ede9fe'] }
+const FMT_CONF = { conforme: ['Conforme', '#15803d', '#dcfce7'], reserve: ['Réserve', '#b45309', '#fef3c7'], non_conforme: ['Non conforme', '#b91c1c', '#fee2e2'] }
+const fmtCharge = ref(false), fmtLoading = ref(false), formats = ref([]), fmtMouvements = ref([])
+async function chargerFormats() {
+  if (fmtCharge.value || fmtLoading.value) return
+  fmtLoading.value = true
+  const rf = await fetchAllPaged(() => supabase.from('formats').select('*').eq('equipement_id', String(idEquip.value)).eq('actif', true))
+  formats.value = (rf || []).sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')))
+  const ids = formats.value.map(f => f.id)
+  if (ids.length) { const rm = await fetchAllPaged(() => supabase.from('formats_mouvements').select('*').in('format_id', ids).eq('actif', true)); fmtMouvements.value = (rm || []).sort((a, b) => String(b.date_mouvement || '').localeCompare(String(a.date_mouvement || '')) || b.id - a.id) }
+  else fmtMouvements.value = []
+  fmtCharge.value = true; fmtLoading.value = false
+}
+const fmtKpi = computed(() => { const l = formats.value; return { total: l.length, prod: l.filter(f => f.etat === 'en_production').length, maint: l.filter(f => f.etat === 'en_maintenance').length } })
+const fmtCode = (id) => { const f = formats.value.find(x => String(x.id) === String(id)); return f ? (f.code || '—') : '—' }
+const fmtMouvRecents = computed(() => fmtMouvements.value.slice(0, 8))
+function allerFormats() { router.push('/formats') }
+
 // ===== EXPORT PDF de la fiche =====
 const pdfBusy = ref(false)
 async function exporterPDF() {
@@ -431,6 +452,7 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
         <button class="ctab" :class="{ on: tab === 'maintenance' }" @click="tab = 'maintenance'; chargerCompteurs()"><span class="ctab-ico">🔧</span>Maintenance / TPM</button>
         <button class="ctab" :class="{ on: tab === 'qualif' }" @click="tab = 'qualif'; chargerQualif()"><span class="ctab-ico">✅</span>Qualification &amp; métrologie</button>
         <button class="ctab" :class="{ on: tab === 'documents' }" @click="tab = 'documents'; chargerDocs()"><span class="ctab-ico">📎</span>Documents</button>
+        <button class="ctab" :class="{ on: tab === 'formats' }" @click="tab = 'formats'; chargerFormats()"><span class="ctab-ico">🧩</span>Formats</button>
         <button class="ctab" :class="{ on: tab === 'journal' }" @click="tab = 'journal'; chargerJournal()"><span class="ctab-ico">🗒️</span>Journal</button>
       </nav>
 
@@ -796,6 +818,50 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
           </section>
         </template>
       </div>
+
+      <!-- ===== FORMATS ===== -->
+      <div v-show="tab === 'formats'">
+        <p v-if="fmtLoading" class="muted">Chargement…</p>
+        <template v-else-if="fmtCharge">
+          <div class="tiles">
+            <div class="tile"><div class="tile-v">{{ fmtKpi.total }}</div><div class="tile-l">Formats rattachés</div></div>
+            <div class="tile"><div class="tile-v" style="color:#1d4ed8">{{ fmtKpi.prod }}</div><div class="tile-l">En production</div></div>
+            <div class="tile"><div class="tile-v" :style="{ color: fmtKpi.maint ? '#b45309' : '#15803d' }">{{ fmtKpi.maint }}</div><div class="tile-l">En maintenance</div></div>
+          </div>
+          <section class="card">
+            <div class="sec-head"><h3 class="card-title" style="margin:0">Jeux de format de cette machine</h3><button class="btn primary sm" @click="allerFormats">Gérer dans le module Formats →</button></div>
+            <table v-if="formats.length" class="tbl">
+              <thead><tr><th>Code</th><th>Désignation</th><th>Catégorie</th><th>Pièces</th><th>Localisation</th><th>État</th></tr></thead>
+              <tbody>
+                <tr v-for="f in formats" :key="f.id">
+                  <td><b>{{ f.code || '—' }}</b></td>
+                  <td>{{ f.designation || '—' }}<span v-if="f.produit_presentation" class="dim"> · {{ f.produit_presentation }}</span></td>
+                  <td class="dim">{{ FMT_CAT[f.categorie] || f.categorie }}</td>
+                  <td class="dim">{{ f.nb_pieces ?? '—' }}</td>
+                  <td class="dim">{{ f.localisation || '—' }}</td>
+                  <td><span class="badge" :style="{ color: (FMT_ETAT[f.etat] || [])[1], background: (FMT_ETAT[f.etat] || [])[2] }">{{ (FMT_ETAT[f.etat] || [f.etat])[0] }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="muted-sm">Aucun format rattaché à cette machine. Ajoutez-les dans le module <a class="lk" @click="allerFormats">Gestion des formats</a> (champ Équipement).</p>
+          </section>
+          <section v-if="fmtMouvRecents.length" class="card" style="margin-top:12px">
+            <h3 class="card-title">Dernières remises &amp; contrôles</h3>
+            <table class="tbl">
+              <thead><tr><th>Date</th><th>Format</th><th>Sens</th><th>OF / lot</th><th>Conformité</th></tr></thead>
+              <tbody>
+                <tr v-for="m in fmtMouvRecents" :key="m.id">
+                  <td class="dim">{{ fmtDateFr(m.date_mouvement) }}</td>
+                  <td><b>{{ fmtCode(m.format_id) }}</b></td>
+                  <td><span class="badge" :style="{ color: (FMT_SENS[m.sens] || [])[1], background: (FMT_SENS[m.sens] || [])[2] }">{{ (FMT_SENS[m.sens] || [m.sens])[0] }}</span></td>
+                  <td class="dim">{{ m.of_lot || '—' }}</td>
+                  <td><span class="badge" :style="{ color: (FMT_CONF[m.conformite] || [])[1], background: (FMT_CONF[m.conformite] || [])[2] }">{{ (FMT_CONF[m.conformite] || [m.conformite])[0] }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </template>
+      </div>
     </template>
   </div>
 </template>
@@ -805,6 +871,7 @@ const lienDetail = computed(() => { const e = equipement.value; if (!e) return '
 .muted { color: #94a3b8; font-size: 14px; padding: 16px 2px; }
 .muted a { color: #0891b2; cursor: pointer; text-decoration: underline; }
 .muted-sm { color: #94a3b8; font-size: 13px; }
+.lk { color: #0891b2; cursor: pointer; text-decoration: underline; font-weight: 600; }
 .retour { border: 0; background: none; color: #0891b2; font-weight: 700; font-size: 13px; cursor: pointer; padding: 2px 0 8px; }
 .retour:hover { text-decoration: underline; }
 .statut-sel { font-size: 13px; font-weight: 800; padding: 6px 12px; border-radius: 999px; border: 1.5px solid; cursor: pointer; }
