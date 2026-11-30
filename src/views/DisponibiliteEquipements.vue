@@ -625,18 +625,20 @@ const kpisFile = computed(() => {
   }
   let attCond = 0, coursCond = 0
   for (const g of vueCondLignes.value) { attCond += g.attente.length; coursCond += g.cours.length; if (g.reserve && g.tot === 0) secs++ }
-  const pesee = attentePeseeList.value.length
+  const peseeTot = attentePeseeList.value.length
+  const peseeCours = attentePeseeList.value.filter(l => l.enPesee).length
+  const peseeAtt = peseeTot - peseeCours
   let perimes = 0, sommeJ = 0, nbJ = 0
   const scan = (l, att) => { if (l.perime) perimes++; if (att && l.date) { sommeJ += Math.max(0, Math.floor((Date.now() - new Date(l.date)) / 86400000)); nbJ++ } }
-  for (const l of attentePeseeList.value) scan(l, true)
+  for (const l of attentePeseeList.value) scan(l, !l.enPesee)
   for (const ph of vueFile.value) { ph.attente.forEach(l => scan(l, true)); ph.cours.forEach(l => scan(l, false)) }
   for (const g of vueCondLignes.value) { g.attente.forEach(l => scan(l, true)); g.cours.forEach(l => scan(l, false)) }
   const delai = nbJ ? Math.round(sommeJ / nbJ) : 0
-  const totalProd = pesee + attFab + attCond + coursFab + coursCond
+  const totalProd = peseeTot + attFab + attCond + coursFab + coursCond
   return [
     { v: fmt(totalProd), l: "Lots en production", tint: TINTS.cyan, ic: ICONS.layers, to: '/encours' },
-    { v: fmt(pesee + attFab + attCond), l: "Lots en attente", tint: TINTS.amber, ic: ICONS.hourglass, to: '/encours' },
-    { v: fmt(coursFab + coursCond), l: "Lots en cours", tint: TINTS.blue, ic: ICONS.activity, to: '/encours' },
+    { v: fmt(peseeAtt + attFab + attCond), l: "Lots en attente", tint: TINTS.amber, ic: ICONS.hourglass, to: '/encours' },
+    { v: fmt(peseeCours + coursFab + coursCond), l: "Lots en cours", tint: TINTS.blue, ic: ICONS.activity, to: '/encours' },
     { v: fmt(secs), l: "Ateliers à sec (risque)", tint: TINTS.rose, ic: ICONS.alert, to: '/production-atelier' },
     { v: atelierMax, l: "Atelier le plus chargé" + (maxCharge ? " (" + maxCharge + ")" : ""), tint: TINTS.indigo, ic: ICONS.factory, small: true, to: '/production-atelier' },
     { v: delai + " j", l: "Délai moyen d'attente", tint: TINTS.violet, ic: ICONS.gauge, to: '/encours' },
@@ -683,10 +685,13 @@ const qualiteParAtelier = computed(() => {
     id: l.id, lot: l.lot, code: l.code, desig: l.desig, boites: l.boites,
     date: l.date, datePrec: l.date, validite: l.validite, perime: l.perime, holdJ: null, // pesée = gestion des OF, pas de produit stocké → pas de holding time
     triage: triageIds.value.has(l.id), triageCond: triageCondIds.value.has(l.id),
-    deviation: deviationIds.value.has(l.id), deviationCond: deviationCondIds.value.has(l.id)
+    deviation: deviationIds.value.has(l.id), deviationCond: deviationCondIds.value.has(l.id),
+    enPesee: !!l.enPesee, equipId: l.equipId ?? null
   }))
-  const p = compte(pes, [], 'pesee')
-  if (p.tot) rows.push({ label: 'Pesée (attente)', pk: 'pesee', ...p })
+  const pesAtt = pes.filter(l => !l.enPesee)
+  const pesCours = pes.filter(l => l.enPesee)
+  const p = compte(pesAtt, pesCours, 'pesee')
+  if (p.tot) rows.push({ label: 'Pesée', pk: 'pesee', ...p })
   for (const ph of vueFile.value) rows.push({ label: ph.phase.label, pk: ph.key, ...compte(ph.attente, ph.cours, ph.key) })
   let cAtt = [], cCours = []
   for (const g of vueCondLignes.value) { cAtt = cAtt.concat(g.attente); cCours = cCours.concat(g.cours) }
@@ -755,7 +760,8 @@ const attentePeseeList = computed(() => {
     res.push({
       id: o.id, lot: o.numero_lot || '—', code: p.code_pf || '—', desig: p.designation || '', forme: p.forme || '',
       boites: Number(o.quantite_theorique || 0), date: o.date_reception || o.date_lancement, holdJ: holdTimes.value[o.produit_id] ?? null,
-      validite: o.date_fin_validite || null, perime: (o.date_fin_validite && !o.date_fin_fabrication) ? (new Date(o.date_fin_validite) < now) : false
+      validite: o.date_fin_validite || null, perime: (o.date_fin_validite && !o.date_fin_fabrication) ? (new Date(o.date_fin_validite) < now) : false,
+      enPesee: (pl['pesee'] || {}).statut === 'En cours', equipId: (pl['pesee'] || {}).equip ?? null
     })
   }
   return res.filter(mL).sort((a, b) => String(a.lot || '').localeCompare(String(b.lot || ''), undefined, { numeric: true }))
