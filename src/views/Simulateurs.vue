@@ -70,7 +70,7 @@ const etapesEdit = computed(() => editId.value ? etapesDe(editId.value) : [])
 const SDEF = { titre: '', equipement_id: '', type: 'procedure', description: '', seuil_reussite: 80, formation_id: '', video_url: '' }
 const sForm = reactive({ ...SDEF })
 async function sNouveau() {
-  const r = await supabase.from('simulateurs').insert({ ...SDEF, titre: 'Nouveau scénario' }).select('id').maybeSingle()
+  const r = await supabase.from('simulateurs').insert({ titre: 'Nouveau scénario', type: 'procedure', seuil_reussite: 80 }).select('id').maybeSingle()
   if (r.error) { alert('Erreur : ' + r.error.message); return }
   await chargerTout(); editId.value = r.data ? r.data.id : null
   if (editScenario.value) Object.assign(sForm, { titre: editScenario.value.titre, equipement_id: editScenario.value.equipement_id || '', type: editScenario.value.type, description: editScenario.value.description || '', seuil_reussite: editScenario.value.seuil_reussite, formation_id: editScenario.value.formation_id || '', video_url: editScenario.value.video_url || '' })
