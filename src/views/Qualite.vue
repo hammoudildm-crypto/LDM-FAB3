@@ -14,16 +14,7 @@ const tab = ref('dev')
 const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc']
 const CRITICITES = ['Mineure', 'Majeure', 'Critique']
 const TYPES_DEV = ['Produit', 'Non produit']
-const STATUTS_DEV = ['Ouverte', 'En cours', 'Clôturée à temps', 'Clôturée en retard', 'Annulée']
-// Référentiels alignés sur le registre DN (en-tête du suivi des déviations)
-const ETAPES_DN = ['Enregistrement', 'Investigation', 'Analyse des causes', 'Recommandation en cours', 'Recommandation terminée', 'Plan CAPA', 'En attente de clôture', 'Clôturée', 'Déviation Annulée']
-const SERVICES = ['AQ', 'CQ', 'FAB', 'CDT', 'DT', 'APP', 'AR & DT', 'MS & T', 'Magasin', 'Maintenance', 'Utilités', 'Autre']
-const GAMMES = ['LDM', 'ABBOTT', 'SERVIER', 'NA']
-const SOUS_TYPES = ['Produit', 'Non-produit']
-const CAT_ROOT_CAUSE = ['Équipement / Machine', 'Méthode / Procédure', "Main d'œuvre / Personnel", 'Matière / Matériel', 'Milieu / Environnement', 'Mesure / Contrôle', 'Documentation', 'Fournisseur', 'Non trouvée']
-const OUI_NON = ['Oui', 'Non']
-// Colonnes présentes avant la migration 035 (repli si le registre n'est pas encore migré)
-const DEV_LEGACY = ['numero', 'date_dev', 'produit_lot', 'zone', 'criticite', 'type', 'description', 'origine', 'responsable', 'statut', 'capa_liee', 'ishikawa', 'cinq_pourquoi', 'cause_racine']
+const STATUTS_DEV = ['Ouverte', 'En cours', 'Clôturée']
 const ORIGINES_CAPA = ['Déviation', 'Changement', 'Audit', 'Réclamation', 'Autre']
 const TYPES_CAPA = ['Corrective', 'Préventive']
 const STATUTS_CAPA = ['Ouverte', 'En cours', 'Réalisée', 'Clôturée']
@@ -35,23 +26,7 @@ const deviations = ref([])
 const capa = ref([])
 const changements = ref([])
 
-function devBlank() {
-  const today = new Date().toISOString().slice(0, 10)
-  return {
-    id: null, numero: '', statut: 'Ouverte', etape_actuelle: '', gamme: '',
-    date_decouverte: today, date_occurrence: '', date_enregistrement: today,
-    originateur: '', service_detecteur: '', departement: '',
-    type: '', produit: '', numero_lot: '', fournisseur: '', zone: '', description: '',
-    criticite_initiale: '', recurrence_prelim: '', investigateur: '', coordinateur_aq: '',
-    categorie_root_cause: '', criticite_finale: '', recurrence_finale: '',
-    date_limite_cloture: '', date_cloture_effective: '', extension_due_date: '',
-    recommandateur_dt: '', date_recommandation_dt: '', capa_liee: '', observation: '',
-    // champs hérités préservés
-    date_dev: today, produit_lot: '', origine: '', responsable: '', criticite: '',
-    ishikawa: { mo: [], ma: [], mat: [], me: [], mi: [] }, cinq_pourquoi: ['', '', '', '', ''], cause_racine: ''
-  }
-}
-const devForm = reactive(devBlank())
+const devForm = reactive({ id: null, numero: '', date_dev: new Date().toISOString().slice(0, 10), produit_lot: '', zone: '', criticite: '', type: '', description: '', origine: '', responsable: '', statut: 'Ouverte', capa_liee: '', ishikawa: { mo: [], ma: [], mat: [], me: [], mi: [] }, cinq_pourquoi: ['', '', '', '', ''], cause_racine: '' })
 const capaForm = reactive({ id: null, numero: '', date_capa: new Date().toISOString().slice(0, 10), deviation_origine: '', changement_origine: '', origine: '', type: '', action: '', responsable: '', echeance: '', statut: 'Ouverte', efficacite: 'Non vérifiée' })
 const chgForm = reactive({ id: null, numero: '', date_chg: new Date().toISOString().slice(0, 10), objet: '', type: '', description: '', impact: '', responsable: '', statut: 'Demandé', date_cloture: '' })
 
@@ -79,24 +54,10 @@ const statutKey = (s) => {
   if (n.indexOf('réalis') >= 0 || n.indexOf('realis') >= 0) return 'realisee'
   if (n.indexOf('approuv') >= 0) return 'approuve'
   if (n.indexOf('cours') >= 0) return 'cours'
-  if (n.indexOf('annul') >= 0) return 'annulee'
   if (n.indexOf('ouvert') >= 0 || n.indexOf('demand') >= 0) return 'ouverte'
   return 'autre'
 }
 const fmtD = (x) => { if (!x) return '—'; const dt = new Date(x); return isNaN(dt) ? x : dt.toLocaleDateString('fr-FR') }
-// Déviations — champs dérivés du registre DN
-const critEff = (d) => d.criticite_finale || d.criticite_initiale || d.criticite || ''
-const dEnr = (d) => d.date_enregistrement || d.date_dev
-const moisEnr = (d) => { const x = dEnr(d); if (!x) return ''; const dt = new Date(x); return isNaN(dt) ? '' : MOIS_COURT[dt.getMonth()] }
-const anneeEnr = (d) => { const x = dEnr(d); if (!x) return ''; const dt = new Date(x); return isNaN(dt) ? '' : dt.getFullYear() }
-function diffJours(a, b) { const da = new Date(a), db = new Date(b); if (isNaN(da) || isNaN(db)) return null; return Math.round((da - db) / 86400000) }
-function retardDev(d) {
-  const lim = d.date_limite_cloture; if (!lim) return null
-  if (d.date_cloture_effective) return diffJours(d.date_cloture_effective, lim)
-  const k = statutKey(d.statut); if (k === 'cloturee' || k === 'annulee') return null
-  return diffJours(new Date().toISOString().slice(0, 10), lim)
-}
-const retardTxt = (d) => { const r = retardDev(d); return r === null ? '' : (r > 0 ? '+' + r : String(r)) }
 const estEnRetard = (c) => { if (!c.echeance) return false; if (statutKey(c.statut) === 'cloturee' || statutKey(c.statut) === 'realisee') return false; const dt = new Date(c.echeance); return !isNaN(dt) && dt < new Date(new Date().toISOString().slice(0, 10)) }
 function numAuto(pref, liste) { const y = new Date().getFullYear(); const n = liste.filter(x => (x.numero || '').indexOf(pref + '-' + y) >= 0).length + 1; return pref + '-' + y + '-' + String(n).padStart(3, '0') }
 
@@ -108,66 +69,28 @@ const devListe = computed(() => { const q = devRech.value.toLowerCase(); return 
 const capaListe = computed(() => { const q = capaRech.value.toLowerCase(); return capa.value.filter(c => (!capaFiltreStatut.value || c.statut === capaFiltreStatut.value) && (!q || (c.numero || '').toLowerCase().indexOf(q) >= 0 || (c.action || '').toLowerCase().indexOf(q) >= 0 || (c.deviation_origine || '').toLowerCase().indexOf(q) >= 0)) })
 const chgListe = computed(() => { const q = chgRech.value.toLowerCase(); return changements.value.filter(c => (!chgFiltreStatut.value || c.statut === chgFiltreStatut.value) && (!q || (c.numero || '').toLowerCase().indexOf(q) >= 0 || (c.objet || '').toLowerCase().indexOf(q) >= 0 || (c.description || '').toLowerCase().indexOf(q) >= 0)) })
 
-const kpiDev = computed(() => { const d = deviations.value; const clot = x => statutKey(x.statut) === 'cloturee'; return { total: d.length, ouvertes: d.filter(x => statutKey(x.statut) === 'ouverte').length, enCours: d.filter(x => statutKey(x.statut) === 'cours').length, cloturees: d.filter(clot).length, critiques: d.filter(x => critEff(x) === 'Critique' && !clot(x) && statutKey(x.statut) !== 'annulee').length } })
+const kpiDev = computed(() => { const d = deviations.value; return { total: d.length, ouvertes: d.filter(x => x.statut === 'Ouverte').length, enCours: d.filter(x => x.statut === 'En cours').length, cloturees: d.filter(x => x.statut === 'Clôturée').length, critiques: d.filter(x => x.criticite === 'Critique' && x.statut !== 'Clôturée').length } })
 const kpiCapa = computed(() => { const d = capa.value; return { total: d.length, ouvertes: d.filter(x => x.statut === 'Ouverte').length, enCours: d.filter(x => x.statut === 'En cours').length, retard: d.filter(x => estEnRetard(x)).length, cloturees: d.filter(x => statutKey(x.statut) === 'cloturee' || statutKey(x.statut) === 'realisee').length } })
 const kpiChg = computed(() => { const d = changements.value; return { total: d.length, encours: d.filter(x => statutKey(x.statut) !== 'cloturee').length, cloturees: d.filter(x => statutKey(x.statut) === 'cloturee').length, majeurs: d.filter(x => x.type === 'Majeur' && statutKey(x.statut) !== 'cloturee').length } })
 
 // ---- Déviations ----
-function devReset() { Object.assign(devForm, devBlank()) }
+function devReset() { Object.assign(devForm, { id: null, numero: '', date_dev: new Date().toISOString().slice(0, 10), produit_lot: '', zone: '', criticite: '', type: '', description: '', origine: '', responsable: '', statut: 'Ouverte', capa_liee: '', ishikawa: { mo: [], ma: [], mat: [], me: [], mi: [] }, cinq_pourquoi: ['', '', '', '', ''], cause_racine: '' }) }
 async function devEnregistrer() {
   erreur.value = ''; message.value = ''
   if (!devForm.description.trim()) { erreur.value = 'La description est obligatoire.'; return }
-  const payload = {
-    numero: (devForm.numero || prochainDev.value).trim(), statut: devForm.statut || 'Ouverte',
-    etape_actuelle: devForm.etape_actuelle || null, gamme: devForm.gamme || null,
-    date_decouverte: devForm.date_decouverte || null, date_occurrence: devForm.date_occurrence || null, date_enregistrement: devForm.date_enregistrement || null,
-    originateur: devForm.originateur || null, service_detecteur: devForm.service_detecteur || null, departement: devForm.departement || null,
-    type: devForm.type || null, produit: devForm.produit || null, numero_lot: devForm.numero_lot || null, fournisseur: devForm.fournisseur || null,
-    zone: devForm.zone || null, description: devForm.description.trim(),
-    criticite_initiale: devForm.criticite_initiale || null, recurrence_prelim: devForm.recurrence_prelim || null,
-    investigateur: devForm.investigateur || null, coordinateur_aq: devForm.coordinateur_aq || null,
-    categorie_root_cause: devForm.categorie_root_cause || null, criticite_finale: devForm.criticite_finale || null, recurrence_finale: devForm.recurrence_finale || null,
-    date_limite_cloture: devForm.date_limite_cloture || null, date_cloture_effective: devForm.date_cloture_effective || null, extension_due_date: devForm.extension_due_date || null,
-    recommandateur_dt: devForm.recommandateur_dt || null, date_recommandation_dt: devForm.date_recommandation_dt || null,
-    capa_liee: devForm.capa_liee || null, observation: devForm.observation || null,
-    // hérités / compat (alimentent les anciens graphiques et KPIs)
-    date_dev: devForm.date_enregistrement || devForm.date_dev || null,
-    produit_lot: devForm.produit_lot || [devForm.produit, devForm.numero_lot].filter(Boolean).join(' / ') || null,
-    origine: devForm.origine || null, responsable: devForm.responsable || null,
-    criticite: devForm.criticite_finale || devForm.criticite_initiale || devForm.criticite || null,
-    ishikawa: devForm.ishikawa, cinq_pourquoi: devForm.cinq_pourquoi, cause_racine: devForm.cause_racine || null
-  }
-  const save = (p) => devForm.id ? supabase.from('deviations').update(p).eq('id', devForm.id) : supabase.from('deviations').insert(p)
-  let r = await save(payload), partiel = false
-  // Repli si le registre DN n'est pas encore migré (colonnes absentes du schéma)
-  if (r.error && /column|schema cache|PGRST204/i.test(r.error.message || '')) {
-    const base = {}; for (const k of DEV_LEGACY) if (k in payload) base[k] = payload[k]
-    r = await save(base); partiel = !r.error
-    if (r.error && /ishikawa|cinq_pourquoi|cause_racine/.test(r.error.message || '')) {
-      const { ishikawa, cinq_pourquoi, cause_racine, ...base2 } = base
-      r = await save(base2); partiel = !r.error
-    }
+  const payload = { numero: (devForm.numero || prochainDev.value).trim(), date_dev: devForm.date_dev || null, produit_lot: devForm.produit_lot || null, zone: devForm.zone || null, criticite: devForm.criticite || null, type: devForm.type || null, description: devForm.description.trim(), origine: devForm.origine || null, responsable: devForm.responsable || null, statut: devForm.statut || 'Ouverte', capa_liee: devForm.capa_liee || null, ishikawa: devForm.ishikawa, cinq_pourquoi: devForm.cinq_pourquoi, cause_racine: devForm.cause_racine || null }
+  let r = devForm.id ? await supabase.from('deviations').update(payload).eq('id', devForm.id) : await supabase.from('deviations').insert(payload)
+  // Repli non bloquant : si les colonnes d'analyse des causes racines n'existent pas
+  // encore dans la table deviations, on enregistre la déviation sans ces champs.
+  if (r.error && /ishikawa|cinq_pourquoi|cause_racine/.test(r.error.message || '')) {
+    const { ishikawa, cinq_pourquoi, cause_racine, ...base } = payload
+    r = devForm.id ? await supabase.from('deviations').update(base).eq('id', devForm.id) : await supabase.from('deviations').insert(base)
+    if (!r.error) { erreur.value = 'Déviation enregistrée, mais l\'analyse des causes racines (Ishikawa, 5 Pourquoi, cause racine) n\'a pas pu être sauvegardée : ajoutez les colonnes ishikawa (jsonb), cinq_pourquoi (jsonb) et cause_racine (text) à la table deviations dans Supabase.'; devReset(); await charger(); return }
   }
   if (r.error) { erreur.value = r.error.message; return }
-  message.value = partiel
-    ? "Déviation enregistrée — mais certaines colonnes du registre DN ne sont pas encore créées dans Supabase. Exécutez la migration 035 pour tout sauvegarder."
-    : (devForm.id ? 'Déviation mise à jour.' : 'Déviation enregistrée.')
-  devReset(); await charger()
+  message.value = devForm.id ? 'Déviation mise à jour.' : 'Déviation enregistrée.'; devReset(); await charger()
 }
-function devModifier(d) {
-  Object.assign(devForm, {
-    id: d.id, numero: d.numero || '', statut: d.statut || 'Ouverte', etape_actuelle: d.etape_actuelle || '', gamme: d.gamme || '',
-    date_decouverte: d.date_decouverte || '', date_occurrence: d.date_occurrence || '', date_enregistrement: d.date_enregistrement || d.date_dev || '',
-    originateur: d.originateur || '', service_detecteur: d.service_detecteur || '', departement: d.departement || '',
-    type: d.type || '', produit: d.produit || '', numero_lot: d.numero_lot || '', fournisseur: d.fournisseur || '', zone: d.zone || '', description: d.description || '',
-    criticite_initiale: d.criticite_initiale || '', recurrence_prelim: d.recurrence_prelim || '', investigateur: d.investigateur || '', coordinateur_aq: d.coordinateur_aq || '',
-    categorie_root_cause: d.categorie_root_cause || '', criticite_finale: d.criticite_finale || '', recurrence_finale: d.recurrence_finale || '',
-    date_limite_cloture: d.date_limite_cloture || '', date_cloture_effective: d.date_cloture_effective || '', extension_due_date: d.extension_due_date || '',
-    recommandateur_dt: d.recommandateur_dt || '', date_recommandation_dt: d.date_recommandation_dt || '', capa_liee: d.capa_liee || '', observation: d.observation || '',
-    date_dev: d.date_dev || '', produit_lot: d.produit_lot || '', origine: d.origine || '', responsable: d.responsable || '', criticite: d.criticite || '',
-    ishikawa: normIsh(d.ishikawa), cinq_pourquoi: norm5p(d.cinq_pourquoi), cause_racine: d.cause_racine || ''
-  }); tab.value = 'dev'; window.scrollTo({ top: 0, behavior: 'smooth' })
-}
+function devModifier(d) { Object.assign(devForm, { id: d.id, numero: d.numero || '', date_dev: d.date_dev || '', produit_lot: d.produit_lot || '', zone: d.zone || '', criticite: d.criticite || '', type: d.type || '', description: d.description || '', origine: d.origine || '', responsable: d.responsable || '', statut: d.statut || 'Ouverte', capa_liee: d.capa_liee || '', ishikawa: normIsh(d.ishikawa), cinq_pourquoi: norm5p(d.cinq_pourquoi), cause_racine: d.cause_racine || '' }); tab.value = 'dev'; window.scrollTo({ top: 0, behavior: 'smooth' }) }
 async function devSupprimer(d) { if (!confirm('Supprimer la déviation ' + (d.numero || '') + ' ?')) return; const r = await supabase.from('deviations').delete().eq('id', d.id); if (r.error) { erreur.value = r.error.message; return } await charger() }
 function creerCapaDepuisDev(d) { capaReset(); capaForm.deviation_origine = d.numero || ''; capaForm.origine = 'Déviation'; capaForm.action = 'Suite à déviation ' + (d.numero || '') + (d.produit_lot ? ' (' + d.produit_lot + ')' : ''); tab.value = 'capa'; window.scrollTo({ top: 0, behavior: 'smooth' }) }
 function creerKaizenDepuisDev(d) { router.push({ path: '/kaizen', query: { ot: 'Déviation', ref: d.numero || '' } }) }
@@ -226,7 +149,7 @@ const alertes = computed(() => {
 })
 
 function donneesExport() {
-  if (tab.value === 'dev') return { titre: 'Déviations', cols: ['Code', 'Statut', 'Étape', 'Découverte', 'Occurrence', 'Enregistrement', 'Mois', 'Année', 'Originateur', 'Service', 'Gamme', 'Sous-type', 'Produit', 'N° lot', 'Fournisseur', 'Criticité init.', 'Récur. prélim.', 'Investigateur', 'Coord. AQ', 'Limite clôture', 'Clôture effective', 'Retard (j)', 'Root cause', 'Catégorie cause', 'Criticité finale', 'Récur. finale', 'Recommandateur DT', 'CAPA', 'Description'], rows: devListe.value.map(d => [d.numero, d.statut, d.etape_actuelle, fmtD(d.date_decouverte), fmtD(d.date_occurrence), fmtD(dEnr(d)), moisEnr(d), anneeEnr(d), d.originateur, d.service_detecteur, d.gamme, d.type, d.produit || d.produit_lot, d.numero_lot, d.fournisseur, d.criticite_initiale, d.recurrence_prelim, d.investigateur, d.coordinateur_aq, fmtD(d.date_limite_cloture), fmtD(d.date_cloture_effective), retardTxt(d), d.cause_racine, d.categorie_root_cause, d.criticite_finale, d.recurrence_finale, d.recommandateur_dt, d.capa_liee, d.description]) }
+  if (tab.value === 'dev') return { titre: 'Déviations', cols: ['N°', 'Date', 'Produit/Lot', 'Criticité', 'Type', 'Description', 'Origine', 'Responsable', 'CAPA liée', 'Statut'], rows: devListe.value.map(d => [d.numero, fmtD(d.date_dev), d.produit_lot, d.criticite, d.type, d.description, d.origine, d.responsable, d.capa_liee, d.statut]) }
   if (tab.value === 'capa') return { titre: 'CAPA', cols: ['N°', 'Date', 'Déviation', 'Origine', 'Type', 'Action', 'Responsable', 'Échéance', 'Statut', 'Efficacité'], rows: capaListe.value.map(c => [c.numero, fmtD(c.date_capa), c.deviation_origine, c.origine, c.type, c.action, c.responsable, fmtD(c.echeance), c.statut, c.efficacite]) }
   return { titre: 'Changements', cols: ['N°', 'Date', 'Objet', 'Type', 'Description', 'Impact', 'Responsable', 'Statut', 'Clôture'], rows: chgListe.value.map(c => [c.numero, fmtD(c.date_chg), c.objet, c.type, c.description, c.impact, c.responsable, c.statut, fmtD(c.date_cloture)]) }
 }
@@ -409,47 +332,17 @@ function appliquerIA() {
       <section class="card" v-if="peutEditer">
         <h2 class="card-title">{{ devForm.id ? 'Modifier la déviation' : 'Nouvelle déviation' }}</h2>
         <div class="of-grid">
-          <div class="q-sec">Identification</div>
-          <label class="of-col"><span class="of-lbl">Code / N°</span><input v-model="devForm.numero" :placeholder="prochainDev" /></label>
-          <label class="of-col"><span class="of-lbl">Statut DN</span><select v-model="devForm.statut"><option v-for="s in STATUTS_DEV" :key="s" :value="s">{{ s }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Étape actuelle</span><select v-model="devForm.etape_actuelle"><option value="">—</option><option v-for="e in ETAPES_DN" :key="e" :value="e">{{ e }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Gamme</span><input v-model="devForm.gamme" list="dn-gammes" placeholder="LDM, ABBOTT…" /><datalist id="dn-gammes"><option v-for="g in GAMMES" :key="g" :value="g" /></datalist></label>
-
-          <div class="q-sec">Détection</div>
-          <label class="of-col"><span class="of-lbl">Date de découverte</span><input v-model="devForm.date_decouverte" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Date d'occurrence</span><input v-model="devForm.date_occurrence" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Date d'enregistrement</span><input v-model="devForm.date_enregistrement" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Originateur</span><input v-model="devForm.originateur" placeholder="Qui a détecté" /></label>
-          <label class="of-col"><span class="of-lbl">Service détecteur</span><select v-model="devForm.service_detecteur"><option value="">—</option><option v-for="s in SERVICES" :key="s" :value="s">{{ s }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Département</span><select v-model="devForm.departement"><option value="">—</option><option v-for="s in SERVICES" :key="s" :value="s">{{ s }}</option></select></label>
-
-          <div class="q-sec">Objet de la déviation</div>
-          <label class="of-col"><span class="of-lbl">Sous-type (impact)</span><select v-model="devForm.type"><option value="">—</option><option v-for="t in SOUS_TYPES" :key="t" :value="t">{{ t }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Produit</span><input v-model="devForm.produit" placeholder="Désignation produit" /></label>
-          <label class="of-col"><span class="of-lbl">N° de lot</span><input v-model="devForm.numero_lot" placeholder="Si déviation produit" /></label>
-          <label class="of-col"><span class="of-lbl">Nom fournisseur</span><input v-model="devForm.fournisseur" placeholder="Si concerné" /></label>
+          <label class="of-col"><span class="of-lbl">N°</span><input v-model="devForm.numero" :placeholder="prochainDev" /></label>
+          <label class="of-col"><span class="of-lbl">Date</span><input v-model="devForm.date_dev" type="date" /></label>
+          <label class="of-col"><span class="of-lbl">Produit / Lot</span><input v-model="devForm.produit_lot" placeholder="Produit ou n° lot" /></label>
           <label class="of-col"><span class="of-lbl">Zone / Atelier</span><input v-model="devForm.zone" placeholder="Zone de production" /></label>
-          <label class="of-col of-wide"><span class="of-lbl">Descriptif de la déviation *</span><textarea v-model="devForm.description" rows="2" placeholder="Description de la déviation"></textarea></label>
-
-          <div class="q-sec">Classification initiale</div>
-          <label class="of-col"><span class="of-lbl">Criticité initiale</span><select v-model="devForm.criticite_initiale"><option value="">—</option><option v-for="c in CRITICITES" :key="c" :value="c">{{ c }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Récurrence préliminaire</span><select v-model="devForm.recurrence_prelim"><option value="">—</option><option v-for="o in OUI_NON" :key="o" :value="o">{{ o }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Investigateur(s)</span><input v-model="devForm.investigateur" placeholder="Investigateur(s)" /></label>
-          <label class="of-col"><span class="of-lbl">Coordinateur AQ</span><input v-model="devForm.coordinateur_aq" placeholder="Coordinateur AQ" /></label>
-
-          <div class="q-sec">Investigation &amp; clôture</div>
-          <label class="of-col"><span class="of-lbl">Catégorie root cause</span><select v-model="devForm.categorie_root_cause"><option value="">—</option><option v-for="c in CAT_ROOT_CAUSE" :key="c" :value="c">{{ c }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Criticité finale</span><select v-model="devForm.criticite_finale"><option value="">—</option><option v-for="c in CRITICITES" :key="c" :value="c">{{ c }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Récurrence finale</span><select v-model="devForm.recurrence_finale"><option value="">—</option><option v-for="o in OUI_NON" :key="o" :value="o">{{ o }}</option></select></label>
-          <label class="of-col"><span class="of-lbl">Date limite de clôture</span><input v-model="devForm.date_limite_cloture" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Date effective de clôture</span><input v-model="devForm.date_cloture_effective" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Extension due date</span><input v-model="devForm.extension_due_date" placeholder="Si prolongée" /></label>
-
-          <div class="q-sec">Recommandation DT &amp; CAPA</div>
-          <label class="of-col"><span class="of-lbl">Recommandateur DT</span><input v-model="devForm.recommandateur_dt" placeholder="Nom recommandateur DT" /></label>
-          <label class="of-col"><span class="of-lbl">Date recommandation DT</span><input v-model="devForm.date_recommandation_dt" type="date" /></label>
-          <label class="of-col"><span class="of-lbl">Code Plan CAPA (QMex)</span><select v-model="devForm.capa_liee"><option value="">—</option><option v-for="c in capa" :key="c.id" :value="c.numero">{{ c.numero }}</option></select></label>
-          <label class="of-col of-wide"><span class="of-lbl">Observation</span><input v-model="devForm.observation" placeholder="Observation" /></label>
+          <label class="of-col"><span class="of-lbl">Criticité</span><select v-model="devForm.criticite"><option value="">—</option><option v-for="c in CRITICITES" :key="c" :value="c">{{ c }}</option></select></label>
+          <label class="of-col"><span class="of-lbl">Type</span><select v-model="devForm.type"><option value="">—</option><option v-for="t in TYPES_DEV" :key="t" :value="t">{{ t }}</option></select></label>
+          <label class="of-col"><span class="of-lbl">Origine</span><input v-model="devForm.origine" placeholder="Origine / cause" /></label>
+          <label class="of-col"><span class="of-lbl">Responsable</span><input v-model="devForm.responsable" placeholder="Responsable" /></label>
+          <label class="of-col"><span class="of-lbl">Statut</span><select v-model="devForm.statut"><option v-for="s in STATUTS_DEV" :key="s" :value="s">{{ s }}</option></select></label>
+          <label class="of-col"><span class="of-lbl">CAPA liée</span><select v-model="devForm.capa_liee"><option value="">—</option><option v-for="c in capa" :key="c.id" :value="c.numero">{{ c.numero }}</option></select></label>
+          <label class="of-col of-wide"><span class="of-lbl">Description *</span><textarea v-model="devForm.description" rows="2" placeholder="Description de la déviation"></textarea></label>
         </div>
         <div v-if="peutEditer" class="acr-box">
           <button type="button" class="acr-toggle" @click="acrOuvert = !acrOuvert">🔍 Analyse des causes (Ishikawa 5M + 5 Pourquoi) <span class="acr-ch">{{ acrOuvert ? '▲' : '▼' }}</span></button>
@@ -514,27 +407,13 @@ function appliquerIA() {
         <div v-if="!devListe.length" class="empty-sm">Aucune déviation enregistrée.</div>
         <div v-else class="q-tablewrap">
           <table class="q-table">
-            <thead><tr><th>Code</th><th>Statut</th><th>Étape</th><th>Enreg.</th><th>Service</th><th>Gamme</th><th>Produit</th><th>N° lot</th><th>Impact</th><th>Criticité</th><th>Investigateur</th><th>Coord. AQ</th><th>Limite</th><th>Clôture</th><th>Retard</th><th>Catégorie cause</th><th>Root cause</th><th>CAPA</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Date</th><th>Produit/Lot</th><th>Criticité</th><th>Description</th><th>Responsable</th><th>Cause racine</th><th>CAPA</th><th>Statut</th><th></th></tr></thead>
             <tbody>
               <tr v-for="d in devListe" :key="d.id">
-                <td class="qt-num">{{ d.numero || '—' }}</td>
-                <td><span class="q-stat" :class="'st-' + statutKey(d.statut)">{{ d.statut || '—' }}</span></td>
-                <td>{{ d.etape_actuelle || '—' }}</td>
-                <td>{{ fmtD(dEnr(d)) }}</td>
-                <td>{{ d.service_detecteur || '—' }}</td>
-                <td>{{ d.gamme || '—' }}</td>
-                <td class="qt-desc" :title="d.produit || d.produit_lot">{{ d.produit || d.produit_lot || '—' }}</td>
-                <td>{{ d.numero_lot || '—' }}</td>
-                <td>{{ d.type || '—' }}</td>
-                <td><span v-if="critEff(d)" class="q-crit" :class="'crit-' + critEff(d).toLowerCase()">{{ critEff(d) }}</span><span v-else>—</span></td>
-                <td>{{ d.investigateur || '—' }}</td>
-                <td>{{ d.coordinateur_aq || '—' }}</td>
-                <td>{{ fmtD(d.date_limite_cloture) }}</td>
-                <td>{{ fmtD(d.date_cloture_effective) }}</td>
-                <td><span v-if="retardDev(d) !== null" class="q-retard" :class="retardDev(d) > 0 ? 'rr' : 'rg'">{{ retardTxt(d) }} j</span><span v-else>—</span></td>
-                <td :title="d.categorie_root_cause">{{ d.categorie_root_cause || '—' }}</td>
-                <td class="qt-desc" :title="d.cause_racine">{{ d.cause_racine || '—' }}</td>
-                <td>{{ d.capa_liee || '—' }}</td>
+                <td class="qt-num">{{ d.numero || '—' }}</td><td>{{ fmtD(d.date_dev) }}</td><td>{{ d.produit_lot || '—' }}</td>
+                <td><span v-if="d.criticite" class="q-crit" :class="'crit-' + d.criticite.toLowerCase()">{{ d.criticite }}</span><span v-else>—</span></td>
+                <td class="qt-desc" :title="d.description">{{ d.description || '—' }}</td><td>{{ d.responsable || '—' }}</td><td class="qt-desc" :title="d.cause_racine">{{ d.cause_racine || '—' }}</td><td>{{ d.capa_liee || '—' }}</td>
+                <td><span class="q-stat" :class="'st-' + statutKey(d.statut)">{{ d.statut }}</span></td>
                 <td class="qt-act"><button v-if="peutEditer && !d.capa_liee" class="lnk" @click="creerCapaDepuisDev(d)" title="Créer une CAPA">→ CAPA</button><button v-if="peutEditer" class="lnk" @click="creerKaizenDepuisDev(d)" title="Créer une action Kaizen">→ Kaizen</button><button v-if="peutEditer" @click="devModifier(d)" title="Modifier">✎</button><button v-if="peutSupprimer" @click="devSupprimer(d)" title="Supprimer">🗑</button></td>
               </tr>
             </tbody>
@@ -742,12 +621,7 @@ function appliquerIA() {
 .q-stat.st-realisee { background: #d1fae5; color: #059669; }
 .q-stat.st-cloturee { background: #dcfce7; color: #16a34a; }
 .q-stat.st-autre { background: #f1f5f9; color: #64748b; }
-.q-stat.st-annulee { background: #f1f5f9; color: #94a3b8; text-decoration: line-through; }
 .q-retard { color: #dc2626; font-weight: 800; }
-.q-crit.q-retard, .q-retard.rr { color: #fff; background: #dc2626; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
-.q-retard.rg { color: #15803d; background: #dcfce7; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
-.q-sec { grid-column: 1 / -1; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #f43f5e; padding: 8px 0 2px; border-bottom: 1px solid #fecdd3; margin-top: 4px; }
-.q-sec:first-child { margin-top: 0; }
 .qt-act { text-align: right; white-space: nowrap; }
 .qt-act button { border: 1px solid #e2e8f0; background: #fff; border-radius: 6px; padding: 3px 7px; cursor: pointer; font-size: 12px; margin-left: 4px; }
 .qt-act button:hover { background: #f1f5f9; }
