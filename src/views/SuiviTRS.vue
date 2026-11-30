@@ -13,6 +13,8 @@ const urlModeleXlsx = MODELES_BASE + 'Template_TRS_par_poste_LDM.xlsx'
 const urlFicheA4 = MODELES_BASE + 'Fiche_releve_TRS_poste_A4.pdf'
 
 const postes = ref([])
+const postesPrec = ref([])              // période précédente de même durée (variance d'évolution)
+const periodePrec = ref({ du: '', au: '' })
 const cadences = ref([])
 const chargement = ref(true)
 const msg = ref('')
@@ -41,6 +43,13 @@ async function charger() {
   // Chargements paginés : trs_postes (période) ET cadences_produit peuvent dépasser 1000 lignes.
   // Sans pagination -> postes tronqués et/ou cadences manquantes -> Performance/TRS à 0 % à tort.
   postes.value = await fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom), produits(code_pf, designation)').eq('actif', true).gte('date', du.value).lte('date', au.value))
+  // Période précédente de même durée -> variance d'évolution du TRS
+  { const d0 = new Date(du.value), d1 = new Date(au.value)
+    const nbJ = Math.round((d1 - d0) / 86400000) + 1
+    const pAu = new Date(d0.getTime() - 86400000), pDu = new Date(pAu.getTime() - (nbJ - 1) * 86400000)
+    const pDuS = pDu.toISOString().slice(0, 10), pAuS = pAu.toISOString().slice(0, 10)
+    periodePrec.value = { du: pDuS, au: pAuS }
+    postesPrec.value = await fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom), produits(code_pf, designation)').eq('actif', true).gte('date', pDuS).lte('date', pAuS)) }
   cadences.value = await getCadences()
   const ro = await supabase.from('equipements').select('id, objectif_trs').eq('actif', true)
   if (!ro.error) { colObjectif.value = true; const m = {}; for (const e of ro.data || []) m[e.id] = e.objectif_trs; objectifs.value = m }
@@ -193,9 +202,9 @@ const trsParPoste = computed(() => {
 
 // Équipements fusionnés en une seule ligne (mêmes unités physiques d'un même ensemble).
 const GROUPES_EQUIP = [{ codes: ['PR034', 'PR035'], code: 'PR034/PR035', nom: 'Granulation & Séchage COMASA' }]
-const parEquip = computed(() => {
+function aggregerEquip(src) {
   const m = {}
-  for (const s of postesFiltres.value) {
+  for (const s of src) {
     const code = s.equipements ? s.equipements.code : '?'
     const grp = GROUPES_EQUIP.find(x => x.codes.includes(code))
     const k = grp ? ('grp:' + grp.code) : String(s.equipement_id)
@@ -232,7 +241,13 @@ const parEquip = computed(() => {
     const objectif = objectifDe(e.id)
     return { ...e, dispo, perf, qualite, trs, objectif, sousObjectif: trs < objectif, ecartObj: trs - objectif, arrPlan, requis, dispoTech, trsTech: dispoTech * perf * qualite, pctNettoyage: e.ouverture ? e.arrets.nettoyage / e.ouverture : 0 }
   }).sort((a, b) => b.trs - a.trs)
-})
+}
+const parEquip = computed(() => aggregerEquip(postesFiltres.value))
+const postesPrecFiltres = computed(() => postesPrec.value.filter(s =>
+  (!equipFiltre.value || s.equipement_id === equipFiltre.value) &&
+  (!produitFiltre.value || s.produit_id === produitFiltre.value)
+))
+const parEquipPrec = computed(() => aggregerEquip(postesPrecFiltres.value))
 
 const pertes = computed(() => {
   const t = Object.assign({ ouverture: 0, fonct: 0 }, Object.fromEntries(MOTIFS.map(mo => [mo[0], 0])))
@@ -245,10 +260,21 @@ const pertes = computed(() => {
 const totalArrets = computed(() => MOTIFS.reduce((s, mo) => s + pertes.value[mo[0]], 0))
 
 // TRS global (pondéré)
-const global = computed(() => {
+function trsGlobalDe(arr) {
   let ouv = 0, sTrs = 0, sDispo = 0, sPerf = 0, sQual = 0, sTrsTech = 0, sDispoTech = 0
-  for (const e of parEquip.value) { ouv += e.ouverture; sTrs += e.trs * e.ouverture; sDispo += e.dispo * e.ouverture; sPerf += e.perf * e.ouverture; sQual += e.qualite * e.ouverture; sTrsTech += e.trsTech * e.ouverture; sDispoTech += e.dispoTech * e.ouverture }
+  for (const e of arr) { ouv += e.ouverture; sTrs += e.trs * e.ouverture; sDispo += e.dispo * e.ouverture; sPerf += e.perf * e.ouverture; sQual += e.qualite * e.ouverture; sTrsTech += e.trsTech * e.ouverture; sDispoTech += e.dispoTech * e.ouverture }
   return ouv ? { dispo: sDispo / ouv, perf: sPerf / ouv, qualite: sQual / ouv, trs: sTrs / ouv, dispoTech: sDispoTech / ouv, trsTech: sTrsTech / ouv } : { dispo: 0, perf: 0, qualite: 0, trs: 0, dispoTech: 0, trsTech: 0 }
+}
+const global = computed(() => trsGlobalDe(parEquip.value))
+const globalPrec = computed(() => trsGlobalDe(parEquipPrec.value))
+const VAR_COL = { up: '#16a34a', down: '#dc2626', flat: '#64748b', na: '#94a3b8' }
+// Variance d'évolution : TRS de la période vs période précédente de même durée (en points)
+const variance = computed(() => {
+  const cur = global.value.trs, prev = globalPrec.value.trs
+  const hasPrev = parEquipPrec.value.length > 0
+  const delta = (cur - prev) * 100
+  const sens = !hasPrev ? 'na' : (delta > 0.05 ? 'up' : (delta < -0.05 ? 'down' : 'flat'))
+  return { hasPrev, cur, prev, delta, sens, arrow: sens === 'up' ? '▲' : sens === 'down' ? '▼' : '▬' }
 })
 
 const trsParEquipChart = computed(() => [{ label: 'TRS %', color: '#4338ca', data: parEquip.value.map(e => +(e.trs * 100).toFixed(1)) }])
@@ -692,7 +718,7 @@ async function exporterPPTX() {
         <!-- Interprétation automatique -->
         <div class="interpret" :class="'in-' + niv(global.trs)">
           <span class="int-ic">💡</span>
-          <span class="int-tx">TRS global <b :style="{ color: NIV_COL[niv(global.trs)] }">{{ pctNum(global.trs) }} %</b> · TRS technique <b :style="{ color: NIV_COL[niv(global.trsTech)] }">{{ pctNum(global.trsTech) }} %</b> <span class="int-note">(arrêts planifiés exclus)</span> — facteur limitant : <b>{{ facteurLimitant.nom }}</b> ({{ pctNum(facteurLimitant.val) }} %)<template v-if="topPerte">. Principal poste d'arrêt : <b>{{ topPerte.label }}</b> ({{ heures(topPerte.min) }}).</template></span>
+          <span class="int-tx">TRS global <b :style="{ color: NIV_COL[niv(global.trs)] }">{{ pctNum(global.trs) }} %</b> · TRS technique <b :style="{ color: NIV_COL[niv(global.trsTech)] }">{{ pctNum(global.trsTech) }} %</b> <span class="int-note">(arrêts planifiés exclus)</span> — facteur limitant : <b>{{ facteurLimitant.nom }}</b> ({{ pctNum(facteurLimitant.val) }} %)<template v-if="variance.hasPrev"> · évolution <b :style="{ color: VAR_COL[variance.sens] }">{{ variance.arrow }} {{ variance.delta > 0 ? '+' : '' }}{{ variance.delta.toFixed(1) }} pts</b> vs période préc</template><template v-if="topPerte">. Principal poste d'arrêt : <b>{{ topPerte.label }}</b> ({{ heures(topPerte.min) }}).</template></span>
         </div>
 
         <div class="strs-grid">
@@ -706,6 +732,11 @@ async function exporterPPTX() {
                 <text x="21" y="27" class="donut-sub">TRS</text>
               </svg>
               <div class="hero-tech">TRS technique<br><b :style="{ color: NIV_COL[niv(global.trsTech)] }">{{ pctNum(global.trsTech) }} %</b></div>
+              <div v-if="variance.hasPrev" class="trs-var" :class="'tv-' + variance.sens" :title="'TRS période précédente (' + dateFr(periodePrec.du) + ' → ' + dateFr(periodePrec.au) + ') : ' + pctNum(globalPrec.trs) + ' %'">
+                <span class="tv-arrow">{{ variance.arrow }}</span>
+                <span class="tv-val">{{ variance.delta > 0 ? '+' : '' }}{{ variance.delta.toFixed(1) }} pts</span>
+                <span class="tv-sub">vs période préc.</span>
+              </div>
             </div>
             <div class="hero-chain">
               <div class="hc-row" v-for="f in [['Disponibilité', global.dispo], ['Performance', global.perf], ['Qualité', global.qualite]]" :key="f[0]">
@@ -986,6 +1017,12 @@ table.mini td { padding: 8px 10px; border-bottom: 1px solid #eef2f6; }
 .donut-seg { fill: none; stroke-width: 3.6; stroke-linecap: round; transition: stroke-dasharray .5s ease; }
 .donut-val { font-size: 9px; font-weight: 800; text-anchor: middle; }
 .donut-sub { font-size: 3.4px; font-weight: 700; fill: #94a3b8; text-anchor: middle; letter-spacing: .15em; }
+.trs-var { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
+.trs-var .tv-arrow { font-size: 13px; }
+.trs-var .tv-sub { font-weight: 600; opacity: .8; font-size: 11px; }
+.tv-up { background: #dcfce7; color: #15803d; }
+.tv-down { background: #fee2e2; color: #b91c1c; }
+.tv-flat { background: #f1f5f9; color: #475569; }
 .hero-chain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .hc-row { display: grid; grid-template-columns: 96px 1fr 46px; align-items: center; gap: 10px; }
 .hc-lbl { font-size: 12.5px; font-weight: 600; color: #475569; }
