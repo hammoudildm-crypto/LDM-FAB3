@@ -1,11 +1,11 @@
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
 import MiniChart from '../components/MiniChart.vue'
 import { ICONS, TINTS } from '../icons.js'
 import { LOGO_HTML } from '../logo'
-import { getCadences } from '../referentiels'
+import { getCadences, getEquipements, getAteliers } from '../referentiels'
 
 // Modèles téléchargeables (hébergés dans public/modeles/)
 const MODELES_BASE = import.meta.env.BASE_URL + 'modeles/'
@@ -51,6 +51,12 @@ async function charger() {
     periodePrec.value = { du: pDuS, au: pAuS }
     postesPrec.value = await fetchAllPaged(() => supabase.from('trs_postes').select('*, equipements(code, nom), produits(code_pf, designation)').eq('actif', true).gte('date', pDuS).lte('date', pAuS)) }
   cadences.value = await getCadences()
+  // Rattachement équipement -> atelier (département) pour le filtre
+  try {
+    const [eqs, ats] = await Promise.all([getEquipements(), getAteliers()])
+    const am = {}; for (const e of eqs || []) am[e.id] = e.atelier_id; equipAtelierId.value = am
+    const nm = {}; for (const a of ats || []) nm[a.id] = a.nom || a.code; atelierNomById.value = nm
+  } catch (e) { /* référentiels indisponibles -> filtre département vide */ }
   const ro = await supabase.from('equipements').select('id, objectif_trs').eq('actif', true)
   if (!ro.error) { colObjectif.value = true; const m = {}; for (const e of ro.data || []) m[e.id] = e.objectif_trs; objectifs.value = m }
   else colObjectif.value = false
@@ -88,11 +94,22 @@ function cadenceDe(eq, pr) {
 
 const equipFiltre = ref('')
 const moisVisible = ref(true)
+// Filtre par département (= atelier de l'équipement), en amont du filtre équipement
+const equipAtelierId = ref({})
+const atelierNomById = ref({})
+const deptFiltre = ref('')
+const deptOf = (equipId) => atelierNomById.value[equipAtelierId.value[equipId]] || ''
+const _normA = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+const PROC_ATEL = [['pesee', 'pesage', 'dispensing', 'repartition'], ['granulation', 'granul'], ['sechage', 'sechoir'], ['melange', 'tamisage', 'mixing'], ['compression', 'comprime'], ['gelule', 'gelulage', 'capsul', 'encapsul'], ['pelliculage', 'enrobage', 'drage', 'coating'], ['fabrication', 'creme', 'pommade', 'liquide', 'sirop', 'gel '], ['remplissage', 'tube', 'filling'], ['conditionnement', 'blister', 'etui', 'encartonn', 'suremball', 'fardel', 'palett']]
+function rangAtelier(nom) { const n = _normA(nom); for (let i = 0; i < PROC_ATEL.length; i++) if (PROC_ATEL[i].some(k => n.includes(k))) return 100 + i; return 999 }
 const equipList = computed(() => {
   const m = {}
-  for (const s of postes.value) if (s.equipements && !m[s.equipement_id]) m[s.equipement_id] = { id: s.equipement_id, code: s.equipements.code, nom: s.equipements.nom }
+  for (const s of postes.value) if (s.equipements && !m[s.equipement_id]) m[s.equipement_id] = { id: s.equipement_id, code: s.equipements.code, nom: s.equipements.nom, dept: deptOf(s.equipement_id) }
   return Object.values(m).sort((a, b) => String(a.code).localeCompare(String(b.code)))
 })
+const deptList = computed(() => { const set = new Set(); for (const e of equipList.value) if (e.dept) set.add(e.dept); return [...set].sort((a, b) => (rangAtelier(a) - rangAtelier(b)) || a.localeCompare(b, 'fr')) })
+const equipListFiltree = computed(() => deptFiltre.value ? equipList.value.filter(e => e.dept === deptFiltre.value) : equipList.value)
+watch(deptFiltre, () => { if (equipFiltre.value) { const e = equipList.value.find(x => x.id === equipFiltre.value); if (e && deptFiltre.value && e.dept !== deptFiltre.value) equipFiltre.value = '' } })
 const equipFiltreCode = computed(() => { const e = equipList.value.find(e => e.id === equipFiltre.value); return e ? e.code : '' })
 
 // Sélecteur produit recherchable (barre de recherche + liste filtrée) : restreint
@@ -116,6 +133,7 @@ function selectProduit(p) { produitFiltre.value = p.id; rechercheProd.value = p.
 function clearProduit() { produitFiltre.value = ''; rechercheProd.value = ''; prodOuvert.value = false }
 
 const postesFiltres = computed(() => postes.value.filter(s =>
+  (!deptFiltre.value || deptOf(s.equipement_id) === deptFiltre.value) &&
   (!equipFiltre.value || s.equipement_id === equipFiltre.value) &&
   (!produitFiltre.value || s.produit_id === produitFiltre.value)
 ))
@@ -244,6 +262,7 @@ function aggregerEquip(src) {
 }
 const parEquip = computed(() => aggregerEquip(postesFiltres.value))
 const postesPrecFiltres = computed(() => postesPrec.value.filter(s =>
+  (!deptFiltre.value || deptOf(s.equipement_id) === deptFiltre.value) &&
   (!equipFiltre.value || s.equipement_id === equipFiltre.value) &&
   (!produitFiltre.value || s.produit_id === produitFiltre.value)
 ))
@@ -384,6 +403,7 @@ function exporterPDF() {
   const eqSel = equipList.value.find(e => e.id === equipFiltre.value)
   const equipTxt = equipFiltre.value ? (equipFiltreCode.value + (eqSel && eqSel.nom ? ' — ' + eqSel.nom : '')) : 'Tous'
   const prodTxt = produitFiltre.value ? produitFiltreLabel.value : 'Tous'
+  const deptTxt = deptFiltre.value || 'Tous'
 
   // Anneau TRS + chaîne D×P×Q (couleurs par niveau OEE), comme l'écran
   const nivC = (x) => NIV_COL[niv(x)]
@@ -442,7 +462,7 @@ function exporterPDF() {
     '.foot{margin-top:22px;color:#94a3b8;font-size:10px;border-top:1px solid #eee;padding-top:6px}@media print{body{margin:12mm}}</style></head><body>' + LOGO_HTML +
     '<h1>Suivi TRS</h1>' +
     '<p class="sub">Rendement global des équipements · Disponibilité × Performance × Qualité</p>' +
-    '<div class="meta"><div><b>Période :</b> ' + esc(dFr(du.value)) + ' → ' + esc(dFr(au.value)) + '</div><div><b>Équipement :</b> ' + esc(equipTxt) + '</div><div><b>Produit :</b> ' + esc(prodTxt) + '</div><div><b>Postes analysés :</b> ' + postesFiltres.value.length + '</div></div>' +
+    '<div class="meta"><div><b>Période :</b> ' + esc(dFr(du.value)) + ' → ' + esc(dFr(au.value)) + '</div><div><b>Département :</b> ' + esc(deptTxt) + '</div><div><b>Équipement :</b> ' + esc(equipTxt) + '</div><div><b>Produit :</b> ' + esc(prodTxt) + '</div><div><b>Postes analysés :</b> ' + postesFiltres.value.length + '</div></div>' +
     interpret + hero + posteBlock +
     '<h2>TRS par équipement</h2>' + bars +
     '<div class="objnote">🎯 Objectif par défaut : <b>' + p0(objectifDefaut.value) + ' %</b> · ' + (sousObjectifCount.value ? '<b style="color:#b91c1c">' + sousObjectifCount.value + ' équipement(s) sous objectif ▼</b>' : '<b style="color:#047857">tous au-dessus de l\'objectif ✓</b>') + '</div>' +
@@ -520,6 +540,7 @@ async function exporterPPTX() {
     const eqSel = equipList.value.find(e => e.id === equipFiltre.value)
     const equipTxt = equipFiltre.value ? (equipFiltreCode.value + (eqSel && eqSel.nom ? ' — ' + eqSel.nom : '')) : 'Tous les équipements'
     const prodTxt = produitFiltre.value ? produitFiltreLabel.value : 'Tous les produits'
+    const deptTxt = deptFiltre.value || 'Tous les départements'
     const periode = dFr(du.value) + ' → ' + dFr(au.value)
 
     // Slide 1 — Couverture / synthèse
@@ -529,6 +550,7 @@ async function exporterPPTX() {
     s1.addText('ProdTrack · LDM Groupe — Site El Khroub', { x: 0.6, y: 1.08, w: 11, h: 0.4, color: 'CCFBF1', fontSize: 14 })
     s1.addText([
       { text: 'Période   ', options: { bold: true, color: MUT } }, { text: periode, options: { color: INK } }, { text: '\n' },
+      { text: 'Département   ', options: { bold: true, color: MUT } }, { text: deptTxt, options: { color: INK } }, { text: '\n' },
       { text: 'Équipement   ', options: { bold: true, color: MUT } }, { text: equipTxt, options: { color: INK } }, { text: '\n' },
       { text: 'Produit   ', options: { bold: true, color: MUT } }, { text: prodTxt, options: { color: INK } }
     ], { x: 0.6, y: 1.95, w: 12, h: 1.0, fontSize: 14, lineSpacingMultiple: 1.35 })
@@ -662,7 +684,8 @@ async function exporterPPTX() {
   <div class="strs-page">
     <PageHeader title="Suivi TRS" tone="indigo">
       <div class="periode">
-        <label>Équipement <select v-model="equipFiltre"><option value="">Tous</option><option v-for="e in equipList" :key="e.id" :value="e.id">{{ e.code }} — {{ e.nom }}</option></select></label>
+        <label>Département <select v-model="deptFiltre"><option value="">Tous</option><option v-for="d in deptList" :key="d" :value="d">{{ d }}</option></select></label>
+        <label>Équipement <select v-model="equipFiltre"><option value="">Tous</option><option v-for="e in equipListFiltree" :key="e.id" :value="e.id">{{ e.code }} — {{ e.nom }}</option></select></label>
         <label class="prod-pick">Produit
           <div class="combo">
             <input type="text" v-model="rechercheProd" placeholder="Tous — rechercher un produit…" @focus="prodOuvert = true" @input="prodOuvert = true" @blur="prodOuvert = false" />
@@ -686,12 +709,12 @@ async function exporterPPTX() {
     <p v-if="chargement" class="muted">Chargement…</p>
 
     <template v-if="!chargement">
-      <div v-if="!parEquip.length" class="empty">Aucune saisie TRS sur cette période<span v-if="produitFiltre || equipFiltre"> avec les filtres actuels</span>. Renseigne des postes dans « Saisie TRS ».</div>
+      <div v-if="!parEquip.length" class="empty">Aucune saisie TRS sur cette période<span v-if="produitFiltre || equipFiltre || deptFiltre"> avec les filtres actuels</span>. Renseigne des postes dans « Saisie TRS ».</div>
 
       <template v-else>
         <div class="toolbar">
           <span class="tb-sub">TRS par équipement, décomposé Disponibilité / Performance / Qualité, sur la période.</span>
-          <span v-if="equipFiltre || produitFiltre" class="flt-chip">Filtre :<b v-if="equipFiltre">{{ equipFiltreCode }}</b><b v-if="produitFiltre">{{ produitFiltreLabel }}</b></span>
+          <span v-if="equipFiltre || produitFiltre || deptFiltre" class="flt-chip">Filtre :<b v-if="deptFiltre">{{ deptFiltre }}</b><b v-if="equipFiltre">{{ equipFiltreCode }}</b><b v-if="produitFiltre">{{ produitFiltreLabel }}</b></span>
           <label class="obj-ctl" title="Cible de TRS par défaut (mémorisée sur ce poste de travail)">🎯 Objectif TRS <input type="number" min="0" max="100" step="1" :value="Math.round(objectifDefaut * 100)" @change="setObjectifDefaut($event.target.value)" /> %</label>
           <span v-if="sousObjectifCount" class="obj-chip">⚠ {{ sousObjectifCount }} équip. sous objectif</span>
           <span v-else class="obj-chip ok">✓ Tous au-dessus de l'objectif</span>
