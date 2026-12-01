@@ -53,6 +53,27 @@ onMounted(charger)
 
 const ateliersById = computed(() => { const m = {}; for (const a of ateliers.value) m[a.id] = a; return m })
 const atelierNom = (id) => { const a = ateliersById.value[id]; return a ? (a.nom || a.code) : '' }
+// Ordre de procédé (flux de fabrication) pour classer les ateliers plutôt que par ordre alphabétique
+const _norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+const PROC_ORDRE = [
+  ['pesee', 'pesage', 'dispensing', 'repartition', 'centrale de pes'],      // 1 Pesée
+  ['granulation', 'granul'],                                                 // 2 Granulation
+  ['sechage', 'sechoir', "lit d'air", 'lit d air'],                          // 3 Séchage
+  ['melange', 'tamisage', 'mixing', 'homogen'],                              // 4 Mélange / Tamisage
+  ['compression', 'comprime', 'tablet'],                                     // 5 Compression
+  ['gelule', 'remplissage gelule', 'gelulage', 'capsul', 'encapsul'],        // 6 Gélules
+  ['pelliculage', 'enrobage', 'drage', 'coating'],                           // 7 Pelliculage / Enrobage
+  ['fabrication', 'creme', 'pommade', 'liquide', 'sirop', 'gel '],           // 8 Fabrication semi-solides / liquides
+  ['remplissage', 'tube', 'filling'],                                        // 9 Remplissage
+  ['conditionnement', 'blister', 'etui', 'encartonn', 'mise en boite', 'suremball', 'fardel', 'palett', 'primaire', 'secondaire'] // 10 Conditionnement
+]
+function rangAtelier(nom) {
+  const a = ateliers.value.find(x => String(x.nom || x.code) === String(nom))
+  if (a && a.ordre != null && a.ordre !== '' && isFinite(Number(a.ordre))) return Number(a.ordre)  // ordre explicite si défini
+  const n = _norm(nom)
+  for (let i = 0; i < PROC_ORDRE.length; i++) if (PROC_ORDRE[i].some(k => n.includes(k))) return 100 + i
+  return 999  // atelier non reconnu -> en fin de liste
+}
 const objectifDe = (e) => { const o = num(e && e.objectif_trs, 0); return o > 0 ? o : 0.75 }
 
 function cadenceDe(eq, pr) {
@@ -112,7 +133,7 @@ const liste = computed(() => {
   if (q) arr = arr.filter(e => [e.code, e.nom, e.type, e._atelier].some(v => String(v || '').toLowerCase().includes(q)))
   arr.sort((a, b) => {
     if (tri.value === 'trs') return (b._trs ? b._trs.trs : -1) - (a._trs ? a._trs.trs : -1)
-    if (tri.value === 'atelier') return String(a._atelier).localeCompare(String(b._atelier), 'fr') || String(a.code).localeCompare(String(b.code), 'fr')
+    if (tri.value === 'atelier') return (rangAtelier(a._atelier) - rangAtelier(b._atelier)) || String(a._atelier).localeCompare(String(b._atelier), 'fr') || String(a.code).localeCompare(String(b.code), 'fr', { numeric: true })
     return String(a.code || '').localeCompare(String(b.code || ''), 'fr', { numeric: true })
   })
   return arr
@@ -123,8 +144,14 @@ const vueMode = ref('grille')
 const listeParAtelier = computed(() => {
   const groups = {}
   for (const e of liste.value) { const k = e._atelier || 'Sans atelier'; (groups[k] = groups[k] || []).push(e) }
-  return Object.keys(groups).sort((a, b) => a === 'Sans atelier' ? 1 : b === 'Sans atelier' ? -1 : a.localeCompare(b, 'fr')).map(k => ({ nom: k, items: groups[k] }))
+  return Object.keys(groups).sort((a, b) => {
+    if (a === 'Sans atelier') return 1
+    if (b === 'Sans atelier') return -1
+    return (rangAtelier(a) - rangAtelier(b)) || a.localeCompare(b, 'fr')
+  }).map(k => ({ nom: k, items: groups[k] }))
 })
+// Ateliers triés par ordre de procédé (pour le filtre déroulant)
+const ateliersTries = computed(() => [...ateliers.value].sort((a, b) => (rangAtelier(a.nom || a.code) - rangAtelier(b.nom || b.code)) || String(a.nom || a.code).localeCompare(String(b.nom || b.code), 'fr')))
 
 // KPIs
 const kpis = computed(() => {
@@ -159,7 +186,7 @@ function ouvrirFiche(e) { router.push({ path: '/fiche-equipement', query: { id: 
     <!-- Filtres -->
     <div class="toolbar">
       <input v-model="recherche" class="tb-search" type="search" placeholder="Rechercher un équipement (code, nom, atelier)…" />
-      <select v-model="atelierF" class="tb-sel"><option value="">Tous les ateliers</option><option v-for="a in ateliers" :key="a.id" :value="String(a.id)">{{ a.nom || a.code }}</option></select>
+      <select v-model="atelierF" class="tb-sel"><option value="">Tous les ateliers</option><option v-for="a in ateliersTries" :key="a.id" :value="String(a.id)">{{ a.nom || a.code }}</option></select>
       <select v-model="typeF" class="tb-sel"><option value="">Tous les types</option><option v-for="t in typesListe" :key="t" :value="t">{{ t }}</option></select>
       <select v-model="statutF" class="tb-sel"><option value="">Tous les statuts</option><option v-for="(m, k) in STATUTS" :key="k" :value="k">{{ m.label }}</option></select>
       <select v-model="tri" class="tb-sel"><option value="code">Tri : code</option><option value="atelier">Tri : atelier</option><option value="trs">Tri : TRS ↓</option></select>
