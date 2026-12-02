@@ -333,40 +333,40 @@ const cumChart = computed(() => {
 .hb { border-color: #fcd9bd; background: #fff8f3; }
 .hb .sect { color: #c2410c; }
 .ok-all { color: #15803d; font-weight: 600; margin: 4px 2px 14px; }
-.muted { color: #94a3b8; font-size: 13.5px; }
-.flt { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
-.fl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #64748b; }
-.fl select { font: inherit; font-size: 14px; color: #1b2733; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; min-width: 190px; }
-.meth { font-size: 11.5px; font-weight: 800; padding: 7px 12px; border-radius: 999px; }
+.muted { color: #94a3b8; font-size: 13px; }
+.flt { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+.fl { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 700; color: #64748b; }
+.fl select { font: inherit; font-size: 13.5px; color: #1b2733; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; min-width: 170px; }
+.meth { font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 999px; align-self: center; }
 .meth.r { background: #ffedd5; color: #c2410c; } .meth.b { background: #e0f2fe; color: #0369a1; }
-.panel { background: #f8fafc; border: 1px solid #e8edf3; border-radius: 16px; padding: 20px 22px; margin-bottom: 14px; }
-.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-.kpi-l { font-size: 14px; font-weight: 600; color: #475569; } .kpi-sub { color: #94a3b8; font-weight: 600; }
-.kpi-v { font-size: 56px; font-weight: 800; color: #0f172a; line-height: 1.05; margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
-.chip { display: inline-block; font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 999px; }
+.panel { background: #f8fafc; border: 1px solid #e8edf3; border-radius: 12px; padding: 13px 15px; margin-bottom: 10px; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.kpi-l { font-size: 12.5px; font-weight: 600; color: #475569; } .kpi-sub { color: #94a3b8; font-weight: 600; }
+.kpi-v { font-size: 36px; font-weight: 800; color: #0f172a; line-height: 1.04; margin: 1px 0 5px; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
 .chip.retard { background: #fee2e2; color: #b91c1c; } .chip.ok { background: #dcfce7; color: #15803d; } .chip.att { background: #f1f5f9; color: #64748b; }
-.bar-wrap { margin-top: 18px; }
-.bar-cap { font-size: 12.5px; color: #64748b; margin-bottom: 20px; }
-.bar { position: relative; height: 16px; background: #e8edf3; border-radius: 8px; }
-.bar-f { position: absolute; left: 0; top: 0; bottom: 0; background: #ea580c; border-radius: 8px; min-width: 2px; }
-.bar-mark { position: absolute; top: -6px; bottom: -6px; width: 2px; background: #0f172a; }
-.bar-mark-l { position: absolute; bottom: calc(100% + 3px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #0f172a; }
-.bar-scale { display: flex; justify-content: space-between; font-size: 11.5px; color: #94a3b8; margin-top: 8px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 22px; }
-.tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 13px 15px; }
-.tile-v { font-size: 22px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
-.tile-l { font-size: 12px; color: #64748b; font-weight: 600; margin-top: 3px; }
-.sect { font-size: 15px; font-weight: 800; color: #0f172a; margin: 0 0 12px; }
-.tbl { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border-radius: 10px; overflow: hidden; }
-.tbl th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .02em; padding: 9px 12px; border-bottom: 1.5px solid #e2e8f0; white-space: nowrap; }
-.tbl td { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
+.bar-wrap { margin-top: 10px; }
+.bar-cap { font-size: 11.5px; color: #64748b; margin-bottom: 18px; }
+.bar { position: relative; height: 11px; background: #e8edf3; border-radius: 6px; }
+.bar-f { position: absolute; left: 0; top: 0; bottom: 0; background: #ea580c; border-radius: 6px; min-width: 2px; }
+.bar-mark { position: absolute; top: -5px; bottom: -5px; width: 2px; background: #0f172a; }
+.bar-mark-l { position: absolute; bottom: calc(100% + 3px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 700; color: #0f172a; }
+.bar-scale { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; margin-top: 5px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }
+.tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 11px; }
+.tile-v { font-size: 18px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+.tile-l { font-size: 11px; color: #64748b; font-weight: 600; margin-top: 2px; }
+.sect { font-size: 13.5px; font-weight: 800; color: #0f172a; margin: 0 0 8px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; border-radius: 9px; overflow: hidden; }
+.tbl th { text-align: left; font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .02em; padding: 6px 10px; border-bottom: 1.5px solid #e2e8f0; white-space: nowrap; }
+.tbl td { padding: 4px 10px; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
 .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; } .tbl .b { font-weight: 700; color: #0f172a; }
-.tbl tr.cur { background: #fff7ed; } .tbl .prog-h { width: 180px; }
+.tbl tr.cur { background: #fff7ed; } .tbl .prog-h { width: 150px; }
 .tbl tfoot td { border-top: 1.5px solid #e2e8f0; border-bottom: 0; background: #f8fafc; }
-.mini { position: relative; height: 9px; background: #eef2f6; border-radius: 5px; }
-.mini-f { position: absolute; left: 0; top: 0; bottom: 0; background: #ea580c; border-radius: 5px; }
+.mini { position: relative; height: 8px; background: #eef2f6; border-radius: 4px; }
+.mini-f { position: absolute; left: 0; top: 0; bottom: 0; background: #ea580c; border-radius: 4px; }
 .mini-m { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #0f172a; }
-.note { font-size: 12px; color: #94a3b8; margin-top: 12px; line-height: 1.5; }
+.note { font-size: 11.5px; color: #94a3b8; margin-top: 8px; line-height: 1.45; }
 .cum { width: 100%; height: auto; display: block; }
 .cg { stroke: #eef2f6; stroke-width: 1; }
 .cyl { fill: #94a3b8; font-size: 10px; text-anchor: end; }
@@ -374,13 +374,13 @@ const cumChart = computed(() => {
 .cobj { stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 5 4; }
 .creal { fill: none; stroke: #ea580c; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .cdot { fill: #ea580c; }
-.leg { display: flex; gap: 20px; margin-top: 10px; }
-.lg { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; }
-.sw { width: 20px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
-.duo { display: flex; gap: 12px; align-items: stretch; }
-.duo > .panel { flex: 1; min-width: 0; margin-bottom: 12px; display: flex; flex-direction: column; }
-.duo .tbl { font-size: 12.5px; } .duo .prog-h { width: 90px; }
-.cum2 { order: 2; } .cum2 .cum { flex: 1 1 auto; min-height: 220px; height: 100%; }
+.leg { display: flex; gap: 18px; margin-top: 6px; }
+.lg { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #475569; }
+.sw { width: 18px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
+.duo { display: flex; gap: 10px; align-items: stretch; }
+.duo > .panel { flex: 1; min-width: 0; margin-bottom: 10px; display: flex; flex-direction: column; }
+.duo .tbl { font-size: 12px; } .duo .prog-h { width: 80px; }
+.cum2 { order: 2; } .cum2 .cum { flex: 1 1 auto; min-height: 180px; height: 100%; }
 @media (max-width: 900px) { .duo { flex-direction: column; align-items: stretch; } .cum2 { order: 0; } .duo > .panel { width: 100%; } .cum2 .cum { min-height: 0; height: auto; } }
-@media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 22px; } .kpi-v { font-size: 44px; } }
+@media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 14px; } .kpi-v { font-size: 30px; } }
 </style>
