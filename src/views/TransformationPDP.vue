@@ -7,6 +7,7 @@ const MOIS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep'
 const MOIS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const num = (v) => { const n = Number(v); return isFinite(n) ? n : 0 }
 const fr1 = (v) => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',')
+const fr2 = (v) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',')
 const fmtB = (v) => Math.round(num(v)).toLocaleString('fr-FR')
 const pts = (v) => (v >= 0 ? '+' : '−') + fr1(Math.abs(v)) + ' pts'
 
@@ -25,7 +26,8 @@ const plan = ref([]), ofs = ref([]), ratios = ref([])
 const chargement = ref(true)
 async function charger() {
   chargement.value = true
-  let pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu, donneurs_ordre(nom))')
+  let pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(code_pf, taille_lot, pcsu, donneurs_ordre(nom))')
+  if (pr.error) pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(code_pf, taille_lot, pcsu)')
   if (pr.error) pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu)')
   plan.value = pr.data || []
   let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(taille_lot, code_pf, donneurs_ordre(nom))')
@@ -100,6 +102,10 @@ const tailleDe = (o, y) => { const rr = getRatio(ofCode(o), y); const t = rr && 
 const laboOkB = (o, y) => { if (!laboSel.value) return true; if (ratioMode.value) { const rr = getRatio(ofCode(o), y); return !!rr && rr.laboratoire === laboSel.value } return ofLabo(o) === laboSel.value }
 const realMoisBoites = (y, m) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && laboOkB(o, y)) s += tailleDe(o, y) } return s }
 const realAnneeBoites = (y) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && laboOkB(o, y)) s += tailleDe(o, y) } return s }
+// lots planifiés (PDP) d'un produit pour un mois = boîtes planifiées ÷ taille de lot
+const planCode = (r) => (r.produits && r.produits.code_pf) || ''
+const tailleCode = (code, y) => { const rr = getRatio(code, y); return num(rr && rr.taille_lot) }
+const pdpLotsMois = (code, y, m1) => { const t = tailleCode(code, y); if (!t) return 0; let b = 0; for (const r of plan.value) if (planCode(r) === code && num(r.annee) === y && num(r.mois) === m1) b += num(r.quantite_planifiee); return b > 0 ? Math.round(b / t) : 0 }
 
 // objectif proratisé au jour (le 15 d'un mois de 30 j -> 50 %)
 function objADateMois(y, m) {
@@ -155,6 +161,23 @@ const absParProduit = computed(() => {
   }
   return Object.values(map).sort((a, b) => b.abs - a.abs)
 })
+
+// ---- par produit, mois sélectionné : décomposition du taux mensuel réalisé ----
+const parProduitMois = computed(() => {
+  const y = annee.value, m = mois0.value, map = {}
+  for (const o of ofsLots.value) {
+    if (!ofTermine(o, y, m)) continue
+    const rr = getRatio(ofCode(o), y)
+    if (!rr || !laboOfOk(o, y)) continue
+    const code = ofCode(o)
+    if (!map[code]) map[code] = { code, designation: rr.designation || '', labo: rr.laboratoire || '', lots: 0, pct1: num(pctMoisDe(rr, m)) * 100, pdp: pdpLotsMois(code, y, m + 1) }
+    map[code].lots++
+  }
+  const arr = Object.values(map)
+  for (const p of arr) p.contrib = p.lots * p.pct1
+  return arr.sort((a, b) => b.contrib - a.contrib)
+})
+const pdpMoisTotal = computed(() => parProduitMois.value.reduce((s, p) => s + p.pdp, 0))
 const clamp = (v) => Math.max(0, Math.min(100, v))
 
 // ---- Cumul jour par jour du mois sélectionné ----
@@ -288,6 +311,26 @@ const cumChart = computed(() => {
           : 'Objectif = PDP (' + (baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois') + '). Réalisé = tailles de lot des OF terminés dans le mois. Le repère = objectif proratisé au jour.' }}{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
       </section>
       </div>
+
+      <section class="panel" v-if="ratioMode && parProduitMois.length">
+        <h3 class="sect">Par produit — {{ MOIS_LONG[mois0] }} {{ annee }}</h3>
+        <table class="tbl">
+          <thead><tr><th>Produit</th><th>Labo</th><th class="r">Lots PDP</th><th class="r">Lots réalisés</th><th class="r">% 1 lot / mois</th><th class="r">Contribution</th><th class="prog-h">Avancement vs PDP</th></tr></thead>
+          <tbody>
+            <tr v-for="p in parProduitMois" :key="p.code">
+              <td class="b">{{ p.designation || p.code }}</td>
+              <td>{{ p.labo || '—' }}</td>
+              <td class="r">{{ fmtB(p.pdp) }}</td>
+              <td class="r b">{{ fmtB(p.lots) }}</td>
+              <td class="r">{{ fr2(p.pct1) }} %</td>
+              <td class="r b">{{ fr2(p.contrib) }} %</td>
+              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(p.pdp > 0 ? p.lots / p.pdp * 100 : (p.lots ? 100 : 0)) + '%' }"></div></div></td>
+            </tr>
+          </tbody>
+          <tfoot><tr><td class="b">Total {{ MOIS_LONG[mois0] }}</td><td></td><td class="r b">{{ fmtB(pdpMoisTotal) }}</td><td class="r b">{{ fmtB(lotsMois(annee, mois0)) }}</td><td></td><td class="r b">{{ fr2(tauxMois) }} %</td><td></td></tr></tfoot>
+        </table>
+        <p class="note">Contribution d'un produit au mois = lots réalisés × poids d'un lot dans le mois (« % 1 lot / mois », fichier des ratios). La somme des contributions = taux mensuel réalisé ({{ fr1(tauxMois) }} %). « Lots PDP » = lots planifiés du mois ; l'avancement compare le réalisé au PDP.{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
+      </section>
 
       <section class="panel" v-if="ratioMode && absParProduit.length">
         <h3 class="sect">Absorption par produit — année {{ annee }}</h3>
