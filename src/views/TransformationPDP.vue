@@ -153,7 +153,7 @@ function cumulParJour(y, m0) {
   for (let dd = 1; dd <= jours; dd++) { acc += daily[dd]; cum.push(ratioMode.value ? acc : acc / denom * 100) }
   return { jours, cum }
 }
-const CW = 760, CH = 240, PADL = 40, PADR = 14, PADT = 12, PADB = 26
+const CW = 760, CH = 430, PADL = 40, PADR = 16, PADT = 14, PADB = 30
 const cumChart = computed(() => {
   const y = annee.value, m0 = mois0.value
   const { jours, cum } = cumulParJour(y, m0)
@@ -318,10 +318,10 @@ const cumChart = computed(() => {
 .leg { display: flex; gap: 20px; margin-top: 10px; }
 .lg { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; }
 .sw { width: 20px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
-.duo { display: flex; gap: 12px; align-items: flex-start; }
-.duo > .panel { flex: 1; min-width: 0; margin-bottom: 12px; }
+.duo { display: flex; gap: 12px; align-items: stretch; }
+.duo > .panel { flex: 1; min-width: 0; margin-bottom: 12px; display: flex; flex-direction: column; }
 .duo .tbl { font-size: 12.5px; } .duo .prog-h { width: 90px; }
-.cum2 { order: 2; }
-@media (max-width: 900px) { .duo { flex-direction: column; } .cum2 { order: 0; } .duo > .panel { width: 100%; } }
+.cum2 { order: 2; } .cum2 .cum { flex: 1 1 auto; min-height: 220px; height: 100%; }
+@media (max-width: 900px) { .duo { flex-direction: column; align-items: stretch; } .cum2 { order: 0; } .duo > .panel { width: 100%; } .cum2 .cum { min-height: 0; height: auto; } }
 @media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 22px; } .kpi-v { font-size: 44px; } }
 </style>
