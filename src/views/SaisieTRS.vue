@@ -36,6 +36,7 @@ const equipId = ref('')
 const produitId = ref('')
 const rechercheProduit = ref('')
 const dateSel = ref(new Date().toISOString().slice(0, 10))
+const dateMax = (() => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) })()
 const poste = ref(1)
 const modeSaisie = ref('poste')   // 'poste' = un poste à la fois · 'jour' = grille 3×8
 
@@ -251,6 +252,16 @@ function modifierSaisie(s) {
   nextTick(() => { try { hautForm.value && hautForm.value.scrollIntoView({ behavior: 'smooth', block: 'start' }) } catch (e) {} })
 }
 
+// Supprimer une saisie (soft-delete : actif = false).
+async function supprimerSaisie(s) {
+  if (!peutEditer.value) return
+  if (!confirm('Supprimer la saisie TRS du ' + s.date + ' · poste P' + s.poste + (s.equipements ? ' · ' + s.equipements.code : '') + ' ?')) return
+  const r = await supabase.from('trs_postes').update({ actif: false }).eq('id', s.id)
+  if (r.error) { msg.value = r.error.message; return }
+  await charger()
+  ok.value = 'Saisie supprimée.'; setTimeout(() => { if (ok.value === 'Saisie supprimée.') ok.value = '' }, 2500)
+}
+
 const sommeArrets = computed(() => MOTIFS.reduce((s, m) => s + (Number(form[m[0]]) || 0), 0))
 const tempsFonct = computed(() => Math.max(0, (Number(form.temps_ouverture_min) || 0) - sommeArrets.value))
 // Incohérence : arrêts déclarés > temps d'ouverture -> fonctionnement 0 -> D/P/TRS = 0 %
@@ -391,6 +402,7 @@ watch(modeSaisie, (m) => { if (m === 'jour') chargerJour() })
 
 async function enregistrerJour() {
   msg.value = ''
+  if (dateSel.value > dateMax) { msg.value = "Impossible d'enregistrer une date future."; return }
   if (!equipId.value) { msg.value = 'Choisir un équipement.'; return }
   const aEnreg = postesActifs.value.filter(pk => jour[pk].produitId)
   if (!aEnreg.length) { msg.value = 'Renseigne au moins un poste (le produit est requis).'; return }
@@ -416,7 +428,8 @@ async function enregistrerJour() {
       if (!colVdl.value && (m[0] === 'arret_vdlg_min' || m[0] === 'arret_vdlp_min')) continue
       payload[m[0]] = Number(p[m[0]]) || 0
     }
-    const r = await supabase.from('trs_postes').upsert(payload, { onConflict: 'equipement_id,date,poste' })
+    const { data: exist } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', pk).eq('actif', true).limit(1)
+    const r = (exist && exist.length) ? await supabase.from('trs_postes').update(payload).eq('id', exist[0].id) : await supabase.from('trs_postes').insert(payload)
     if (r.error) { msg.value = 'Poste ' + pk + ' : ' + r.error.message; return }
     n++
   }
@@ -427,6 +440,7 @@ async function enregistrerJour() {
 
 async function enregistrer() {
   msg.value = ''
+  if (dateSel.value > dateMax) { msg.value = "Impossible d'enregistrer une date future."; return }
   if (!equipId.value) { msg.value = 'Choisir un équipement.'; return }
   if (!produitId.value) { msg.value = 'Choisir le produit qui tournait sur ce poste.'; return }
   if (!cadenceObj.value) { msg.value = "Ce produit sur cet équipement n'a pas de mode/cadence défini — renseigne-le dans Référentiels › Cadences."; return }
@@ -447,7 +461,10 @@ async function enregistrer() {
     if (!colVdl.value && (m[0] === 'arret_vdlg_min' || m[0] === 'arret_vdlp_min')) continue
     payload[m[0]] = Number(form[m[0]]) || 0
   }
-  const r = await supabase.from('trs_postes').upsert(payload, { onConflict: 'equipement_id,date,poste' })
+  // Anti-doublon : une seule saisie active par (équipement, date, poste) — on met à jour l'existante, sinon on insère.
+  const { data: exist, error: eErr } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', Number(poste.value)).eq('actif', true).limit(1)
+  if (eErr) { msg.value = eErr.message; return }
+  const r = (exist && exist.length) ? await supabase.from('trs_postes').update(payload).eq('id', exist[0].id) : await supabase.from('trs_postes').insert(payload)
   if (r.error) { msg.value = r.error.message; return }
   const trsFige = pct(trs.value)
   await charger()
@@ -614,7 +631,7 @@ const etatGlobal = computed(() => {
           </div>
         </label>
         <label>Date
-          <input type="date" v-model="dateSel" @change="chargerContexte" />
+          <input type="date" v-model="dateSel" :max="dateMax" @change="chargerContexte" />
         </label>
         <label v-if="modeSaisie === 'poste'">Poste
           <select v-model.number="poste" @change="chargerContexte">
@@ -930,7 +947,7 @@ const etatGlobal = computed(() => {
               <td class="sig-col">{{ s.fait_par || '—' }}</td>
               <td class="sig-col">{{ s.verifie_par || '—' }}</td>
               <td class="sig-col">{{ s.superviseur || '—' }}</td>
-              <td class="right"><button type="button" class="ds-edit" @click="modifierSaisie(s)" title="Recharger cette saisie dans le formulaire pour la modifier">✎ Modifier</button></td>
+              <td class="right nowrap"><button type="button" class="ds-edit" @click="modifierSaisie(s)" title="Recharger cette saisie dans le formulaire pour la modifier">✎ Modifier</button><button v-if="peutEditer" type="button" class="ds-del" @click="supprimerSaisie(s)" title="Supprimer cette saisie">🗑</button></td>
             </tr>
           </tbody>
         </table>
@@ -1083,6 +1100,10 @@ table.mini td { padding: 8px 10px; border-bottom: 1px solid #eef2f6; }
 .rg-hint b { color: #4338ca; }
 .ds-edit { border: 1px solid #c7d2fe; background: #eef2ff; color: #4338ca; font-weight: 700; font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
 .ds-edit:hover { background: #4338ca; border-color: #4338ca; color: #fff; }
+.ds-del { border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; font-weight: 700; font-size: 12px; padding: 4px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap; margin-left: 6px; transition: background .15s, color .15s, border-color .15s; }
+.ds-del:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+html:is([data-theme="sombre"], [data-theme="minuit"]) .ds-del { background: #3f1d1d; color: #fca5a5; border-color: #7f1d1d; }
+html:is([data-theme="sombre"], [data-theme="minuit"]) .ds-del:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
 html:is([data-theme="sombre"], [data-theme="minuit"]) .ds-edit { background: #1e293b; color: #a5b4fc; border-color: #334155; }
 html:is([data-theme="sombre"], [data-theme="minuit"]) .ds-edit:hover { background: #4338ca; color: #fff; border-color: #4338ca; }
 .mode-switch button { border: 0; background: none; font-family: inherit; font-size: 13px; font-weight: 700; color: #64748b; padding: 7px 16px; border-radius: 7px; cursor: pointer; transition: background .15s, color .15s; }
