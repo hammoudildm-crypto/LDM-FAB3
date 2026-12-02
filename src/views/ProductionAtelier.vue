@@ -980,6 +980,21 @@ function exporterExcel() {
   telechargerXlsx('lots_fabriques_par_atelier_' + anneeSel.value, 'Lots par atelier ' + anneeSel.value, entetes, lignes)
 }
 
+/** Export Excel du détail des lots de la fenêtre (atelier × mois). */
+function exporterLotsPA() {
+  const m = modalPA.value
+  if (!m || !lotsMoisPA.value.length) return
+  const entetes = ['Lot', 'Code produit', 'Désignation', "Donneur d'ordre", 'Boîtes (taille lot)', 'Boîtes théoriques', 'Boîtes réelles', 'Rendement %', 'CA nominal (DA)']
+  const lignes = lotsMoisPA.value.map(l => {
+    const r = rdtLot(l)
+    const ca = (Number(l.qte) || 0) * (Number(l.pcsu) || 0)
+    return [l.lot || '', l.code || '', l.desig || '', l.part || '', Number(l.qte) || 0, Number(l.theo) || 0, Number(l.fab) || 0, r == null ? '' : Math.round(r * 10) / 10, Math.round(ca)]
+  })
+  const slug = atelierSel.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+  const nomFichier = 'livraison_vrac_' + slug + '_' + m.annee + '_' + String(m.mois + 1).padStart(2, '0')
+  telechargerXlsx(nomFichier, (atelierSel.value + ' ' + MOIS_LONG[m.mois] + ' ' + m.annee).slice(0, 31), entetes, lignes)
+}
+
 onMounted(charger)
 </script>
 
@@ -1247,6 +1262,7 @@ onMounted(charger)
             <button class="pa-md-arw" :disabled="!canNextPA" @click="naviguerMoisPA(1)" title="Mois suivant">›</button>
           </div>
           <div class="pa-md-actions">
+            <button v-if="lotsMoisPA.length" class="pa-md-ico" title="Télécharger le détail des lots en Excel (.xlsx)" @click="exporterLotsPA()"><span class="pa-md-ico-g">⬇</span>Excel</button>
             <button class="pa-md-ico" :title="paAgrandi ? 'Réduire la fenêtre' : 'Agrandir la fenêtre'" @click="basculerTaille()"><span class="pa-md-ico-g">{{ paAgrandi ? '⤡' : '⤢' }}</span>{{ paAgrandi ? 'Réduire' : 'Agrandir' }}</button>
             <button class="pa-md-x" @click="modalPA = null">✕</button>
           </div>
