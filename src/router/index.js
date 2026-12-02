@@ -37,6 +37,7 @@ const routes = [
   { path: '/rendement-personnel', name: 'rendement-personnel', component: () => import('../views/RendementPersonnel.vue') },
   { path: '/simulateurs', name: 'simulateurs', component: () => import('../views/Simulateurs.vue') },
   { path: '/couts', name: 'couts', component: () => import('../views/CoutsControleGestion.vue') },
+  { path: '/transformation', name: 'transformation', component: () => import('../views/TransformationPDP.vue') },
   { path: '/formations-exigences', name: 'formations-exigences', component: () => import('../views/FormationExigences.vue') },
   { path: '/calcul-pesee', name: 'calcul-pesee', component: () => import('../views/CalculPesee.vue') },
   { path: '/granulometrie', name: 'granulometrie', component: () => import('../views/AnalyseGranulo.vue') },
