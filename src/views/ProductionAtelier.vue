@@ -900,9 +900,8 @@ function fichiers(nomFeuille, entetes, lignes) {
   ]
 }
 
-/** Assemble une archive ZIP à entrées non compressées. */
-function construireXlsx(nomFeuille, entetes, lignes) {
-  const parts = fichiers(nomFeuille, entetes, lignes)
+/** Assemble une archive ZIP à entrées non compressées (parts = [[nom, contenu], …]). */
+function zipper(parts) {
   const locaux = []
   const centraux = []
   let decalage = 0
@@ -960,6 +959,36 @@ function construireXlsx(nomFeuille, entetes, lignes) {
   for (const p of morceaux) { sortie.set(p, pos); pos += p.length }
   return sortie
 }
+function construireXlsx(nomFeuille, entetes, lignes) { return zipper(fichiers(nomFeuille, entetes, lignes)) }
+
+/** Parts d'un classeur multi-feuilles. feuilles = [{ nom, entetes, lignes }, …] */
+function fichiersMulti(feuilles) {
+  const n = feuilles.length
+  const noms = feuilles.map((f, i) => echapper(String(f.nom || ('Feuille' + (i + 1))).slice(0, 31).replace(/[\\/?*[\]:]/g, ' ')))
+  const overrides = feuilles.map((f, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
+  const sheets = feuilles.map((f, i) => `<sheet name="${noms[i]}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')
+  const wsRels = feuilles.map((f, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+  return [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wsRels}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', STYLES],
+    ...feuilles.map((f, i) => [`xl/worksheets/sheet${i + 1}.xml`, feuilleXml(f.entetes, f.lignes)]),
+  ]
+}
+function construireXlsxMulti(feuilles) { return zipper(fichiersMulti(feuilles)) }
+function telechargerXlsxMulti(nomFichier, feuilles) {
+  const blob = new Blob([construireXlsxMulti(feuilles)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a'); a.href = url
+  a.download = nomFichier.endsWith('.xlsx') ? nomFichier : nomFichier + '.xlsx'
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 /** Déclenche le téléchargement d'un .xlsx d'une seule feuille. */
 function telechargerXlsx(nomFichier, nomFeuille, entetes, lignes) {
@@ -980,19 +1009,41 @@ function exporterExcel() {
   telechargerXlsx('lots_fabriques_par_atelier_' + anneeSel.value, 'Lots par atelier ' + anneeSel.value, entetes, lignes)
 }
 
-/** Export Excel du détail des lots de la fenêtre (atelier × mois). */
+/** Export Excel de la fenêtre (atelier × mois) : 3 feuilles — détail des lots,
+ *  analyse par produit, analyse par partenaire. */
 function exporterLotsPA() {
   const m = modalPA.value
   if (!m || !lotsMoisPA.value.length) return
-  const entetes = ['Lot', 'Code produit', 'Désignation', "Donneur d'ordre", 'Boîtes (taille lot)', 'Boîtes théoriques', 'Boîtes réelles', 'Rendement %', 'CA nominal (DA)']
-  const lignes = lotsMoisPA.value.map(l => {
-    const r = rdtLot(l)
-    const ca = (Number(l.qte) || 0) * (Number(l.pcsu) || 0)
-    return [l.lot || '', l.code || '', l.desig || '', l.part || '', Number(l.qte) || 0, Number(l.theo) || 0, Number(l.fab) || 0, r == null ? '' : Math.round(r * 10) / 10, Math.round(ca)]
-  })
+  const r1 = (v) => v == null ? '' : Math.round(v * 10) / 10
+  // Feuille 1 — détail des lots
+  const f1 = {
+    nom: 'Détail des lots',
+    entetes: ['Lot', 'Code produit', 'Désignation', "Donneur d'ordre", 'Boîtes (taille lot)', 'Boîtes théoriques', 'Boîtes réelles', 'Rendement %', 'CA nominal (DA)'],
+    lignes: lotsMoisPA.value.map(l => [l.lot || '', l.code || '', l.desig || '', l.part || '', Number(l.qte) || 0, Number(l.theo) || 0, Number(l.fab) || 0, r1(rdtLot(l)), Math.round((Number(l.qte) || 0) * (Number(l.pcsu) || 0))])
+  }
+  // Feuille 2 — analyse par produit
+  const pm = produitsMoisPA.value
+  const f2 = {
+    nom: 'Par produit',
+    entetes: ['Code', 'Désignation', 'Lots', 'Boîtes', 'Boîtes réelles', 'CA (DA)', 'Rdt fab. %', 'Rdt min %', 'Rdt max %', 'Part %'],
+    lignes: [
+      ...pm.liste.map(p => [p.code || '', p.desig || '', p.lots || 0, Number(p.qte) || 0, Number(p.reel) || 0, Math.round(Number(p.ca) || 0), r1(p.rdtFab), r1(p.rdtMin), r1(p.rdtMax), Number(p.pct) || 0]),
+      ['Total', '', pm.totLots, Math.round(pm.totQte), Math.round(pm.totReel), Math.round(pm.totCa), r1(pm.totRdtFab), r1(pm.totRdtMin), r1(pm.totRdtMax), 100]
+    ]
+  }
+  // Feuille 3 — analyse par partenaire
+  const am = partenairesMoisPA.value
+  const f3 = {
+    nom: 'Par partenaire',
+    entetes: ["Donneur d'ordre", 'Lots', 'Boîtes', 'CA (DA)', 'Part %'],
+    lignes: [
+      ...am.liste.map(p => [p.nom || '', p.lots || 0, Number(p.qte) || 0, Math.round(Number(p.ca) || 0), Number(p.pct) || 0]),
+      ['Total', am.totLots, Math.round(am.totQte), Math.round(am.totCa), 100]
+    ]
+  }
   const slug = atelierSel.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
   const nomFichier = 'livraison_vrac_' + slug + '_' + m.annee + '_' + String(m.mois + 1).padStart(2, '0')
-  telechargerXlsx(nomFichier, (atelierSel.value + ' ' + MOIS_LONG[m.mois] + ' ' + m.annee).slice(0, 31), entetes, lignes)
+  telechargerXlsxMulti(nomFichier, [f1, f2, f3])
 }
 
 onMounted(charger)
