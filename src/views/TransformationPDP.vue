@@ -50,15 +50,19 @@ const annee = computed(() => Number(moisSel.value.slice(0, 4)))
 const mois0 = computed(() => Number(moisSel.value.slice(5, 7)) - 1)
 
 // ---- ratios de transformation (part d'un lot dans la transformation) ----
-const ratioByCode = computed(() => { const m = {}; for (const r of ratios.value) m[Number(r.annee) + '|' + (r.code_pf || '')] = r; return m })
-const getRatio = (code, y) => ratioByCode.value[y + '|' + code]
-const ratioMode = computed(() => ratios.value.some(r => Number(r.annee) === annee.value))
+// Poids d'un lot par produit : la part exacte de l'année si elle existe, sinon la part
+// de référence du produit (fichier des ratios) — appliquée à la réalisation de n'importe quelle année.
+const ratioByCode = computed(() => { const exact = {}, any = {}; for (const r of ratios.value) { const c = r.code_pf || ''; exact[Number(r.annee) + '|' + c] = r; if (!(c in any)) any[c] = r } return { exact, any } })
+const getRatio = (code, y) => ratioByCode.value.exact[y + '|' + code] || ratioByCode.value.any[code]
+const ratioMode = computed(() => ratios.value.length > 0)   // dès que des ratios partagés existent, on s'en sert (plus de PDP boîtes)
+const ratioYear = computed(() => { const ys = [...new Set(ratios.value.map(r => Number(r.annee)))]; return ys.length ? Math.max(...ys) : '' })
+const lotsPdpRef = computed(() => { const seen = new Set(); let s = 0; for (const r of ratios.value) { const c = r.code_pf || ''; if (seen.has(c)) continue; seen.add(c); if (!laboSel.value || r.laboratoire === laboSel.value) s += num(r.lots_pdp) } return s })
 const pctMoisDe = (r, m0) => { const a = r.pct_mois; return Array.isArray(a) ? num(a[m0]) : 0 }
 
 // laboratoires : depuis les ratios (mode ratios) ou les donneurs d'ordre (mode boîtes)
 const labosListe = computed(() => {
   const s = new Set()
-  if (ratioMode.value) { for (const r of ratios.value) if (Number(r.annee) === annee.value && r.laboratoire) s.add(r.laboratoire) }
+  if (ratioMode.value) { for (const r of ratios.value) if (r.laboratoire) s.add(r.laboratoire) }
   else { for (const r of plan.value) { const n = planLabo(r); if (n) s.add(n) } for (const o of ofs.value) { const n = ofLabo(o); if (n) s.add(n) } }
   return [...s].sort((a, b) => a.localeCompare(b, 'fr'))
 })
@@ -116,8 +120,8 @@ const tauxAnnee = computed(() => ratioMode.value ? absAnnee(annee.value) : (objA
 const cibleAnnee = computed(() => objADateAnnee(annee.value))
 const ecartAnnee = computed(() => tauxAnnee.value - cibleAnnee.value)
 
-const actifMois = computed(() => ratioMode.value ? (lotsPdpAnnee(annee.value) > 0) : (objMoisB.value > 0))
-const actifAnnee = computed(() => ratioMode.value ? (lotsPdpAnnee(annee.value) > 0) : (objAnneeB.value > 0))
+const actifMois = computed(() => ratioMode.value ? (ratios.value.length > 0) : (objMoisB.value > 0))
+const actifAnnee = computed(() => ratioMode.value ? (ratios.value.length > 0) : (objAnneeB.value > 0))
 const statut = (ecart, actif) => !actif ? { txt: 'En attente', cls: 'att' } : (ecart < -0.05 ? { txt: 'En retard', cls: 'retard' } : { txt: "Dans l'objectif", cls: 'ok' })
 const stMois = computed(() => statut(ecartMois.value, actifMois.value))
 const stAnnee = computed(() => statut(ecartAnnee.value, actifAnnee.value))
@@ -167,13 +171,13 @@ const cumChart = computed(() => {
 <template>
   <div class="tr">
     <PageHeader title="Suivi de l'absorption de la transformation" tone="amber"
-      :subtitle="(ratioMode ? 'Absorption pondérée par le poids de chaque lot dans la transformation (fichier PDP ' + annee + ' — % par lot).' : 'Objectif = PDP, réalisé = tailles de lot des OF terminés (boîtes).') + ' Réalisé = lots Livraison Vrac terminés · objectif proratisé au jour (le 15 d\'un mois de 30 j → 50 %). Données partagées (base ProdTrack).'" />
+      :subtitle="(ratioMode ? 'Absorption = réalisation × ratios partagés : chaque lot terminé (Livraison Vrac) ajoute le poids de son produit dans la transformation (fichier PDP ' + ratioYear + ' — % par lot).' : 'Objectif = PDP, réalisé = tailles de lot des OF terminés (boîtes).') + ' Objectif proratisé au jour (le 15 d\'un mois de 30 j → 50 %). Données partagées (base ProdTrack).'" />
 
     <div class="flt">
       <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
       <label class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
       <label v-if="!ratioMode" class="fl">Base de l'objectif mensuel<select v-model="baseObj"><option value="pdp">PDP du mois</option><option value="lisse">PDP annuel lissé (÷ 12)</option></select></label>
-      <span class="meth" :class="ratioMode ? 'r' : 'b'">{{ ratioMode ? 'Méthode : ratios par lot (PDP ' + annee + ')' : 'Méthode : boîtes PDP' }}</span>
+      <span class="meth" :class="ratioMode ? 'r' : 'b'">{{ ratioMode ? 'Méthode : réalisation × ratios partagés (PDP ' + ratioYear + ')' : 'Méthode : boîtes PDP' }}</span>
     </div>
 
     <p v-if="chargement" class="muted">Chargement…</p>
@@ -206,7 +210,7 @@ const cumChart = computed(() => {
           <template v-if="ratioMode">
             <div class="tile"><div class="tile-v">{{ fmtB(lotsMois(annee, mois0)) }}</div><div class="tile-l">Lots terminés (mois)</div></div>
             <div class="tile"><div class="tile-v">{{ fmtB(lotsAnnee(annee)) }}</div><div class="tile-l">Lots terminés (année {{ annee }})</div></div>
-            <div class="tile"><div class="tile-v">{{ fmtB(lotsPdpAnnee(annee)) }}</div><div class="tile-l">Lots PDP {{ annee }} planifiés</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(lotsPdpRef) }}</div><div class="tile-l">Lots PDP {{ ratioYear }} (réf.)</div></div>
             <div class="tile"><div class="tile-v">{{ fmtB(realAnneeBoites(annee)) }}</div><div class="tile-l">Boîtes réalisées (année)</div></div>
           </template>
           <template v-else>
@@ -256,7 +260,7 @@ const cumChart = computed(() => {
           <tfoot v-else><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(objAnneeB) }}</td><td class="r b">{{ fmtB(realAnneeBoites(annee)) }}</td><td class="r b">{{ objAnneeB ? fr1(tauxAnnee) + ' %' : '—' }}</td><td></td></tr></tfoot>
         </table>
         <p class="note">{{ ratioMode
-          ? 'Absorption = somme des poids des lots terminés dans la transformation (fichier PDP ' + annee + '). Chaque lot terminé (OF Livraison Vrac) ajoute le % de son produit ; le repère de chaque barre = objectif proratisé au jour.'
+          ? 'Absorption = somme des poids des lots terminés dans la transformation (ratios partagés, fichier PDP ' + ratioYear + '). Chaque lot terminé (OF Livraison Vrac) ajoute le % de son produit ; le repère de chaque barre = objectif proratisé au jour.'
           : 'Objectif = PDP (' + (baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois') + '). Réalisé = tailles de lot des OF terminés dans le mois. Le repère = objectif proratisé au jour.' }}{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
       </section>
     </template>
