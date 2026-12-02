@@ -21,61 +21,81 @@ async function fetchAll(table, sel) {
   return { data: all, error: null }
 }
 
-const plan = ref([]), ofs = ref([])
+const plan = ref([]), ofs = ref([]), ratios = ref([])
 const chargement = ref(true)
 async function charger() {
   chargement.value = true
   let pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu, donneurs_ordre(nom))')
   if (pr.error) pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu)')
   plan.value = pr.data || []
-  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot, donneurs_ordre(nom))')
-  if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot)')
+  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot, code_pf, donneurs_ordre(nom))')
+  if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot, code_pf)')
   ofs.value = (of.data || []).filter(o => o.date_fin_fabrication)
+  const rr = await fetchAll('transformation_ratios', '*')
+  ratios.value = rr.error ? [] : (rr.data || [])
   chargement.value = false
 }
 onMounted(charger)
 
 const planLabo = (r) => (r.produits && r.produits.donneurs_ordre && r.produits.donneurs_ordre.nom) || ''
 const ofLabo = (o) => (o.produits && o.produits.donneurs_ordre && o.produits.donneurs_ordre.nom) || ''
+const ofCode = (o) => (o.produits && o.produits.code_pf) || ''
 
 // ---- filtres ----
 const now = new Date()
 const moisSel = ref(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0'))
 const laboSel = ref('')
-const baseObj = ref('pdp')   // pdp | lisse
+const baseObj = ref('pdp')   // boîtes : pdp | lisse
 const annee = computed(() => Number(moisSel.value.slice(0, 4)))
 const mois0 = computed(() => Number(moisSel.value.slice(5, 7)) - 1)
-const matchLabo = (nom) => !laboSel.value || nom === laboSel.value
 
+// ---- ratios de transformation (part d'un lot dans la transformation) ----
+const ratioByCode = computed(() => { const m = {}; for (const r of ratios.value) m[Number(r.annee) + '|' + (r.code_pf || '')] = r; return m })
+const getRatio = (code, y) => ratioByCode.value[y + '|' + code]
+const ratioMode = computed(() => ratios.value.some(r => Number(r.annee) === annee.value))
+const pctMoisDe = (r, m0) => { const a = r.pct_mois; return Array.isArray(a) ? num(a[m0]) : 0 }
+
+// laboratoires : depuis les ratios (mode ratios) ou les donneurs d'ordre (mode boîtes)
 const labosListe = computed(() => {
   const s = new Set()
-  for (const r of plan.value) { const n = planLabo(r); if (n) s.add(n) }
-  for (const o of ofs.value) { const n = ofLabo(o); if (n) s.add(n) }
+  if (ratioMode.value) { for (const r of ratios.value) if (Number(r.annee) === annee.value && r.laboratoire) s.add(r.laboratoire) }
+  else { for (const r of plan.value) { const n = planLabo(r); if (n) s.add(n) } for (const o of ofs.value) { const n = ofLabo(o); if (n) s.add(n) } }
   return [...s].sort((a, b) => a.localeCompare(b, 'fr'))
 })
 const moisOptions = computed(() => {
   const ys = new Set([now.getFullYear(), now.getFullYear() + 1])
   for (const r of plan.value) if (r.annee) ys.add(Number(r.annee))
   for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (!isNaN(d)) ys.add(d.getFullYear()) }
+  for (const r of ratios.value) if (r.annee) ys.add(Number(r.annee))
   const arr = [...ys].filter(y => y >= 2000 && y <= 2100).sort((a, b) => a - b)
   const out = []
   for (const y of arr) for (let m = 1; m <= 12; m++) out.push({ v: y + '-' + String(m).padStart(2, '0'), label: MOIS[m - 1] + ' ' + y })
   return out
 })
 
-// ---- agrégats (boîtes = tailles de lot théoriques) ----
-const planMoisBoites = (y, m1) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && num(r.mois) === m1 && matchLabo(planLabo(r))) s += num(r.quantite_planifiee); return s }
-const planAnneeBoites = (y) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && matchLabo(planLabo(r))) s += num(r.quantite_planifiee); return s }
-const realMoisBoites = (y, m) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && matchLabo(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
-const realAnneeBoites = (y) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && matchLabo(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
+// ---- absorption par ratios ----
+const laboOfOk = (o, y) => { if (!laboSel.value) return true; const rr = getRatio(ofCode(o), y); return !!rr && rr.laboratoire === laboSel.value }
+const ofTermine = (o, y, m0) => { const d = new Date(o.date_fin_fabrication); return d.getFullYear() === y && (m0 == null || d.getMonth() === m0) }
+
+const absMois = (y, m0) => { let s = 0; for (const o of ofs.value) { if (!ofTermine(o, y, m0)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += pctMoisDe(rr, m0) } return s * 100 }
+const absAnnee = (y) => { let s = 0; for (const o of ofs.value) { if (!ofTermine(o, y, null)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += num(rr.pct_annee) } return s * 100 }
+const lotsMois = (y, m0) => { let n = 0; for (const o of ofs.value) { if (!ofTermine(o, y, m0)) continue; if (ratioMode.value) { const rr = getRatio(ofCode(o), y); if (laboSel.value && !(rr && rr.laboratoire === laboSel.value)) continue } n++ } return n }
+const lotsAnnee = (y) => { let n = 0; for (let m = 0; m < 12; m++) n += lotsMois(y, m); return n }
+const lotsPdpAnnee = (y) => { let s = 0; for (const r of ratios.value) if (Number(r.annee) === y && (!laboSel.value || r.laboratoire === laboSel.value)) s += num(r.lots_pdp); return s }
+
+// ---- absorption par boîtes (repli si pas de ratios pour l'année) ----
+const matchLaboB = (nom) => !laboSel.value || nom === laboSel.value
+const planMoisBoites = (y, m1) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && num(r.mois) === m1 && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
+const planAnneeBoites = (y) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
+const realMoisBoites = (y, m) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
+const realAnneeBoites = (y) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
 
 // objectif proratisé au jour (le 15 d'un mois de 30 j -> 50 %)
 function objADateMois(y, m) {
   const cy = now.getFullYear(), cm = now.getMonth()
   if (y < cy || (y === cy && m < cm)) return 100
   if (y > cy || (y === cy && m > cm)) return 0
-  const jours = new Date(y, m + 1, 0).getDate()
-  return now.getDate() / jours * 100
+  return now.getDate() / new Date(y, m + 1, 0).getDate() * 100
 }
 function objADateAnnee(y) {
   const cy = now.getFullYear()
@@ -85,25 +105,28 @@ function objADateAnnee(y) {
   return (now - debut) / (fin - debut) * 100
 }
 
-const objMois = computed(() => baseObj.value === 'lisse' ? planAnneeBoites(annee.value) / 12 : planMoisBoites(annee.value, mois0.value + 1))
-const realM = computed(() => realMoisBoites(annee.value, mois0.value))
-const tauxMois = computed(() => objMois.value > 0 ? realM.value / objMois.value * 100 : 0)
+// ---- taux (réalisé) : ratios si dispo, sinon boîtes ----
+const objMoisB = computed(() => baseObj.value === 'lisse' ? planAnneeBoites(annee.value) / 12 : planMoisBoites(annee.value, mois0.value + 1))
+const tauxMois = computed(() => ratioMode.value ? absMois(annee.value, mois0.value) : (objMoisB.value > 0 ? realMoisBoites(annee.value, mois0.value) / objMoisB.value * 100 : 0))
 const cibleMois = computed(() => objADateMois(annee.value, mois0.value))
 const ecartMois = computed(() => tauxMois.value - cibleMois.value)
 
-const objAnnee = computed(() => planAnneeBoites(annee.value))
-const realA = computed(() => realAnneeBoites(annee.value))
-const tauxAnnee = computed(() => objAnnee.value > 0 ? realA.value / objAnnee.value * 100 : 0)
+const objAnneeB = computed(() => planAnneeBoites(annee.value))
+const tauxAnnee = computed(() => ratioMode.value ? absAnnee(annee.value) : (objAnneeB.value > 0 ? realAnneeBoites(annee.value) / objAnneeB.value * 100 : 0))
 const cibleAnnee = computed(() => objADateAnnee(annee.value))
 const ecartAnnee = computed(() => tauxAnnee.value - cibleAnnee.value)
 
+const actifMois = computed(() => ratioMode.value ? (lotsPdpAnnee(annee.value) > 0) : (objMoisB.value > 0))
+const actifAnnee = computed(() => ratioMode.value ? (lotsPdpAnnee(annee.value) > 0) : (objAnneeB.value > 0))
 const statut = (ecart, actif) => !actif ? { txt: 'En attente', cls: 'att' } : (ecart < -0.05 ? { txt: 'En retard', cls: 'retard' } : { txt: "Dans l'objectif", cls: 'ok' })
-const stMois = computed(() => statut(ecartMois.value, objMois.value > 0))
-const stAnnee = computed(() => statut(ecartAnnee.value, objAnnee.value > 0))
+const stMois = computed(() => statut(ecartMois.value, actifMois.value))
+const stAnnee = computed(() => statut(ecartAnnee.value, actifAnnee.value))
 
 const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => {
+  const cible = objADateMois(annee.value, m)
+  if (ratioMode.value) { const taux = absMois(annee.value, m); return { mois: m, label: MOIS[m], lots: lotsMois(annee.value, m), taux, cible } }
   const obj = planMoisBoites(annee.value, m + 1), re = realMoisBoites(annee.value, m)
-  return { mois: m, label: MOIS[m], obj, re, taux: obj > 0 ? re / obj * 100 : 0, cible: objADateMois(annee.value, m) }
+  return { mois: m, label: MOIS[m], obj, re, taux: obj > 0 ? re / obj * 100 : 0, cible }
 }))
 const clamp = (v) => Math.max(0, Math.min(100, v))
 </script>
@@ -111,12 +134,13 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
 <template>
   <div class="tr">
     <PageHeader title="Suivi de l'absorption de la transformation" tone="amber"
-      subtitle="Réalisé = lots Livraison Vrac terminés (tailles de lot théoriques) · objectif = PDP, proratisé au jour (le 15 d'un mois de 30 j → 50 %). Données partagées (base ProdTrack)." />
+      :subtitle="(ratioMode ? 'Absorption pondérée par le poids de chaque lot dans la transformation (fichier PDP ' + annee + ' — % par lot).' : 'Objectif = PDP, réalisé = tailles de lot des OF terminés (boîtes).') + ' Réalisé = lots Livraison Vrac terminés · objectif proratisé au jour (le 15 d\'un mois de 30 j → 50 %). Données partagées (base ProdTrack).'" />
 
     <div class="flt">
       <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
       <label class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
-      <label class="fl">Base de l'objectif mensuel<select v-model="baseObj"><option value="pdp">PDP du mois</option><option value="lisse">PDP annuel lissé (÷ 12)</option></select></label>
+      <label v-if="!ratioMode" class="fl">Base de l'objectif mensuel<select v-model="baseObj"><option value="pdp">PDP du mois</option><option value="lisse">PDP annuel lissé (÷ 12)</option></select></label>
+      <span class="meth" :class="ratioMode ? 'r' : 'b'">{{ ratioMode ? 'Méthode : ratios par lot (PDP ' + annee + ')' : 'Méthode : boîtes PDP' }}</span>
     </div>
 
     <p v-if="chargement" class="muted">Chargement…</p>
@@ -124,59 +148,70 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
     <template v-else>
       <section class="panel">
         <div class="kpis">
-          <!-- Mensuel -->
           <div class="kpi">
             <div class="kpi-l">Taux mensuel réalisé <span class="kpi-sub">· {{ MOIS_LONG[mois0] }} {{ annee }}</span></div>
             <div class="kpi-v">{{ fr1(tauxMois) }} %</div>
             <div class="chip" :class="stMois.cls">{{ stMois.txt }} · objectif à date {{ fr1(cibleMois) }} % · écart {{ pts(ecartMois) }}</div>
             <div class="bar-wrap">
               <div class="bar-cap">Mois — réalisé (orange) contre objectif à date (repère)</div>
-              <div class="bar">
-                <div class="bar-f" :style="{ width: clamp(tauxMois) + '%' }"></div>
-                <div class="bar-mark" :style="{ left: clamp(cibleMois) + '%' }"><span class="bar-mark-l">objectif {{ Math.round(cibleMois) }} %</span></div>
-              </div>
+              <div class="bar"><div class="bar-f" :style="{ width: clamp(tauxMois) + '%' }"></div><div class="bar-mark" :style="{ left: clamp(cibleMois) + '%' }"><span class="bar-mark-l">objectif {{ Math.round(cibleMois) }} %</span></div></div>
               <div class="bar-scale"><span>0 %</span><span>50 %</span><span>100 %</span></div>
             </div>
           </div>
-          <!-- Annuel -->
           <div class="kpi">
             <div class="kpi-l">Taux annuel {{ annee }} réalisé</div>
             <div class="kpi-v">{{ fr1(tauxAnnee) }} %</div>
             <div class="chip" :class="stAnnee.cls">{{ stAnnee.txt }} · objectif à date {{ fr1(cibleAnnee) }} % · écart {{ pts(ecartAnnee) }}</div>
             <div class="bar-wrap">
               <div class="bar-cap">Année — réalisé (orange) contre objectif à date (repère)</div>
-              <div class="bar">
-                <div class="bar-f" :style="{ width: clamp(tauxAnnee) + '%' }"></div>
-                <div class="bar-mark" :style="{ left: clamp(cibleAnnee) + '%' }"><span class="bar-mark-l">objectif {{ Math.round(cibleAnnee) }} %</span></div>
-              </div>
+              <div class="bar"><div class="bar-f" :style="{ width: clamp(tauxAnnee) + '%' }"></div><div class="bar-mark" :style="{ left: clamp(cibleAnnee) + '%' }"><span class="bar-mark-l">objectif {{ Math.round(cibleAnnee) }} %</span></div></div>
               <div class="bar-scale"><span>0 %</span><span>50 %</span><span>100 %</span></div>
             </div>
           </div>
         </div>
         <div class="tiles">
-          <div class="tile"><div class="tile-v">{{ fmtB(realM) }}</div><div class="tile-l">Réalisé du mois (boîtes)</div></div>
-          <div class="tile"><div class="tile-v">{{ fmtB(objMois) }}</div><div class="tile-l">Objectif du mois (boîtes)</div></div>
-          <div class="tile"><div class="tile-v">{{ fmtB(realA) }}</div><div class="tile-l">Réalisé année {{ annee }} (boîtes)</div></div>
-          <div class="tile"><div class="tile-v">{{ fmtB(objAnnee) }}</div><div class="tile-l">Objectif année {{ annee }} (boîtes)</div></div>
+          <template v-if="ratioMode">
+            <div class="tile"><div class="tile-v">{{ fmtB(lotsMois(annee, mois0)) }}</div><div class="tile-l">Lots terminés (mois)</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(lotsAnnee(annee)) }}</div><div class="tile-l">Lots terminés (année {{ annee }})</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(lotsPdpAnnee(annee)) }}</div><div class="tile-l">Lots PDP {{ annee }} planifiés</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(realAnneeBoites(annee)) }}</div><div class="tile-l">Boîtes réalisées (année)</div></div>
+          </template>
+          <template v-else>
+            <div class="tile"><div class="tile-v">{{ fmtB(realMoisBoites(annee, mois0)) }}</div><div class="tile-l">Réalisé du mois (boîtes)</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(objMoisB) }}</div><div class="tile-l">Objectif du mois (boîtes)</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(realAnneeBoites(annee)) }}</div><div class="tile-l">Réalisé année {{ annee }} (boîtes)</div></div>
+            <div class="tile"><div class="tile-v">{{ fmtB(objAnneeB) }}</div><div class="tile-l">Objectif année {{ annee }} (boîtes)</div></div>
+          </template>
         </div>
       </section>
 
       <section class="panel">
         <h3 class="sect">Année {{ annee }} — mois par mois</h3>
         <table class="tbl">
-          <thead><tr><th>Mois</th><th class="r">Objectif (boîtes)</th><th class="r">Réalisé (boîtes)</th><th class="r">Taux</th><th class="prog-h">Avancement</th></tr></thead>
+          <thead v-if="ratioMode"><tr><th>Mois</th><th class="r">Lots terminés</th><th class="r">Absorption</th><th class="r">Objectif à date</th><th class="prog-h">Avancement</th></tr></thead>
+          <thead v-else><tr><th>Mois</th><th class="r">Objectif (boîtes)</th><th class="r">Réalisé (boîtes)</th><th class="r">Taux</th><th class="prog-h">Avancement</th></tr></thead>
           <tbody>
             <tr v-for="d in annuelDetail" :key="d.mois" :class="{ cur: d.mois === mois0 }">
               <td class="b">{{ d.label }} {{ annee }}</td>
-              <td class="r">{{ d.obj ? fmtB(d.obj) : '—' }}</td>
-              <td class="r">{{ d.re ? fmtB(d.re) : '—' }}</td>
-              <td class="r b" :style="{ color: d.obj ? (d.taux < d.cible - 0.05 ? '#dc2626' : '#15803d') : '#94a3b8' }">{{ d.obj ? fr1(d.taux) + ' %' : '—' }}</td>
+              <template v-if="ratioMode">
+                <td class="r">{{ d.lots ? fmtB(d.lots) : '—' }}</td>
+                <td class="r b" :style="{ color: d.taux < d.cible - 0.05 ? '#dc2626' : '#15803d' }">{{ fr1(d.taux) }} %</td>
+                <td class="r">{{ fr1(d.cible) }} %</td>
+              </template>
+              <template v-else>
+                <td class="r">{{ d.obj ? fmtB(d.obj) : '—' }}</td>
+                <td class="r">{{ d.re ? fmtB(d.re) : '—' }}</td>
+                <td class="r b" :style="{ color: d.obj ? (d.taux < d.cible - 0.05 ? '#dc2626' : '#15803d') : '#94a3b8' }">{{ d.obj ? fr1(d.taux) + ' %' : '—' }}</td>
+              </template>
               <td><div class="mini"><div class="mini-f" :style="{ width: clamp(d.taux) + '%' }"></div><div class="mini-m" :style="{ left: clamp(d.cible) + '%' }"></div></div></td>
             </tr>
           </tbody>
-          <tfoot><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(objAnnee) }}</td><td class="r b">{{ fmtB(realA) }}</td><td class="r b">{{ objAnnee ? fr1(tauxAnnee) + ' %' : '—' }}</td><td></td></tr></tfoot>
+          <tfoot v-if="ratioMode"><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(lotsAnnee(annee)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td class="r">{{ fr1(cibleAnnee) }} %</td><td></td></tr></tfoot>
+          <tfoot v-else><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(objAnneeB) }}</td><td class="r b">{{ fmtB(realAnneeBoites(annee)) }}</td><td class="r b">{{ objAnneeB ? fr1(tauxAnnee) + ' %' : '—' }}</td><td></td></tr></tfoot>
         </table>
-        <p class="note">Objectif = PDP ({{ baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois' }}){{ laboSel ? ' · laboratoire : ' + laboSel : '' }}. Réalisé = tailles de lot des OF dont la fabrication est terminée dans le mois. Le repère sur chaque barre = objectif proratisé au jour.</p>
+        <p class="note">{{ ratioMode
+          ? 'Absorption = somme des poids des lots terminés dans la transformation (fichier PDP ' + annee + '). Chaque lot terminé (OF Livraison Vrac) ajoute le % de son produit ; le repère de chaque barre = objectif proratisé au jour.'
+          : 'Objectif = PDP (' + (baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois') + '). Réalisé = tailles de lot des OF terminés dans le mois. Le repère = objectif proratisé au jour.' }}{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
       </section>
     </template>
   </div>
@@ -185,9 +220,11 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
 <style scoped>
 .tr { padding: 2px; }
 .muted { color: #94a3b8; font-size: 13.5px; }
-.flt { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.flt { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
 .fl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #64748b; }
 .fl select { font: inherit; font-size: 14px; color: #1b2733; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; min-width: 190px; }
+.meth { font-size: 11.5px; font-weight: 800; padding: 7px 12px; border-radius: 999px; }
+.meth.r { background: #ffedd5; color: #c2410c; } .meth.b { background: #e0f2fe; color: #0369a1; }
 .panel { background: #f8fafc; border: 1px solid #e8edf3; border-radius: 16px; padding: 20px 22px; margin-bottom: 14px; }
 .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .kpi-l { font-size: 14px; font-weight: 600; color: #475569; } .kpi-sub { color: #94a3b8; font-weight: 600; }
