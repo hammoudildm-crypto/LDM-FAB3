@@ -12,10 +12,11 @@ const fmtB = (v) => Math.round(num(v)).toLocaleString('fr-FR')
 const fmtN1 = (v) => num(v).toLocaleString('fr-FR', { maximumFractionDigits: 1 })
 const pts = (v) => (v >= 0 ? '+' : '−') + fr1(Math.abs(v)) + ' pts'
 
-// ===== Référentiel PDP (WF Calcul COGS-V1 — PDP 2027) =====
-// Par produit : lot = boîtes théoriques d'un lot ; lc = coût de transformation STD d'un lot ;
-// pm[12] = boîtes planifiées (PDP) par mois. Poids d'un lot = lc / coût de transformation du mois (ou année).
-const PDP_REF = [{"c":"PFABB11","d":"BETASERC® 24mg COM B/60","l":"ABBOTT","lot":11111,"lc":1269839.24,"pm":[0,0,0,0,88880,44440,133320,88880,44440,0,0,0]},{"c":"PFABB10","d":"DICETEL® 100mg COM PELLI B/20","l":"ABBOTT","lot":19000,"lc":746957.92,"pm":[0,456000,0,0,0,456000,0,0,0,456000,0,456000]},{"c":"PFABB12","d":"LIPANTHYL® 160mg COM PELLI B/30","l":"ABBOTT","lot":36000,"lc":2994598.33,"pm":[0,0,216000,0,216000,0,0,0,216000,0,0,216000]},{"c":"PFGSK01","d":"PANADOL®EXTRA 500mg/65mg COM PELLI B/16","l":"GSK","lot":190000,"lc":4203623.0,"pm":[0,0,0,570000,190000,0,0,570000,190000,190000,570000,0]},{"c":"PFGSK02","d":"PANADOL®RHUME+GRIPPE 500mg/25mg/5mg COM PELLI SEC B/16","l":"GSK","lot":44500,"lc":1489828.64,"pm":[0,0,178000,0,0,0,0,0,0,0,0,0]},{"c":"PFGSK03","d":"PANADOL® 1g COM PELLI SEC B/08","l":"GSK","lot":300000,"lc":5252836.01,"pm":[900000,0,0,0,0,0,900000,0,0,0,0,0]},{"c":"PFJUL01","d":"MEBO ointment 15 G","l":"JULPHAR","lot":38000,"lc":891669.81,"pm":[0,0,169416,228000,76000,0,0,0,0,0,0,0]},{"c":"PFLDM165","d":"MIBRAL 5mg GLE B/30","l":"LDM Générique","lot":33000,"lc":2256958.27,"pm":[0,0,0,99000,33000,0,0,0,0,0,0,0]},{"c":"PFLDM166","d":"MIBRAL 10mg GLE B/30","l":"LDM Générique","lot":17000,"lc":1376337.43,"pm":[34000,0,0,0,0,0,0,0,34000,0,0,0]},{"c":"PFLDM167","d":"ATOSTINE® 10mg, COM PELLI B/30","l":"LDM Générique","lot":48800,"lc":2452589.7,"pm":[0,0,0,0,0,146400,48800,0,0,0,0,0]},{"c":"PFLDM168","d":"ATOSTINE® 20mg, COM PELLI B/30","l":"LDM Générique","lot":24400,"lc":1819613.59,"pm":[0,0,0,0,0,0,97600,0,0,0,0,0]},{"c":"PFLDM266","d":"SUPREMASE ® 50mg GLE B/03","l":"LDM Générique","lot":190000,"lc":4915792.92,"pm":[0,0,0,0,195000,0,0,0,0,0,0,0]},{"c":"PFLDM267","d":"SUPREMASE ® 150mg GLE B/01","l":"LDM Générique","lot":190000,"lc":4456667.63,"pm":[0,0,0,0,195000,0,0,0,0,0,0,0]},{"c":"PFLDM276","d":"LEVOXINE® 5MG CP PELLICULE","l":"LDM Générique","lot":28000,"lc":1061707.21,"pm":[35000,0,0,0,0,0,0,0,35000,70000,0,0]},{"c":"PFLDM98","d":"MONTEKAST® 10mg CP PELLI B/30","l":"LDM Générique","lot":15000,"lc":929051.71,"pm":[0,0,0,0,0,0,0,0,0,0,15000,0]},{"c":"PFLDM103","d":"ROSUSTINE LDM 10mg COM PELLI B/30","l":"LDM Générique","lot":24000,"lc":1335821.02,"pm":[0,24000,48000,0,0,24000,48000,0,0,24000,0,0]},{"c":"PFLDM104","d":"ROSUSTINE LDM® 20mg COM PELLI B/30","l":"LDM Générique","lot":12000,"lc":868988.82,"pm":[0,0,36000,0,0,0,36000,0,0,12000,0,0]},{"c":"PFLDM114","d":"MONTEKAST® 5mg CP A CROQ B/30","l":"LDM Générique","lot":4375,"lc":874340.43,"pm":[0,0,0,3500,0,0,0,3500,0,0,0,0]},{"c":"PFLDM177","d":"MIBRAVAL 5/160mg COM B/30","l":"LDM Générique","lot":9000,"lc":822636.12,"pm":[0,0,0,27492,0,0,0,27492,0,18328,64148,0]},{"c":"PFLDM178","d":"MIBRAVAL 10/160mg COM B/30","l":"LDM Générique","lot":9000,"lc":796464.8,"pm":[0,0,0,18000,0,0,0,18000,0,0,27000,0]},{"c":"PFLDM245","d":"CEBREX 100 MG GELULE B/20","l":"LDM Générique","lot":22000,"lc":1640635.2,"pm":[0,0,22000,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM246","d":"CEBREX 200 MG GELULE B/10","l":"LDM Générique","lot":88000,"lc":3634512.04,"pm":[0,0,0,176000,0,0,88000,88000,0,0,0,0]},{"c":"PFLDM247","d":"CEBREX 100 MG GELULE B/30","l":"LDM Générique","lot":14666,"lc":1556780.47,"pm":[0,0,14666,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM248","d":"CEBREX 200 MG GELULE B/30","l":"LDM Générique","lot":22666.67,"lc":2165053.33,"pm":[0,0,58666,0,0,0,58666,0,0,0,0,0]},{"c":"PFLDM169","d":"ATOSTINE® 40mg, COM PELLI B/30","l":"LDM Générique","lot":12200,"lc":1815300.41,"pm":[0,0,0,0,48800,0,0,0,109800,0,0,0]},{"c":"PFLDM170","d":"ATOSTINE® 80mg, COM PELLI B/30","l":"LDM Générique","lot":6100,"lc":1815300.41,"pm":[0,0,0,0,24400,0,0,24400,12200,0,0,0]},{"c":"PFLDM176","d":"MIBRAVAL 5/80mg COM B/30","l":"LDM Générique","lot":18000,"lc":1507201.54,"pm":[0,0,0,18000,0,0,0,18000,0,36000,0,0]},{"c":"PFLDM188","d":"ONYCAL 250mg COM B/14","l":"LDM Générique","lot":22000,"lc":1756886.42,"pm":[43956,0,0,0,0,0,0,21978,0,0,0,0]},{"c":"PFLDM191","d":"ARIFLY® 15mg COM B/30","l":"LDM Générique","lot":10200,"lc":1062725.06,"pm":[0,0,0,10526,0,21052,0,0,0,0,0,0]},{"c":"PFLDM192","d":"ARIFLY® 10mg COM B/30","l":"LDM Générique","lot":10800,"lc":1062725.06,"pm":[0,0,0,11228,11228,11228,0,0,0,0,0,0]},{"c":"PFLDM288","d":"IRBEZART ® 150 mg CP PELLICULE","l":"LDM Générique","lot":12200,"lc":1587630.62,"pm":[24333,0,0,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM290","d":"CO-IRBEZART ®300 MG +12.5 MG","l":"LDM Générique","lot":13083,"lc":1494215.35,"pm":[26166,0,0,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM291","d":"CO-IRBEZART ® 300 MG + 25 MG","l":"LDM Générique","lot":12166,"lc":1494215.35,"pm":[12166,0,0,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM359","d":"GLUPROTEC 50 mg Cp, B/30","l":"LDM Générique","lot":12000,"lc":1140939.07,"pm":[0,0,0,0,0,0,0,0,0,66666,0,0]},{"c":"PFLDM360","d":"GLUPROTEC 100 mg Cp, B/30","l":"LDM Générique","lot":12000,"lc":1140939.07,"pm":[0,0,0,0,0,0,0,0,0,16666,16666,0]},{"c":"PFLDM201","d":"SPACINOL ® CP 80 MG ORODISPERSIBLE","l":"LDM Générique","lot":41000,"lc":1444954.63,"pm":[0,0,164000,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM202","d":"SPACINOL CP 160 MG","l":"LDM Générique","lot":20000,"lc":949613.45,"pm":[389500,0,123000,266500,0,0,0,0,0,0,0,0]},{"c":"PFMEB23","d":"PHYTOUX SIROP JUNIOR 125 ML","l":"LDM OTC","lot":5000,"lc":169193.92,"pm":[21850,26220,17480,0,0,0,0,0,0,0,0,0]},{"c":"PFMEB28","d":"PHYTOUX SIROP ADULT 125 ML","l":"LDM OTC","lot":5000,"lc":169193.92,"pm":[30000,25000,30000,0,0,0,0,0,0,0,0,0]},{"c":"PFMEB35","d":"BIOKINE GEL TUBE 100 G","l":"LDM OTC","lot":6000,"lc":138990.08,"pm":[70000,80000,135000,65000,0,0,0,0,0,0,0,0]},{"c":"PFMEB98","d":"BIOKINE ROLL ON 5 BILLES MASSANTES 100 G","l":"LDM OTC","lot":5000,"lc":86719.24,"pm":[40000,25000,0,0,0,0,0,0,0,0,0,0]},{"c":"PFLDM263","d":"ONYCAL ® 1% CREME Tube B/01","l":"LDM Générique","lot":40000,"lc":1457412.29,"pm":[80000,0,0,0,120000,0,120000,0,0,0,0,0]},{"c":"PFLDM264","d":"GELFEN ® 5% GEL Tube B/01","l":"LDM Générique","lot":15000,"lc":589553.52,"pm":[50000,140000,10000,0,0,150000,60000,160000,90000,0,0,0]},{"c":"PFMEN03","d":"KETUM 2.5 % GEL","l":"MENARINI","lot":8000,"lc":435840.34,"pm":[0,0,0,0,0,0,0,0,8000,0,0,0]},{"c":"PFMER05","d":"REBIF ® 44 µg B/12","l":"MERCK","lot":2000,"lc":517457.54,"pm":[0,6000,0,0,0,6000,0,0,6000,0,0,6000]},{"c":"PFSER01","d":"FLUDEX® 1,5mg COM PELLI B/30","l":"SERVIER","lot":17000,"lc":1134118.85,"pm":[153000,357000,0,255000,255000,459000,323000,238000,459000,51000,0,0]},{"c":"PFSER02","d":"VASTAREL® 35mg COM PELLI B/60","l":"SERVIER","lot":9000,"lc":948365.91,"pm":[0,117000,9000,0,135000,0,0,135000,0,0,0,0]},{"c":"PFSER16","d":"FLUTENSIF® 1,5/5 mg comprimé à libération modifiée B/30","l":"SERVIER","lot":19000,"lc":1851543.31,"pm":[0,0,57000,0,0,0,0,0,0,0,0,0]},{"c":"PFSER17","d":"FLUTENSIF® 1,5/10 mg comprimé à libération modifiée B/30","l":"SERVIER","lot":19000,"lc":1851543.31,"pm":[0,0,57000,0,0,0,0,0,0,0,0,0]},{"c":"PFSER14","d":"DIAMICRON® 60mg COM B/30","l":"SERVIER","lot":8000,"lc":833903.01,"pm":[280000,256000,264000,320000,280000,280000,256000,304000,352000,208000,280000,152000]},{"c":"PFSER13","d":"DIAMICRON® 30mg COM B/30","l":"SERVIER","lot":56000,"lc":1711017.64,"pm":[728000,728000,728000,728000,728000,728000,728000,728000,728000,728000,728000,728000]},{"c":"PFSER03","d":"COVERAM 5mg/5mg COM /Pillulier de 30","l":"SERVIER","lot":10000,"lc":898919.16,"pm":[40000,0,40000,40000,10000,30000,40000,0,0,0,0,0]},{"c":"PFSER04","d":"COVERAM 5mg/10mg COM /Pillulier de 30","l":"SERVIER","lot":5000,"lc":712896.16,"pm":[0,15000,0,15000,0,0,0,0,0,15000,0,0]},{"c":"PFSER05","d":"COVERAM 10mg/5mg COM /Pillulier de 30","l":"SERVIER","lot":5000,"lc":712896.16,"pm":[25000,0,25000,5000,20000,25000,25000,25000,0,0,0,0]},{"c":"PFSER06","d":"COVERAM 10mg/10mg COM /Pillulier de 30","l":"SERVIER","lot":5000,"lc":712896.16,"pm":[0,20000,0,20000,0,20000,0,15000,0,0,0,0]},{"c":"PFSER07","d":"COVERSYL 5mg COM PELLI B/30","l":"SERVIER","lot":50000,"lc":2702273.79,"pm":[150000,0,150000,150000,150000,0,150000,150000,150000,0,0,0]},{"c":"PFSER08","d":"COVERSYL 10mg COM PELLI /Pillulié de 30","l":"SERVIER","lot":25000,"lc":1568533.89,"pm":[0,0,50000,0,50000,50000,0,50000,100000,50000,0,0]},{"c":"PFSER10","d":"PRETERAX® 2,5mg/0,625mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":30000,"lc":1706001.3,"pm":[30000,30000,0,30000,0,0,0,0,0,0,0,0]},{"c":"PFSER11","d":"BIPRETERAX® 5mg/1,25mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":50000,"lc":2805152.83,"pm":[50000,100000,150000,0,150000,150000,150000,150000,150000,150000,0,0]},{"c":"PFSER12","d":"BIPRETERAX® 10mg/2,5mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":25000,"lc":1426966.81,"pm":[0,75000,0,0,0,0,0,0,0,0,0,0]},{"c":"PFMER01","d":"LEVOTHYROX® 25 µg B/30","l":"MERCK","lot":100000,"lc":1840129.51,"pm":[0,0,0,0,0,0,0,0,343750,343750,343750,343750]},{"c":"PFMER02","d":"LEVOTHYROX® 50 µg B/30","l":"MERCK","lot":100000,"lc":1840129.51,"pm":[0,0,0,0,0,0,0,0,275000,275000,275000,275000]},{"c":"PFMER03","d":"LEVOTHYROX® 75 µg B/30","l":"MERCK","lot":100000,"lc":1840129.51,"pm":[0,0,0,0,0,0,0,0,268750,268750,268750,268750]},{"c":"PFMER04","d":"LEVOTHYROX® 100 µg B/30","l":"MERCK","lot":100000,"lc":1840129.51,"pm":[0,0,0,0,0,0,0,0,362500,362500,362500,362500]}]
+// ===== Budget de transformation 2027 (Site 1 hors hormone) =====
+// Par produit : lot = boîtes théoriques d'un lot ; pdp = lots planifiés 2027 ;
+// wa = part d'un lot dans le budget annuel ; wm = part d'un lot dans le budget mensuel (= wa × 12) ;
+// wp = part annuelle du produit (= pdp × wa). Σ wp = 100 %.
+const PDP_REF = [{"c":"PFABB11","d":"BETASERC® 24mg COM B/60","l":"ABBOTT","lot":11111.0,"pdp":35.99675996759968,"wa":0.0007855314627364954,"wm":0.009426377552837945,"wp":0.028276587511123098},{"c":"PFABB10","d":"DICETEL® 100mg COM PELLI B/20","l":"ABBOTT","lot":19000.0,"pdp":96.0,"wa":0.00046207340761637123,"wm":0.005544880891396455,"wp":0.04435904713117164},{"c":"PFABB12","d":"LIPANTHYL® 160mg COM PELLI B/30","l":"ABBOTT","lot":36000.0,"pdp":24.0,"wa":0.0018524795310043373,"wm":0.02222975437205205,"wp":0.04445950874410409},{"c":"PFGSK03","d":"PANADOL® 1g COM PELLI SEC B/08","l":"GSK","lot":300000.0,"pdp":6.0,"wa":0.003249441199000099,"wm":0.03899329438800119,"wp":0.019496647194000592},{"c":"PFGSK01","d":"PANADOL®EXTRA 500mg/65mg COM PELLI B/16","l":"GSK","lot":190000.0,"pdp":12.0,"wa":0.00260039067001422,"wm":0.031204688040170642,"wp":0.03120468804017064},{"c":"PFGSK02","d":"PANADOL®RHUME+GRIPPE 500mg/25mg/5mg COM PELLI SEC B/16","l":"GSK","lot":44500.0,"pdp":4.0,"wa":0.000921618448341871,"wm":0.011059421380102453,"wp":0.003686473793367484},{"c":"PFJUL01","d":"MEBO ointment 15 G","l":"JULPHAR","lot":38000.0,"pdp":12.458315789473684,"wa":0.0005515931999587072,"wm":0.006619118399504487,"wp":0.006871922272411877},{"c":"PFLDM192","d":"ARIFLY® 10mg COM B/30","l":"LDM Générique","lot":10800.0,"pdp":3.118888888888889,"wa":0.0006574091788582533,"wm":0.00788891014629904,"wp":0.0020503861833945742},{"c":"PFLDM191","d":"ARIFLY® 15mg COM B/30","l":"LDM Générique","lot":10200.0,"pdp":3.0958823529411763,"wa":0.000657409178858253,"wm":0.007888910146299038,"wp":0.002035261475488815},{"c":"PFLDM167","d":"ATOSTINE® 10mg, COM PELLI B/30","l":"LDM Générique","lot":48800.0,"pdp":4.0,"wa":0.001517189188734971,"wm":0.018206270264819652,"wp":0.006068756754939884},{"c":"PFLDM168","d":"ATOSTINE® 20mg, COM PELLI B/30","l":"LDM Générique","lot":24400.0,"pdp":4.0,"wa":0.0011256257267024887,"wm":0.013507508720429866,"wp":0.004502502906809955},{"c":"PFLDM169","d":"ATOSTINE® 40mg, COM PELLI B/30","l":"LDM Générique","lot":12200.0,"pdp":13.0,"wa":0.0011229575637422748,"wm":0.013475490764907297,"wp":0.014598448328649573},{"c":"PFLDM170","d":"ATOSTINE® 80mg, COM PELLI B/30","l":"LDM Générique","lot":6100.0,"pdp":10.0,"wa":0.0011229575637422748,"wm":0.013475490764907297,"wp":0.011229575637422749},{"c":"PFLDM245","d":"CEBREX 100 MG GELULE B/20","l":"LDM Générique","lot":22000.0,"pdp":1.0,"wa":0.0010149084421088013,"wm":0.012178901305305617,"wp":0.0010149084421088013},{"c":"PFLDM247","d":"CEBREX 100 MG GELULE B/30","l":"LDM Générique","lot":14666.0,"pdp":1.0,"wa":0.0009630353211162426,"wm":0.011556423853394913,"wp":0.0009630353211162426},{"c":"PFLDM246","d":"CEBREX 200 MG GELULE B/10","l":"LDM Générique","lot":88000.0,"pdp":4.0,"wa":0.0022483346410111763,"wm":0.026980015692134113,"wp":0.008993338564044705},{"c":"PFLDM248","d":"CEBREX 200 MG GELULE B/30","l":"LDM Générique","lot":22666.67,"pdp":5.176411003468971,"wa":0.0013393173707412704,"wm":0.016071808448895244,"wp":0.006932857175042243},{"c":"PFLDM291","d":"CO-IRBEZART ® 300 MG + 25 MG","l":"LDM Générique","lot":12166.0,"pdp":1.0,"wa":0.0009243320946054164,"wm":0.011091985135264998,"wp":0.0009243320946054164},{"c":"PFLDM290","d":"CO-IRBEZART ®300 MG +12.5 MG","l":"LDM Générique","lot":13083.0,"pdp":2.0,"wa":0.0009243320946054167,"wm":0.011091985135265001,"wp":0.0018486641892108335},{"c":"PFLDM264","d":"GELFEN ® 5% GEL Tube B/01","l":"LDM Générique","lot":15000.0,"pdp":44.0,"wa":0.00036470194291784405,"wm":0.004376423315014129,"wp":0.016046885488385138},{"c":"PFLDM360","d":"GLUPROTEC 100 mg Cp, B/30","l":"LDM Générique","lot":12000.0,"pdp":2.7776666666666667,"wa":0.0007057929085580696,"wm":0.008469514902696835,"wp":0.0019604574356714647},{"c":"PFLDM359","d":"GLUPROTEC 50 mg Cp, B/30","l":"LDM Générique","lot":12000.0,"pdp":5.5555,"wa":0.0007057929085580696,"wm":0.008469514902696835,"wp":0.003921032503494356},{"c":"PFLDM288","d":"IRBEZART ® 150 mg CP PELLICULE","l":"LDM Générique","lot":12200.0,"pdp":1.9945081967213114,"wa":0.0009821194379249316,"wm":0.01178543325509918,"wp":0.001958845269100603},{"c":"PFLDM276","d":"LEVOXINE® 5MG CP PELLICULE","l":"LDM Générique","lot":28000.0,"pdp":5.0,"wa":0.000656779524513534,"wm":0.007881354294162408,"wp":0.0032838976225676698},{"c":"PFLDM166","d":"MIBRAL 10mg GLE B/30","l":"LDM Générique","lot":17000.0,"pdp":4.0,"wa":0.0008514119850423028,"wm":0.010216943820507635,"wp":0.003405647940169211},{"c":"PFLDM165","d":"MIBRAL 5mg GLE B/30","l":"LDM Générique","lot":33000.0,"pdp":4.0,"wa":0.001396170216710523,"wm":0.016754042600526275,"wp":0.005584680866842092},{"c":"PFLDM178","d":"MIBRAVAL 10/160mg COM B/30","l":"LDM Générique","lot":9000.0,"pdp":7.0,"wa":0.0004926987124186192,"wm":0.005912384549023431,"wp":0.0034488909869303344},{"c":"PFLDM177","d":"MIBRAVAL 5/160mg COM B/30","l":"LDM Générique","lot":9000.0,"pdp":15.273333333333333,"wa":0.0005088884749243485,"wm":0.006106661699092184,"wp":0.0077724233070112165},{"c":"PFLDM176","d":"MIBRAVAL 5/80mg COM B/30","l":"LDM Générique","lot":18000.0,"pdp":4.0,"wa":0.0009323654442837132,"wm":0.011188385331404559,"wp":0.003729461777134853},{"c":"PFLDM98","d":"MONTEKAST® 10mg CP PELLI B/30","l":"LDM Générique","lot":15000.0,"pdp":1.0,"wa":0.0005747179034656431,"wm":0.006896614841587718,"wp":0.0005747179034656431},{"c":"PFLDM114","d":"MONTEKAST® 5mg CP A CROQ B/30","l":"LDM Générique","lot":4375.0,"pdp":1.6,"wa":0.0005408731198053354,"wm":0.006490477437664026,"wp":0.0008653969916885368},{"c":"PFLDM188","d":"ONYCAL 250mg COM B/14","l":"LDM Générique","lot":22000.0,"pdp":2.997,"wa":0.001086822262035118,"wm":0.013041867144421416,"wp":0.003257206319319249},{"c":"PFLDM263","d":"ONYCAL ® 1% CREME Tube B/01","l":"LDM Générique","lot":40000.0,"pdp":8.0,"wa":0.000901565467873423,"wm":0.010818785614481076,"wp":0.007212523742987384},{"c":"PFLDM103","d":"ROSUSTINE LDM 10mg COM PELLI B/30","l":"LDM Générique","lot":24000.0,"pdp":7.0,"wa":0.000826348250181008,"wm":0.009916179002172098,"wp":0.005784437751267056},{"c":"PFLDM104","d":"ROSUSTINE LDM® 20mg COM PELLI B/30","l":"LDM Générique","lot":12000.0,"pdp":7.0,"wa":0.0005375625798789214,"wm":0.006450750958547057,"wp":0.0037629380591524494},{"c":"PFLDM202","d":"SPACINOL CP 160 MG","l":"LDM Générique","lot":20000.0,"pdp":38.95,"wa":0.0005874375414971301,"wm":0.007049250497965562,"wp":0.02288069224131322},{"c":"PFLDM201","d":"SPACINOL ® CP 80 MG ORODISPERSIBLE","l":"LDM Générique","lot":41000.0,"pdp":4.0,"wa":0.0008938590674078836,"wm":0.010726308808894604,"wp":0.0035754362696315345},{"c":"PFLDM267","d":"SUPREMASE ® 150mg GLE B/01","l":"LDM Générique","lot":190000.0,"pdp":1.0263157894736843,"wa":0.002756925852400571,"wm":0.033083110228806854,"wp":0.002829476532726902},{"c":"PFLDM266","d":"SUPREMASE ® 50mg GLE B/03","l":"LDM Générique","lot":190000.0,"pdp":1.0263157894736843,"wa":0.003040943979658091,"wm":0.03649132775589709,"wp":0.0031209688212280413},{"c":"PFMEB35","d":"BIOKINE GEL TUBE 100 G","l":"LDM OTC","lot":6000.0,"pdp":58.333333333333336,"wa":8.598024090485615e-05,"wm":0.0010317628908582737,"wp":0.005015514052783276},{"c":"PFMEB98","d":"BIOKINE ROLL ON 5 BILLES MASSANTES 100 G","l":"LDM OTC","lot":5000.0,"pdp":13.0,"wa":5.364512827640364e-05,"wm":0.0006437415393168437,"wp":0.0006973866675932473},{"c":"PFMEB28","d":"PHYTOUX SIROP ADULT 125 ML","l":"LDM OTC","lot":5000.0,"pdp":17.0,"wa":0.00010466454504378501,"wm":0.0012559745405254202,"wp":0.0017792972657443451},{"c":"PFMEB23","d":"PHYTOUX SIROP JUNIOR 125 ML","l":"LDM OTC","lot":5000.0,"pdp":13.11,"wa":0.00010466454504378501,"wm":0.0012559745405254202,"wp":0.0013721521855240215},{"c":"PFMEN03","d":"KETUM 2.5 % GEL","l":"MENARINI","lot":8000.0,"pdp":1.0,"wa":0.00026961389089284835,"wm":0.0032353666907141802,"wp":0.00026961389089284835},{"c":"PFMER05","d":"REBIF ® 44 µg B/12","l":"MERCK","lot":2000.0,"pdp":12.0,"wa":0.0003201028653615159,"wm":0.003841234384338191,"wp":0.003841234384338191},{"c":"PFSER12","d":"BIPRETERAX® 10mg/2,5mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":25000.0,"pdp":3.0,"wa":0.0008827316752116778,"wm":0.010592780102540134,"wp":0.0026481950256350335},{"c":"PFSER11","d":"BIPRETERAX® 5mg/1,25mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":50000.0,"pdp":24.0,"wa":0.0017352872141939016,"wm":0.020823446570326823,"wp":0.04164689314065364},{"c":"PFSER06","d":"COVERAM 10mg/10mg COM /Pillulier de 30","l":"SERVIER","lot":5000.0,"pdp":15.0,"wa":0.0004410025666136267,"wm":0.00529203079936352,"wp":0.0066150384992044},{"c":"PFSER05","d":"COVERAM 10mg/5mg COM /Pillulier de 30","l":"SERVIER","lot":5000.0,"pdp":30.0,"wa":0.0004410025666136267,"wm":0.00529203079936352,"wp":0.0132300769984088},{"c":"PFSER04","d":"COVERAM 5mg/10mg COM /Pillulier de 30","l":"SERVIER","lot":5000.0,"pdp":9.0,"wa":0.0004410025666136267,"wm":0.00529203079936352,"wp":0.0039690230995226405},{"c":"PFSER03","d":"COVERAM 5mg/5mg COM /Pillulier de 30","l":"SERVIER","lot":10000.0,"pdp":20.0,"wa":0.0005560776980245673,"wm":0.006672932376294807,"wp":0.011121553960491345},{"c":"PFSER08","d":"COVERSYL 10mg COM PELLI /Pillulié de 30","l":"SERVIER","lot":25000.0,"pdp":14.0,"wa":0.0009703060656822877,"wm":0.011643672788187454,"wp":0.013584284919552029},{"c":"PFSER07","d":"COVERSYL 5mg COM PELLI B/30","l":"SERVIER","lot":50000.0,"pdp":21.0,"wa":0.0016716455176115908,"wm":0.02005974621133909,"wp":0.03510455586984341},{"c":"PFSER13","d":"DIAMICRON® 30mg COM B/30","l":"SERVIER","lot":56000.0,"pdp":156.0,"wa":0.0010584475106858828,"wm":0.012701370128230596,"wp":0.1651178116669977},{"c":"PFSER14","d":"DIAMICRON® 60mg COM B/30","l":"SERVIER","lot":8000.0,"pdp":404.0,"wa":0.0005158582485309274,"wm":0.00619029898237113,"wp":0.20840673240649468},{"c":"PFSER01","d":"FLUDEX® 1,5mg COM PELLI B/30","l":"SERVIER","lot":17000.0,"pdp":150.0,"wa":0.0007015738782559229,"wm":0.008418886539071075,"wp":0.10523608173838843},{"c":"PFSER17","d":"FLUTENSIF® 1,5/10 mg comprimé à libération modifiée B/30","l":"SERVIER","lot":19000.0,"pdp":3.0,"wa":0.0011453776759907254,"wm":0.013744532111888705,"wp":0.003436133027972176},{"c":"PFSER16","d":"FLUTENSIF® 1,5/5 mg comprimé à libération modifiée B/30","l":"SERVIER","lot":19000.0,"pdp":3.0,"wa":0.0011453776759907254,"wm":0.013744532111888705,"wp":0.003436133027972176},{"c":"PFSER10","d":"PRETERAX® 2,5mg/0,625mg COM PELLI B/01 pillulié de 30","l":"SERVIER","lot":30000.0,"pdp":3.0,"wa":0.0010553443723280882,"wm":0.01266413246793706,"wp":0.0031660331169842647},{"c":"PFSER02","d":"VASTAREL® 35mg COM PELLI B/60","l":"SERVIER","lot":9000.0,"pdp":44.0,"wa":0.0005866658060393901,"wm":0.007039989672472681,"wp":0.025813295465733164}]
 const refByCode = Object.fromEntries(PDP_REF.map(p => [p.c, p]))
 const LABS_REF = [...new Set(PDP_REF.map(p => p.l))].sort((a, b) => a.localeCompare(b, 'fr'))
 
@@ -49,7 +50,6 @@ const ofsLots = computed(() => { const seen = new Set(); const out = []; for (co
 const now = new Date()
 const moisSel = ref(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0'))
 const laboSel = ref('')
-const baseObj = ref('pdp')   // objectif mensuel : pdp (PDP du mois) | avg (mois moyen = année / 12)
 const annee = computed(() => Number(moisSel.value.slice(0, 4)))
 const mois0 = computed(() => Number(moisSel.value.slice(5, 7)) - 1)
 
@@ -63,27 +63,25 @@ const moisOptions = computed(() => {
   return out
 })
 
-// ===== modèle de coûts (identique à la page de référence) =====
+// ===== modèle budget : poids d'un lot donné directement, renormalisé au périmètre (labo) =====
 const inLab = (p, l) => !l || p.l === l
-// coût de transformation PDP : année et mois (lots planifiés × coût d'un lot)
-const annualCost = (l) => PDP_REF.reduce((s, p) => inLab(p, l) ? s + p.pm.reduce((a, b) => a + b, 0) / p.lot * p.lc : s, 0)
-const planMCost = (l, m) => PDP_REF.reduce((s, p) => inLab(p, l) ? s + p.pm[m] / p.lot * p.lc : s, 0)
-// objectif mensuel (dénominateur du taux) : PDP du mois si renseigné, sinon mois moyen (année / 12)
-const objectiveMois = (l, m) => {
-  const avg = annualCost(l) / 12
-  if (baseObj.value === 'avg') return { v: avg, base: 'mois moyen (année / 12)' }
-  const p = planMCost(l, m)
-  return p > 0 ? { v: p, base: 'PDP du mois' } : { v: avg, base: 'mois moyen (aucun lot PDP ce mois)' }
-}
-
+// part du périmètre dans le budget total (= 1 sans filtre) : sert à ramener un labo à ses 100 %
+const laboShare = (l) => PDP_REF.reduce((s, p) => inLab(p, l) ? s + p.wp : s, 0)
 const ofTermine = (o, y, m0) => { const d = new Date(o.date_fin_fabrication); return d.getFullYear() === y && (m0 == null || d.getMonth() === m0) }
-// réalisé (coût de transformation) : chaque OF terminé = 1 lot de son produit
-const realCostMois = (y, m, l) => { let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; s += p.lc } return s }
-const realCostAnnee = (y, l) => { let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; s += p.lc } return s }
+
+// décompte des lots réalisés par produit (mois & année)
+const doneMois = computed(() => { const y = annee.value, m = mois0.value, map = {}; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const c = ofCode(o); if (refByCode[c]) map[c] = (map[c] || 0) + 1 } return map })
+const doneAnnee = computed(() => { const y = annee.value, map = {}; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const c = ofCode(o); if (refByCode[c]) map[c] = (map[c] || 0) + 1 } return map })
+const doneMoisM = (y, m, l) => { let map = {}; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const c = ofCode(o); const p = refByCode[c]; if (!p || (l && p.l !== l)) continue; map[c] = (map[c] || 0) + 1 } return map }
+
 const lotsMois = (y, m, l) => { let n = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; n++ } return n }
 const lotsAnnee = (y, l) => { let n = 0; for (let m = 0; m < 12; m++) n += lotsMois(y, m, l); return n }
-const lotsPdpAn = (l) => PDP_REF.reduce((s, p) => inLab(p, l) ? s + p.pm.reduce((a, b) => a + b, 0) / p.lot : s, 0)
+const lotsPdpAn = (l) => PDP_REF.reduce((s, p) => inLab(p, l) ? s + p.pdp : s, 0)
 const realBoitesAnnee = (y, l) => { let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; s += p.lot } return s }
+
+// taux réalisés : somme des parts des lots terminés ÷ part du périmètre (× 100)
+const absMois = (y, m, l) => { const sh = laboShare(l) || 1; let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; s += p.wm } return s / sh * 100 }
+const absAnnee = (y, l) => { const sh = laboShare(l) || 1; let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue; s += p.wa } return s / sh * 100 }
 
 // objectif proratisé au jour (le 15 d'un mois de 30 j -> 50 %)
 function objADateMois(y, m) {
@@ -100,62 +98,52 @@ function objADateAnnee(y) {
   return (now - debut) / (fin - debut) * 100
 }
 
-// ---- taux réalisés ----
-const objM = computed(() => objectiveMois(laboSel.value, mois0.value))
-const tauxMois = computed(() => { const o = objM.value.v; return o > 0 ? realCostMois(annee.value, mois0.value, laboSel.value) / o * 100 : 0 })
+const tauxMois = computed(() => absMois(annee.value, mois0.value, laboSel.value))
 const cibleMois = computed(() => objADateMois(annee.value, mois0.value))
 const ecartMois = computed(() => tauxMois.value - cibleMois.value)
-const annualCostSel = computed(() => annualCost(laboSel.value))
-const tauxAnnee = computed(() => { const a = annualCostSel.value; return a > 0 ? realCostAnnee(annee.value, laboSel.value) / a * 100 : 0 })
+const tauxAnnee = computed(() => absAnnee(annee.value, laboSel.value))
 const cibleAnnee = computed(() => objADateAnnee(annee.value))
 const ecartAnnee = computed(() => tauxAnnee.value - cibleAnnee.value)
 
-const statut = (ecart, actif) => !actif ? { txt: 'En attente', cls: 'att' } : (ecart < -0.05 ? { txt: 'En retard', cls: 'retard' } : { txt: "Dans l'objectif", cls: 'ok' })
-const stMois = computed(() => statut(ecartMois.value, objM.value.v > 0))
-const stAnnee = computed(() => statut(ecartAnnee.value, annualCostSel.value > 0))
+const statut = (ecart) => ecart < -0.05 ? { txt: 'En retard', cls: 'retard' } : { txt: "Dans l'objectif", cls: 'ok' }
+const stMois = computed(() => statut(ecartMois.value))
+const stAnnee = computed(() => statut(ecartAnnee.value))
 
-const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => {
-  const o = objectiveMois(laboSel.value, m).v
-  const taux = o > 0 ? realCostMois(annee.value, m, laboSel.value) / o * 100 : 0
-  return { mois: m, label: MOIS[m], lots: lotsMois(annee.value, m, laboSel.value), taux, cible: objADateMois(annee.value, m) }
-}))
+const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => ({
+  mois: m, label: MOIS[m], lots: lotsMois(annee.value, m, laboSel.value),
+  taux: absMois(annee.value, m, laboSel.value), cible: objADateMois(annee.value, m)
+})))
 
-// ---- décompte des lots réalisés par produit (mois & année) ----
-const doneMois = computed(() => { const y = annee.value, m = mois0.value, map = {}; for (const o of ofsLots.value) { if (!ofTermine(o, y, m)) continue; const c = ofCode(o); if (refByCode[c]) map[c] = (map[c] || 0) + 1 } return map })
-const doneAnnee = computed(() => { const y = annee.value, map = {}; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const c = ofCode(o); if (refByCode[c]) map[c] = (map[c] || 0) + 1 } return map })
-
-// ---- par produit, mois sélectionné (reprend la page de référence) ----
+// ---- par produit, mois sélectionné ----
 const parProduitMois = computed(() => {
-  const l = laboSel.value, m = mois0.value, ov = objM.value.v, done = doneMois.value
-  return PDP_REF.filter(p => inLab(p, l)).map(p => {
-    const plan = p.pm[m] / p.lot, d = done[p.c] || 0
-    const share = ov > 0 ? p.lc / ov * 100 : 0
-    return { code: p.c, designation: p.d, labo: p.l, plan, done: d, share, contrib: d * share }
-  }).filter(r => r.plan > 0 || r.done > 0).sort((a, b) => b.contrib - a.contrib || b.plan - a.plan)
+  const l = laboSel.value, sh = laboShare(l) || 1, done = doneMois.value
+  return PDP_REF.filter(p => inLab(p, l) && (done[p.c] || 0) > 0).map(p => {
+    const d = done[p.c] || 0, share = p.wm / sh * 100
+    return { code: p.c, designation: p.d, labo: p.l, planMois: p.pdp / 12, done: d, share, contrib: d * share }
+  }).sort((a, b) => b.contrib - a.contrib)
 })
-const pdpMoisTotal = computed(() => parProduitMois.value.reduce((s, p) => s + p.plan, 0))
 
-// ---- absorption par produit, année : décomposition du taux annuel réalisé ----
+// ---- absorption par produit, année ----
 const absParProduit = computed(() => {
-  const l = laboSel.value, a = annualCostSel.value, done = doneAnnee.value
-  return PDP_REF.filter(p => inLab(p, l)).map(p => {
-    const d = done[p.c] || 0
-    return { code: p.c, designation: p.d, labo: p.l, lots: d, boites: d * p.lot, abs: a > 0 ? d * p.lc / a * 100 : 0 }
-  }).filter(r => r.lots > 0).sort((x, z) => z.abs - x.abs)
+  const l = laboSel.value, sh = laboShare(l) || 1, done = doneAnnee.value
+  return PDP_REF.filter(p => inLab(p, l) && (done[p.c] || 0) > 0).map(p => {
+    const d = done[p.c] || 0, w = p.wa / sh * 100
+    return { code: p.c, designation: p.d, labo: p.l, pdp: p.pdp, done: d, wa: w, abs: d * w, boites: d * p.lot }
+  }).sort((a, b) => b.abs - a.abs)
 })
 
 const clamp = (v) => Math.max(0, Math.min(100, v))
 
-// ---- Cumul jour par jour du mois sélectionné (coût réalisé cumulé / objectif) ----
+// ---- Cumul jour par jour du mois sélectionné (part réalisée cumulée) ----
 function cumulParJour(y, m0) {
   const jours = new Date(y, m0 + 1, 0).getDate()
-  const ov = objectiveMois(laboSel.value, m0).v || 1
+  const l = laboSel.value, sh = laboShare(l) || 1
   const daily = new Array(jours + 2).fill(0)
   for (const o of ofsLots.value) {
     const d = new Date(o.date_fin_fabrication)
     if (d.getFullYear() !== y || d.getMonth() !== m0) continue
-    const p = refByCode[ofCode(o)]; if (!p || (laboSel.value && p.l !== laboSel.value)) continue
-    daily[d.getDate()] += p.lc / ov * 100
+    const p = refByCode[ofCode(o)]; if (!p || (l && p.l !== l)) continue
+    daily[d.getDate()] += p.wm / sh * 100
   }
   const cum = []; let acc = 0
   for (let dd = 1; dd <= jours; dd++) { acc += daily[dd]; cum.push(acc) }
@@ -182,13 +170,12 @@ const cumChart = computed(() => {
 <template>
   <div class="tr">
     <PageHeader title="Suivi de l'absorption de la transformation" tone="amber"
-      subtitle="Absorption = coût de transformation réalisé ÷ coût de transformation du mois/année (modèle COGS — PDP 2027). Chaque lot terminé (Livraison Vrac) pèse le coût de transformation STD de son produit. Objectif proratisé au jour (le 15 d'un mois de 30 j → 50 %). Données partagées (base ProdTrack)." />
+      subtitle="Absorption = part des lots terminés dans le budget de transformation 2027 (Site 1). Chaque lot terminé (Livraison Vrac) pèse la part de son produit (part d'un lot du budget). Filtre labo : ramené aux 100 % du périmètre. Objectif proratisé au jour (le 15 d'un mois de 30 j → 50 %). Données partagées (base ProdTrack)." />
 
     <div class="flt">
       <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
       <label class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
-      <label class="fl">Base de l'objectif mensuel<select v-model="baseObj"><option value="pdp">PDP du mois</option><option value="avg">Mois moyen (année / 12)</option></select></label>
-      <span class="meth r">Méthode : réalisation × coût de transformation (PDP 2027)</span>
+      <span class="meth r">Méthode : réalisation × budget transformation 2027 (part d'un lot)</span>
     </div>
 
     <p v-if="chargement" class="muted">Chargement…</p>
@@ -254,47 +241,48 @@ const cumChart = computed(() => {
           </tbody>
           <tfoot><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(lotsAnnee(annee, laboSel)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td class="r">{{ fr1(cibleAnnee) }} %</td><td></td></tr></tfoot>
         </table>
-        <p class="note">Absorption = coût de transformation des lots terminés ÷ coût de transformation du mois (PDP 2027). Chaque lot terminé (OF Livraison Vrac) pèse le coût STD de son produit ; le repère de chaque barre = objectif proratisé au jour.{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
+        <p class="note">Absorption = part des lots terminés dans le budget de transformation du mois (budget 2027). Chaque lot terminé pèse « part d'un lot / budget mensuel » ; le repère de chaque barre = objectif proratisé au jour.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (ramené à 100 %)' : '' }}</p>
       </section>
       </div>
 
       <section class="panel" v-if="parProduitMois.length">
         <h3 class="sect">Par produit — {{ MOIS_LONG[mois0] }} {{ annee }}</h3>
         <table class="tbl">
-          <thead><tr><th>Produit</th><th>Labo</th><th class="r">Lots PDP</th><th class="r">Lots réalisés</th><th class="r">% 1 lot / mois</th><th class="r">Contribution</th><th class="prog-h">Avancement vs PDP</th></tr></thead>
+          <thead><tr><th>Produit</th><th>Labo</th><th class="r">Lots PDP / mois</th><th class="r">Lots réalisés</th><th class="r">% 1 lot / mois</th><th class="r">Contribution</th><th class="prog-h">Avancement vs PDP</th></tr></thead>
           <tbody>
             <tr v-for="p in parProduitMois" :key="p.code">
               <td class="b">{{ p.designation }}</td>
               <td>{{ p.labo }}</td>
-              <td class="r">{{ fmtN1(p.plan) }}</td>
+              <td class="r">{{ fmtN1(p.planMois) }}</td>
               <td class="r b">{{ fmtB(p.done) }}</td>
               <td class="r">{{ fr2(p.share) }} %</td>
               <td class="r b">{{ fr2(p.contrib) }} %</td>
-              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(p.plan > 0 ? p.done / p.plan * 100 : (p.done ? 100 : 0)) + '%' }"></div></div></td>
+              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(p.planMois > 0 ? p.done / p.planMois * 100 : (p.done ? 100 : 0)) + '%' }"></div></div></td>
             </tr>
           </tbody>
-          <tfoot><tr><td class="b">Total {{ MOIS_LONG[mois0] }}</td><td></td><td class="r b">{{ fmtN1(pdpMoisTotal) }}</td><td class="r b">{{ fmtB(lotsMois(annee, mois0, laboSel)) }}</td><td></td><td class="r b">{{ fr2(tauxMois) }} %</td><td></td></tr></tfoot>
+          <tfoot><tr><td class="b">Total {{ MOIS_LONG[mois0] }}</td><td></td><td></td><td class="r b">{{ fmtB(lotsMois(annee, mois0, laboSel)) }}</td><td></td><td class="r b">{{ fr2(tauxMois) }} %</td><td></td></tr></tfoot>
         </table>
-        <p class="note">« % 1 lot / mois » = coût de transformation d'un lot ÷ coût de transformation du mois ({{ objM.base }}). Contribution = lots réalisés × % 1 lot / mois ; leur somme = taux mensuel réalisé ({{ fr1(tauxMois) }} %). « Lots PDP » = lots planifiés du mois ; l'avancement compare réalisé/PDP.{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
+        <p class="note">« % 1 lot / mois » = part d'un lot du produit dans le budget de transformation mensuel. Contribution = lots réalisés × % 1 lot / mois ; leur somme = taux mensuel réalisé ({{ fr1(tauxMois) }} %). « Lots PDP / mois » = lots planifiés 2027 ÷ 12.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (ramené à 100 %)' : '' }}</p>
       </section>
 
       <section class="panel" v-if="absParProduit.length">
         <h3 class="sect">Absorption par produit — année {{ annee }}</h3>
         <table class="tbl">
-          <thead><tr><th>Produit</th><th>Laboratoire</th><th class="r">Lots terminés</th><th class="r">Boîtes</th><th class="r">Absorption</th><th class="prog-h">Part du réalisé</th></tr></thead>
+          <thead><tr><th>Produit</th><th>Labo</th><th class="r">Lots PDP</th><th class="r">Lots réalisés</th><th class="r">% 1 lot / an</th><th class="r">Absorption</th><th class="prog-h">Avancement vs PDP</th></tr></thead>
           <tbody>
             <tr v-for="p in absParProduit" :key="p.code">
               <td class="b">{{ p.code }}<span class="pd-des" v-if="p.designation"> · {{ p.designation }}</span></td>
               <td>{{ p.labo }}</td>
-              <td class="r">{{ fmtB(p.lots) }}</td>
-              <td class="r">{{ p.boites ? fmtB(p.boites) : '—' }}</td>
+              <td class="r">{{ fmtN1(p.pdp) }}</td>
+              <td class="r b">{{ fmtB(p.done) }}</td>
+              <td class="r">{{ fr2(p.wa) }} %</td>
               <td class="r b">{{ fr2(p.abs) }} %</td>
-              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(tauxAnnee > 0 ? p.abs / tauxAnnee * 100 : 0) + '%' }"></div></div></td>
+              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(p.pdp > 0 ? p.done / p.pdp * 100 : (p.done ? 100 : 0)) + '%' }"></div></div></td>
             </tr>
           </tbody>
-          <tfoot><tr><td class="b">Total {{ annee }}</td><td></td><td class="r b">{{ fmtB(lotsAnnee(annee, laboSel)) }}</td><td class="r b">{{ fmtB(realBoitesAnnee(annee, laboSel)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td></td></tr></tfoot>
+          <tfoot><tr><td class="b">Total {{ annee }}</td><td></td><td class="r b">{{ fmtN1(lotsPdpAn(laboSel)) }}</td><td class="r b">{{ fmtB(lotsAnnee(annee, laboSel)) }}</td><td></td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td></td></tr></tfoot>
         </table>
-        <p class="note">Absorption annuelle d'un produit = lots terminés × coût de transformation d'un lot ÷ coût de transformation de l'année. La somme de tous les produits = taux annuel réalisé ({{ fr1(tauxAnnee) }} %).{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
+        <p class="note">Absorption annuelle d'un produit = lots terminés × « part d'un lot / budget annuel ». La somme de tous les produits = taux annuel réalisé ({{ fr1(tauxAnnee) }} %). L'avancement compare les lots réalisés aux lots PDP 2027.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (ramené à 100 %)' : '' }}</p>
       </section>
     </template>
   </div>
