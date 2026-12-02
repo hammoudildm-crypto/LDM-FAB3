@@ -225,7 +225,8 @@ const cumChart = computed(() => {
         </div>
       </section>
 
-      <section class="panel">
+      <div class="duo">
+      <section class="panel cum2">
         <h3 class="sect">Cumul jour par jour — {{ MOIS_LONG[mois0] }} {{ annee }}</h3>
         <svg class="cum" :viewBox="'0 0 ' + cumChart.CW + ' ' + cumChart.CH" preserveAspectRatio="xMidYMid meet">
           <line v-for="t in cumChart.yTicks" :key="'g' + t.v" :x1="cumChart.PADL" :x2="cumChart.CW - cumChart.PADR" :y1="t.y" :y2="t.y" class="cg" />
@@ -266,6 +267,7 @@ const cumChart = computed(() => {
           ? 'Absorption = somme des poids des lots terminés dans la transformation (ratios partagés, fichier PDP ' + ratioYear + '). Chaque lot terminé (OF Livraison Vrac) ajoute le % de son produit ; le repère de chaque barre = objectif proratisé au jour.'
           : 'Objectif = PDP (' + (baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois') + '). Réalisé = tailles de lot des OF terminés dans le mois. Le repère = objectif proratisé au jour.' }}{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
       </section>
+      </div>
     </template>
   </div>
 </template>
@@ -316,5 +318,10 @@ const cumChart = computed(() => {
 .leg { display: flex; gap: 20px; margin-top: 10px; }
 .lg { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; }
 .sw { width: 20px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
+.duo { display: flex; gap: 12px; align-items: flex-start; }
+.duo > .panel { flex: 1; min-width: 0; margin-bottom: 12px; }
+.duo .tbl { font-size: 12.5px; } .duo .prog-h { width: 90px; }
+.cum2 { order: 2; }
+@media (max-width: 900px) { .duo { flex-direction: column; } .cum2 { order: 0; } .duo > .panel { width: 100%; } }
 @media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 22px; } .kpi-v { font-size: 44px; } }
 </style>
