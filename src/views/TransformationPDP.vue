@@ -129,6 +129,39 @@ const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => {
   return { mois: m, label: MOIS[m], obj, re, taux: obj > 0 ? re / obj * 100 : 0, cible }
 }))
 const clamp = (v) => Math.max(0, Math.min(100, v))
+
+// ---- Cumul jour par jour du mois sélectionné ----
+function cumulParJour(y, m0) {
+  const jours = new Date(y, m0 + 1, 0).getDate()
+  const daily = new Array(jours + 2).fill(0)
+  for (const o of ofs.value) {
+    const d = new Date(o.date_fin_fabrication)
+    if (d.getFullYear() !== y || d.getMonth() !== m0) continue
+    const day = d.getDate()
+    if (ratioMode.value) { const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; daily[day] += pctMoisDe(rr, m0) * 100 }
+    else { if (!matchLaboB(ofLabo(o))) continue; daily[day] += num(o.produits && o.produits.taille_lot) }
+  }
+  const denom = ratioMode.value ? 1 : (objMoisB.value || 1)
+  const cum = []; let acc = 0
+  for (let dd = 1; dd <= jours; dd++) { acc += daily[dd]; cum.push(ratioMode.value ? acc : acc / denom * 100) }
+  return { jours, cum }
+}
+const CW = 760, CH = 240, PADL = 40, PADR = 14, PADT = 12, PADB = 26
+const cumChart = computed(() => {
+  const y = annee.value, m0 = mois0.value
+  const { jours, cum } = cumulParJour(y, m0)
+  const cy = now.getFullYear(), cm = now.getMonth()
+  const jourMax = (y < cy || (y === cy && m0 < cm)) ? jours : ((y > cy || (y === cy && m0 > cm)) ? 0 : Math.min(now.getDate(), jours))
+  const xOf = (j) => PADL + (j / jours) * (CW - PADL - PADR)
+  const yOf = (p) => PADT + (1 - clamp(p) / 100) * (CH - PADT - PADB)
+  let real = xOf(0) + ',' + yOf(0)
+  for (let dd = 1; dd <= jourMax; dd++) real += ' ' + xOf(dd) + ',' + yOf(cum[dd - 1])
+  const lastReal = jourMax > 0 ? { x: xOf(jourMax), y: yOf(cum[jourMax - 1]) } : null
+  const yTicks = [0, 25, 50, 75, 100].map(v => ({ v, y: yOf(v) }))
+  const xTicks = []; for (let d = 1; d <= jours; d++) if (d === 1 || d % 5 === 0) xTicks.push({ d, x: xOf(d) })
+  const obj = { x1: xOf(0), y1: yOf(0), x2: xOf(jours), y2: yOf(100) }
+  return { real, lastReal, yTicks, xTicks, obj, CW, CH, PADL, PADR, jourMax }
+})
 </script>
 
 <template>
@@ -183,6 +216,19 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
             <div class="tile"><div class="tile-v">{{ fmtB(objAnneeB) }}</div><div class="tile-l">Objectif année {{ annee }} (boîtes)</div></div>
           </template>
         </div>
+      </section>
+
+      <section class="panel">
+        <h3 class="sect">Cumul jour par jour — {{ MOIS_LONG[mois0] }} {{ annee }}</h3>
+        <svg class="cum" :viewBox="'0 0 ' + cumChart.CW + ' ' + cumChart.CH" preserveAspectRatio="xMidYMid meet">
+          <line v-for="t in cumChart.yTicks" :key="'g' + t.v" :x1="cumChart.PADL" :x2="cumChart.CW - cumChart.PADR" :y1="t.y" :y2="t.y" class="cg" />
+          <text v-for="t in cumChart.yTicks" :key="'yl' + t.v" :x="cumChart.PADL - 6" :y="t.y + 3" class="cyl">{{ t.v }}%</text>
+          <text v-for="t in cumChart.xTicks" :key="'xl' + t.d" :x="t.x" :y="cumChart.CH - 7" class="cxl">{{ t.d }}</text>
+          <line :x1="cumChart.obj.x1" :y1="cumChart.obj.y1" :x2="cumChart.obj.x2" :y2="cumChart.obj.y2" class="cobj" />
+          <polyline :points="cumChart.real" class="creal" />
+          <circle v-if="cumChart.lastReal" :cx="cumChart.lastReal.x" :cy="cumChart.lastReal.y" r="3.5" class="cdot" />
+        </svg>
+        <div class="leg"><span class="lg"><span class="sw sw-real"></span>Réalisé cumulé</span><span class="lg"><span class="sw sw-obj"></span>Objectif linéaire</span></div>
       </section>
 
       <section class="panel">
@@ -253,5 +299,15 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
 .mini-f { position: absolute; left: 0; top: 0; bottom: 0; background: #ea580c; border-radius: 5px; }
 .mini-m { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #0f172a; }
 .note { font-size: 12px; color: #94a3b8; margin-top: 12px; line-height: 1.5; }
+.cum { width: 100%; height: auto; display: block; }
+.cg { stroke: #eef2f6; stroke-width: 1; }
+.cyl { fill: #94a3b8; font-size: 10px; text-anchor: end; }
+.cxl { fill: #94a3b8; font-size: 10px; text-anchor: middle; }
+.cobj { stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.creal { fill: none; stroke: #ea580c; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.cdot { fill: #ea580c; }
+.leg { display: flex; gap: 20px; margin-top: 10px; }
+.lg { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; }
+.sw { width: 20px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
 @media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 22px; } .kpi-v { font-size: 44px; } }
 </style>
