@@ -11,6 +11,8 @@ const fr2 = (v) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',')
 const fmtB = (v) => Math.round(num(v)).toLocaleString('fr-FR')
 const fmtN1 = (v) => num(v).toLocaleString('fr-FR', { maximumFractionDigits: 1 })
 const pts = (v) => (v >= 0 ? '+' : '−') + fr1(Math.abs(v)) + ' pts'
+// Sous-titre sur 2 lignes (saut explicite ; .ph-sub est réglé en pre-line pour cette page)
+const sousTitre = "Absorption = part des lots terminés dans le budget de transformation 2027 (Site 1). Chaque lot terminé (Livraison Vrac) pèse la part de son produit (part d'un lot du budget).\nFiltre labo : ramené aux 100 % du périmètre. Objectif proratisé au jour (le 15 d'un mois de 30 j → 50 %). Données partagées (base ProdTrack)."
 
 // ===== Budget de transformation 2027 (Site 1 hors hormone) =====
 // Par produit : lot = boîtes théoriques d'un lot ; pdp = lots planifiés 2027 ;
@@ -189,8 +191,7 @@ const cumChart = computed(() => {
 
 <template>
   <div class="tr">
-    <PageHeader title="Suivi de l'absorption de la transformation" tone="amber"
-      subtitle="Absorption = part des lots terminés dans le budget de transformation 2027 (Site 1). Chaque lot terminé (Livraison Vrac) pèse la part de son produit (part d'un lot du budget). Filtre labo : ramené aux 100 % du périmètre. Objectif proratisé au jour (le 15 d'un mois de 30 j → 50 %). Données partagées (base ProdTrack)." />
+    <PageHeader title="Suivi de l'absorption de la transformation" tone="amber" :subtitle="sousTitre" />
 
     <div class="flt">
       <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
@@ -329,6 +330,8 @@ const cumChart = computed(() => {
 
 <style scoped>
 .tr { padding: 2px; }
+/* sous-titre affiché sur 2 lignes (saut explicite respecté, pleine largeur) */
+.tr :deep(.ph-sub) { max-width: none; white-space: pre-line; font-size: 13px; line-height: 1.45; margin-top: 4px; }
 .pd-des { color: #94a3b8; font-weight: 600; font-size: 12px; }
 .hb { border-color: #fcd9bd; background: #fff8f3; }
 .hb .sect { color: #c2410c; }
