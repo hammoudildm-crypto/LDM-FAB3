@@ -28,7 +28,8 @@ async function charger() {
   let pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu, donneurs_ordre(nom))')
   if (pr.error) pr = await fetchAll('plan_production', 'annee, mois, quantite_planifiee, produits(taille_lot, pcsu)')
   plan.value = pr.data || []
-  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot, code_pf, donneurs_ordre(nom))')
+  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(taille_lot, code_pf, donneurs_ordre(nom))')
+  if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(taille_lot, code_pf)')
   if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(taille_lot, code_pf)')
   ofs.value = (of.data || []).filter(o => o.date_fin_fabrication)
   const rr = await fetchAll('transformation_ratios', '*')
@@ -40,6 +41,8 @@ onMounted(charger)
 const planLabo = (r) => (r.produits && r.produits.donneurs_ordre && r.produits.donneurs_ordre.nom) || ''
 const ofLabo = (o) => (o.produits && o.produits.donneurs_ordre && o.produits.donneurs_ordre.nom) || ''
 const ofCode = (o) => (o.produits && o.produits.code_pf) || ''
+// Un lot = un OF : on dédoublonne par numéro de lot (cohérent avec « Production par atelier »).
+const ofsLots = computed(() => { const seen = new Set(); const out = []; for (const o of ofs.value) { const k = o.numero_lot ? 'L' + o.numero_lot : 'I' + o.id; if (seen.has(k)) continue; seen.add(k); out.push(o) } return out })
 
 // ---- filtres ----
 const now = new Date()
@@ -81,9 +84,9 @@ const moisOptions = computed(() => {
 const laboOfOk = (o, y) => { if (!laboSel.value) return true; const rr = getRatio(ofCode(o), y); return !!rr && rr.laboratoire === laboSel.value }
 const ofTermine = (o, y, m0) => { const d = new Date(o.date_fin_fabrication); return d.getFullYear() === y && (m0 == null || d.getMonth() === m0) }
 
-const absMois = (y, m0) => { let s = 0; for (const o of ofs.value) { if (!ofTermine(o, y, m0)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += pctMoisDe(rr, m0) } return s * 100 }
-const absAnnee = (y) => { let s = 0; for (const o of ofs.value) { if (!ofTermine(o, y, null)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += num(rr.pct_annee) } return s * 100 }
-const lotsMois = (y, m0) => { let n = 0; for (const o of ofs.value) { if (!ofTermine(o, y, m0)) continue; if (ratioMode.value) { const rr = getRatio(ofCode(o), y); if (laboSel.value && !(rr && rr.laboratoire === laboSel.value)) continue } n++ } return n }
+const absMois = (y, m0) => { let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, m0)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += pctMoisDe(rr, m0) } return s * 100 }
+const absAnnee = (y) => { let s = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, null)) continue; const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; s += num(rr.pct_annee) } return s * 100 }
+const lotsMois = (y, m0) => { let n = 0; for (const o of ofsLots.value) { if (!ofTermine(o, y, m0)) continue; if (ratioMode.value) { const rr = getRatio(ofCode(o), y); if (laboSel.value && !(rr && rr.laboratoire === laboSel.value)) continue } n++ } return n }
 const lotsAnnee = (y) => { let n = 0; for (let m = 0; m < 12; m++) n += lotsMois(y, m); return n }
 const lotsPdpAnnee = (y) => { let s = 0; for (const r of ratios.value) if (Number(r.annee) === y && (!laboSel.value || r.laboratoire === laboSel.value)) s += num(r.lots_pdp); return s }
 
@@ -91,8 +94,8 @@ const lotsPdpAnnee = (y) => { let s = 0; for (const r of ratios.value) if (Numbe
 const matchLaboB = (nom) => !laboSel.value || nom === laboSel.value
 const planMoisBoites = (y, m1) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && num(r.mois) === m1 && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
 const planAnneeBoites = (y) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
-const realMoisBoites = (y, m) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
-const realAnneeBoites = (y) => { let s = 0; for (const o of ofs.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
+const realMoisBoites = (y, m) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
+const realAnneeBoites = (y) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
 
 // objectif proratisé au jour (le 15 d'un mois de 30 j -> 50 %)
 function objADateMois(y, m) {
@@ -138,7 +141,7 @@ const clamp = (v) => Math.max(0, Math.min(100, v))
 function cumulParJour(y, m0) {
   const jours = new Date(y, m0 + 1, 0).getDate()
   const daily = new Array(jours + 2).fill(0)
-  for (const o of ofs.value) {
+  for (const o of ofsLots.value) {
     const d = new Date(o.date_fin_fabrication)
     if (d.getFullYear() !== y || d.getMonth() !== m0) continue
     const day = d.getDate()
