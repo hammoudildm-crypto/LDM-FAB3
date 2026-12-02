@@ -94,8 +94,12 @@ const lotsPdpAnnee = (y) => { let s = 0; for (const r of ratios.value) if (Numbe
 const matchLaboB = (nom) => !laboSel.value || nom === laboSel.value
 const planMoisBoites = (y, m1) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && num(r.mois) === m1 && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
 const planAnneeBoites = (y) => { let s = 0; for (const r of plan.value) if (num(r.annee) === y && matchLaboB(planLabo(r))) s += num(r.quantite_planifiee); return s }
-const realMoisBoites = (y, m) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
-const realAnneeBoites = (y) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && matchLaboB(ofLabo(o))) s += num(o.produits && o.produits.taille_lot) } return s }
+// taille de lot (boîtes) : on privilégie le fichier des ratios (fiable, renseigné), repli sur l'instantané produit de l'OF
+const tailleDe = (o, y) => { const rr = getRatio(ofCode(o), y); const t = rr && rr.taille_lot != null ? rr.taille_lot : (o.produits && o.produits.taille_lot); return num(t) }
+// filtre laboratoire d'un OF, cohérent avec le comptage des lots : via les ratios en mode ratios, via le donneur d'ordre sinon
+const laboOkB = (o, y) => { if (!laboSel.value) return true; if (ratioMode.value) { const rr = getRatio(ofCode(o), y); return !!rr && rr.laboratoire === laboSel.value } return ofLabo(o) === laboSel.value }
+const realMoisBoites = (y, m) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && d.getMonth() === m && laboOkB(o, y)) s += tailleDe(o, y) } return s }
+const realAnneeBoites = (y) => { let s = 0; for (const o of ofsLots.value) { const d = new Date(o.date_fin_fabrication); if (d.getFullYear() === y && laboOkB(o, y)) s += tailleDe(o, y) } return s }
 
 // objectif proratisé au jour (le 15 d'un mois de 30 j -> 50 %)
 function objADateMois(y, m) {
@@ -135,6 +139,22 @@ const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => {
   const obj = planMoisBoites(annee.value, m + 1), re = realMoisBoites(annee.value, m)
   return { mois: m, label: MOIS[m], obj, re, taux: obj > 0 ? re / obj * 100 : 0, cible }
 }))
+
+// ---- absorption par produit (année) : décomposition du taux annuel réalisé ----
+const absParProduit = computed(() => {
+  const y = annee.value, map = {}
+  for (const o of ofsLots.value) {
+    if (!ofTermine(o, y, null)) continue
+    const rr = getRatio(ofCode(o), y)
+    if (!rr || !laboOfOk(o, y)) continue
+    const code = ofCode(o)
+    if (!map[code]) map[code] = { code, designation: rr.designation || '', labo: rr.laboratoire || '', lots: 0, abs: 0, boites: 0 }
+    map[code].lots++
+    map[code].abs += num(rr.pct_annee) * 100
+    map[code].boites += tailleDe(o, y)
+  }
+  return Object.values(map).sort((a, b) => b.abs - a.abs)
+})
 const clamp = (v) => Math.max(0, Math.min(100, v))
 
 // ---- Cumul jour par jour du mois sélectionné ----
@@ -146,7 +166,7 @@ function cumulParJour(y, m0) {
     if (d.getFullYear() !== y || d.getMonth() !== m0) continue
     const day = d.getDate()
     if (ratioMode.value) { const rr = getRatio(ofCode(o), y); if (!rr || !laboOfOk(o, y)) continue; daily[day] += pctMoisDe(rr, m0) * 100 }
-    else { if (!matchLaboB(ofLabo(o))) continue; daily[day] += num(o.produits && o.produits.taille_lot) }
+    else { if (!laboOkB(o, y)) continue; daily[day] += tailleDe(o, y) }
   }
   const denom = ratioMode.value ? 1 : (objMoisB.value || 1)
   const cum = []; let acc = 0
@@ -268,12 +288,32 @@ const cumChart = computed(() => {
           : 'Objectif = PDP (' + (baseObj === 'lisse' ? 'annuel lissé ÷ 12' : 'du mois') + '). Réalisé = tailles de lot des OF terminés dans le mois. Le repère = objectif proratisé au jour.' }}{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
       </section>
       </div>
+
+      <section class="panel" v-if="ratioMode && absParProduit.length">
+        <h3 class="sect">Absorption par produit — année {{ annee }}</h3>
+        <table class="tbl">
+          <thead><tr><th>Produit</th><th>Laboratoire</th><th class="r">Lots terminés</th><th class="r">Boîtes</th><th class="r">Absorption</th><th class="prog-h">Part du réalisé</th></tr></thead>
+          <tbody>
+            <tr v-for="p in absParProduit" :key="p.code">
+              <td class="b">{{ p.code }}<span class="pd-des" v-if="p.designation"> · {{ p.designation }}</span></td>
+              <td>{{ p.labo || '—' }}</td>
+              <td class="r">{{ fmtB(p.lots) }}</td>
+              <td class="r">{{ p.boites ? fmtB(p.boites) : '—' }}</td>
+              <td class="r b">{{ fr1(p.abs) }} %</td>
+              <td><div class="mini"><div class="mini-f" :style="{ width: clamp(tauxAnnee > 0 ? p.abs / tauxAnnee * 100 : 0) + '%' }"></div></div></td>
+            </tr>
+          </tbody>
+          <tfoot><tr><td class="b">Total {{ annee }}</td><td></td><td class="r b">{{ fmtB(lotsAnnee(annee)) }}</td><td class="r b">{{ fmtB(realAnneeBoites(annee)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td></td></tr></tfoot>
+        </table>
+        <p class="note">Absorption annuelle d'un produit = nombre de lots terminés × poids unitaire du produit dans la transformation (% annuel du fichier des ratios). La somme de tous les produits = taux annuel réalisé ({{ fr1(tauxAnnee) }} %). La barre « Part du réalisé » montre la contribution relative de chaque produit.{{ laboSel ? ' · laboratoire : ' + laboSel : '' }}</p>
+      </section>
     </template>
   </div>
 </template>
 
 <style scoped>
 .tr { padding: 2px; }
+.pd-des { color: #94a3b8; font-weight: 600; font-size: 12px; }
 .muted { color: #94a3b8; font-size: 13.5px; }
 .flt { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
 .fl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #64748b; }
