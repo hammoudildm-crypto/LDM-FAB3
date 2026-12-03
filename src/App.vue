@@ -20,6 +20,9 @@ const lanceurOuvert = ref(false)
 const navRef = ref(null)
 const themeRef = ref(null)
 const palette = ref(null)
+// Raccourci recherche : Ctrl+K (Windows/Linux) ou ⌘K (Mac). Affichage adapté au système.
+const estMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
+const raccourciRecherche = estMac ? '⌘K' : 'Ctrl K'
 const openMenu = ref(null)
 const sidebarOpen = ref(false)
 const sidebarMasquee = ref(false)
@@ -293,9 +296,9 @@ async function signOut() {
         <button class="burger" @click="sidebarMasquee = false; sidebarOpen = !sidebarOpen" aria-label="Menu">☰</button>
         <RouterLink to="/" class="brand-wm tb-brand" @click="sidebarOpen = false" title="Retour à l'accueil"><span class="tb-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M4 16 L10 11 L15 14 L20 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.7" fill="#fff"/><circle cx="10" cy="11" r="1.7" fill="#fff"/><circle cx="15" cy="14" r="1.7" fill="#fff"/><circle cx="20" cy="6" r="1.7" fill="#fff"/></svg></span>Prod<span class="brand-sub">Track</span></RouterLink>
         <div class="tb-spacer"></div>
-        <button v-if="session" class="tb-search" @click.stop="palette && palette.ouvrir()" title="Rechercher une page ou un équipement (⌘K)">
+        <button v-if="session" class="tb-search" @click.stop="palette && palette.ouvrir()" :title="'Rechercher une page ou un équipement (' + raccourciRecherche + ')'">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <span class="tb-search-txt">Rechercher</span><kbd class="tb-search-k">⌘K</kbd>
+          <span class="tb-search-txt">Rechercher</span><kbd class="tb-search-k">{{ raccourciRecherche }}</kbd>
         </button>
         <RouterLink v-if="session" to="/alertes" class="tb-bell" :class="{ 'a-crit': nbAlertesDanger }" :title="nbAlertes ? nbAlertes + ' alerte(s) · ' + nbAlertesDanger + ' critique(s)' : 'Centre d\'alertes'">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
