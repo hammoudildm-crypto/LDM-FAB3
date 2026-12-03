@@ -37,7 +37,8 @@ const ofs = ref([])
 const chargement = ref(true)
 async function charger() {
   chargement.value = true
-  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(code_pf, designation)')
+  let of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(code_pf, designation, taille_lot)')
+  if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(code_pf, designation)')
   if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, numero_lot, produits(code_pf)')
   if (of.error) of = await fetchAll('ordres_fabrication', 'date_fin_fabrication, produits(code_pf)')
   ofs.value = (of.data || []).filter(o => o.date_fin_fabrication)
@@ -47,6 +48,7 @@ onMounted(charger)
 
 const ofCode = (o) => (o.produits && o.produits.code_pf) || ''
 const ofDes = (o) => (o.produits && o.produits.designation) || ''
+const ofTaille = (o) => num(o.produits && o.produits.taille_lot) || null
 // Un lot = un OF : on dédoublonne par numéro de lot (cohérent avec « Production par atelier »).
 const ofsLots = computed(() => { const seen = new Set(); const out = []; for (const o of ofs.value) { const k = o.numero_lot ? 'L' + o.numero_lot : 'I' + o.id; if (seen.has(k)) continue; seen.add(k); out.push(o) } return out })
 
@@ -144,10 +146,11 @@ const horsBudget = computed(() => {
     const c = ofCode(o)
     if (refByCode[c]) continue
     const key = c || '(sans code produit)'
-    if (!map[key]) map[key] = { code: key, designation: ofDes(o), lotsMois: 0, lotsAn: 0 }
+    if (!map[key]) map[key] = { code: key, designation: ofDes(o), taille: ofTaille(o), lotsMois: 0, lotsAn: 0 }
     map[key].lotsAn++
     if (ofTermine(o, y, m)) map[key].lotsMois++
     if (!map[key].designation && ofDes(o)) map[key].designation = ofDes(o)
+    if (!map[key].taille && ofTaille(o)) map[key].taille = ofTaille(o)
   }
   return Object.values(map).sort((a, b) => b.lotsAn - a.lotsAn)
 })
@@ -308,19 +311,26 @@ const cumChart = computed(() => {
 
       <section class="panel hb" v-if="horsBudget.length">
         <h3 class="sect">Produits réalisés non intégrés dans l'absorption — {{ annee }}</h3>
+        <div class="tbl-scroll">
         <table class="tbl">
-          <thead><tr><th>Code</th><th>Produit</th><th class="r">Lots {{ MOIS_LONG[mois0] }}</th><th class="r">Lots {{ annee }}</th></tr></thead>
+          <thead><tr><th>Code</th><th>Produit</th><th class="r">Taille de lot (bt)</th><th class="r">Lots PDP 2027</th><th class="r">% d'un lot / budget annuel</th><th class="r">% d'un lot / budget mensuel</th><th class="r">% annuel du produit</th><th class="r">Lots {{ MOIS_LONG[mois0] }}</th><th class="r">Lots {{ annee }}</th></tr></thead>
           <tbody>
             <tr v-for="p in horsBudget" :key="p.code">
               <td class="b">{{ p.code }}</td>
               <td>{{ p.designation || '—' }}</td>
+              <td class="r">{{ p.taille ? fmtB(p.taille) : '—' }}</td>
+              <td class="r hb-vide">—</td>
+              <td class="r hb-vide">—</td>
+              <td class="r hb-vide">—</td>
+              <td class="r hb-vide">—</td>
               <td class="r">{{ p.lotsMois ? fmtB(p.lotsMois) : '—' }}</td>
               <td class="r b">{{ fmtB(p.lotsAn) }}</td>
             </tr>
           </tbody>
-          <tfoot><tr><td class="b" colspan="2">Total hors budget</td><td class="r b">{{ horsBudgetMoisTot ? fmtB(horsBudgetMoisTot) : '—' }}</td><td class="r b">{{ fmtB(horsBudgetAnTot) }}</td></tr></tfoot>
+          <tfoot><tr><td class="b" colspan="7">Total hors budget</td><td class="r b">{{ horsBudgetMoisTot ? fmtB(horsBudgetMoisTot) : '—' }}</td><td class="r b">{{ fmtB(horsBudgetAnTot) }}</td></tr></tfoot>
         </table>
-        <p class="note">Ces produits ont des lots terminés (Livraison Vrac) mais ne figurent pas dans le Budget de transformation 2027 : ils n'ont pas de « part d'un lot » définie, donc leurs lots <strong>ne sont pas comptés</strong> dans le taux d'absorption. Pour les intégrer, ajouter leur ligne (taille de lot, parts annuelle/mensuelle) au budget. Liste indépendante du filtre laboratoire.</p>
+        </div>
+        <p class="note">Ces produits ont des lots terminés (Livraison Vrac) mais ne figurent pas dans le Budget de transformation 2027 : ils n'ont pas de « part d'un lot » définie, donc leurs lots <strong>ne sont pas comptés</strong> dans le taux d'absorption. La <strong>taille de lot</strong> vient de la production ; les colonnes du budget (Lots PDP, parts annuelle/mensuelle, part annuelle du produit) sont vides — ce sont les valeurs <strong>à renseigner dans le Budget 2027</strong> pour les intégrer. Liste indépendante du filtre laboratoire.</p>
       </section>
 
       <p v-else class="muted ok-all">✓ Tous les produits réalisés en {{ annee }} sont intégrés dans le budget de transformation.</p>
@@ -335,6 +345,8 @@ const cumChart = computed(() => {
 .pd-des { color: #94a3b8; font-weight: 600; font-size: 12px; }
 .hb { border-color: #fcd9bd; background: #fff8f3; }
 .hb .sect { color: #c2410c; }
+.hb .tbl-scroll { overflow-x: auto; }
+.hb-vide { color: #cbd5e1; }
 .ok-all { color: #15803d; font-weight: 600; margin: 4px 2px 14px; }
 .muted { color: #94a3b8; font-size: 13px; }
 .flt { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
