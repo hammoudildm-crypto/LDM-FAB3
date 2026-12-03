@@ -20,9 +20,8 @@ const lanceurOuvert = ref(false)
 const navRef = ref(null)
 const themeRef = ref(null)
 const palette = ref(null)
-// Raccourci recherche : Ctrl+K (Windows/Linux) ou ⌘K (Mac). Affichage adapté au système.
-const estMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
-const raccourciRecherche = estMac ? '⌘K' : 'Ctrl K'
+// Libellé affiché sur le bouton de recherche (le raccourci clavier Ctrl+K / ⌘K reste actif).
+const raccourciRecherche = 'OK'
 const openMenu = ref(null)
 const sidebarOpen = ref(false)
 const sidebarMasquee = ref(false)

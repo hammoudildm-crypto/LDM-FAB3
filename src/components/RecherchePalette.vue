@@ -7,8 +7,6 @@ import { peutAcceder, chargerAcces } from '../acces'
 
 const router = useRouter()
 const role = inject('role', null)
-// Touche modificatrice selon le système : Ctrl (Windows/Linux) ou ⌘ (Mac).
-const toucheMod = (typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')) ? '⌘' : 'Ctrl'
 const ouvert = ref(false)
 const q = ref('')
 const sel = ref(0)
@@ -83,7 +81,7 @@ defineExpose({ ouvrir })
           </li>
           <li v-if="!resultats.length" class="pal-vide">Aucun résultat pour « {{ q }} ».</li>
         </ul>
-        <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> naviguer</span><span><kbd>↵</kbd> ouvrir</span><span><kbd>{{ toucheMod }}</kbd><kbd>K</kbd> ouvrir/fermer</span></div>
+        <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> naviguer</span><span><kbd>↵</kbd> ouvrir</span><span><kbd>OK</kbd> ouvrir/fermer</span></div>
       </div>
     </div>
   </teleport>
