@@ -370,6 +370,29 @@ const joursMois = computed(() => {
 const joursAvecData = computed(() => joursMois.value.some(j => j.nb > 0))
 const trsMoyenMois = computed(() => { const a = joursMois.value.filter(j => j.nb > 0); return a.length ? a.reduce((s, j) => s + j.trs, 0) / a.length : 0 })
 
+// Shifts (postes 3×8) non remplis sur le mois en cours, jours déjà terminés.
+// Régime usine : 3×8 du samedi 22:00 au jeudi 22:00 ; week-end (ven–sam) 2×8 06:00–22:00
+// → nuits travaillées : sam, dim, lun, mar, mer ; jeudi nuit et vendredi nuit au repos.
+// Postes attendus par jour de semaine (getDay : 0=dim … 6=sam).
+const POSTES_ATTENDUS_JOUR = [3, 3, 3, 3, 2, 2, 3]
+const shiftsManquants = computed(() => {
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), tdy = now.getDate()
+  const rempli = {}   // jour -> Set(postes saisis), selon les filtres actifs
+  for (const s of postesFiltres.value) {
+    const dt = new Date(s.date)
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo) continue
+    const p = Number(s.poste) || 0; if (!p) continue
+    const d = dt.getDate(); (rempli[d] || (rempli[d] = new Set())).add(p)
+  }
+  let manquants = 0, attendus = 0
+  for (let d = 1; d < tdy; d++) {        // uniquement les jours déjà terminés
+    const att = POSTES_ATTENDUS_JOUR[new Date(y, mo, d).getDay()]
+    attendus += att
+    manquants += Math.max(0, att - (rempli[d] ? rempli[d].size : 0))
+  }
+  return { manquants, attendus, remplis: attendus - manquants }
+})
+
 // Drill-down du Pareto : cliquer un motif déplie les postes qui l'ont généré
 const detailMotif = ref('')
 function toggleDetail(cle) { detailMotif.value = detailMotif.value === cle ? '' : cle }
@@ -726,7 +749,14 @@ async function exporterPPTX() {
         <section class="jour-card">
           <div class="jour-head">
             <h3 class="card-title">TRS journalier — {{ moisEnCoursLabel }}<span v-if="equipFiltre" class="flt"> — {{ equipFiltreCode }}</span><span v-if="produitFiltre" class="flt"> — {{ produitFiltreLabel }}</span></h3>
-            <span v-if="joursAvecData" class="jour-moy">moyenne {{ Math.round(trsMoyenMois * 100) }} %</span>
+            <div class="jour-meta">
+              <span v-if="shiftsManquants.attendus" class="jour-miss" :class="shiftsManquants.manquants ? 'jm-warn' : 'jm-ok'"
+                :title="shiftsManquants.manquants + ' shift(s) sans saisie TRS sur ' + shiftsManquants.attendus + ' attendus (jours déjà terminés du mois). Régime 3×8 en semaine, 2×8 le week-end — jeudi et vendredi nuit au repos.' + (equipFiltre || produitFiltre || deptFiltre ? ' Selon les filtres actifs.' : '')">
+                <template v-if="shiftsManquants.manquants">⚠ {{ shiftsManquants.manquants }} shift{{ shiftsManquants.manquants > 1 ? 's' : '' }} non rempli{{ shiftsManquants.manquants > 1 ? 's' : '' }}</template>
+                <template v-else>✓ tous les shifts remplis</template>
+              </span>
+              <span v-if="joursAvecData" class="jour-moy">moyenne {{ Math.round(trsMoyenMois * 100) }} %</span>
+            </div>
           </div>
           <div v-if="joursAvecData" class="jour-chart">
             <div v-for="j in joursMois" :key="j.jour" class="jc-col" :title="j.nb ? ('Jour ' + j.jour + ' — TRS ' + Math.round(j.trs * 100) + '% · TRS tech. ' + Math.round(j.trsTech * 100) + '% · ' + j.nb + ' poste' + (j.nb > 1 ? 's' : '')) : ('Jour ' + j.jour + ' — aucune saisie')">
@@ -948,6 +978,10 @@ async function exporterPPTX() {
 .jour-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 15px; margin-bottom: 10px; }
 .jour-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .jour-moy { font-size: 12.5px; font-weight: 700; color: #475569; background: #f1f5f9; border-radius: 8px; padding: 4px 11px; white-space: nowrap; }
+.jour-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jour-miss { font-size: 12.5px; font-weight: 700; border-radius: 8px; padding: 4px 11px; white-space: nowrap; cursor: default; }
+.jm-warn { color: #b45309; background: #fff7ed; border: 1px solid #fed7aa; }
+.jm-ok { color: #15803d; background: #f0fdf4; border: 1px solid #bbf7d0; }
 .jour-chart { display: flex; align-items: flex-end; gap: 3px; }
 .jc-col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .jc-val { font-size: 9.5px; font-weight: 800; height: 13px; line-height: 13px; font-variant-numeric: tabular-nums; }
