@@ -270,10 +270,10 @@ const consignesGroupees = computed(() => {
                 <tbody>
                   <tr v-for="e in equipsAffiches" :key="e.id">
                     <td class="pc-eq-nom">{{ e.code }} — {{ e.nom }}</td>
-                    <td><select v-model="etatEquip[e.id].etat" class="pc-eq-etat" :class="'etat-' + etatClass(etatEquip[e.id].etat)"><option value="">—</option><option v-for="s in ETATS" :key="s" :value="s">{{ s }}</option></select></td>
-                    <td><input v-model="etatEquip[e.id].lot" class="pc-in-lot" placeholder="N° lot" /></td>
-                    <td><textarea v-model="etatEquip[e.id].realisees" rows="2" placeholder="Fait…"></textarea></td>
-                    <td><textarea v-model="etatEquip[e.id].aRealiser" rows="2" placeholder="À faire…"></textarea></td>
+                    <td data-label="État"><select v-model="etatEquip[e.id].etat" class="pc-eq-etat" :class="'etat-' + etatClass(etatEquip[e.id].etat)"><option value="">—</option><option v-for="s in ETATS" :key="s" :value="s">{{ s }}</option></select></td>
+                    <td data-label="Lot"><input v-model="etatEquip[e.id].lot" class="pc-in-lot" placeholder="N° lot" /></td>
+                    <td class="pc-td-full" data-label="✅ Tâches réalisées"><textarea v-model="etatEquip[e.id].realisees" rows="2" placeholder="Fait…"></textarea></td>
+                    <td class="pc-td-full" data-label="📋 Tâches à réaliser"><textarea v-model="etatEquip[e.id].aRealiser" rows="2" placeholder="À faire…"></textarea></td>
                   </tr>
                   <tr v-if="!equipsAffiches.length"><td colspan="5" class="pc-muted">Aucun équipement pour ce site.</td></tr>
                 </tbody>
@@ -321,11 +321,11 @@ const consignesGroupees = computed(() => {
               <tbody>
                 <tr v-for="(eq, i) in c.equipements_etat" :key="i">
                   <td class="pc-eq-nom">{{ eq.code }}<span class="pc-eq-full"> — {{ eq.nom }}</span></td>
-                  <td><span class="pc-site" :class="'site-' + (eq.site || 'seche')">{{ siteLabel(eq.site || 'seche') }}</span></td>
-                  <td><span class="pc-etat" :class="'etat-' + etatClass(eq.etat)">{{ eq.etat || '—' }}</span></td>
-                  <td class="mono">{{ eq.lot || '—' }}</td>
-                  <td class="pc-td-txt">{{ eq.realisees || '—' }}</td>
-                  <td class="pc-td-txt">{{ eq.aRealiser || '—' }}</td>
+                  <td data-label="Site"><span class="pc-site" :class="'site-' + (eq.site || 'seche')">{{ siteLabel(eq.site || 'seche') }}</span></td>
+                  <td data-label="État"><span class="pc-etat" :class="'etat-' + etatClass(eq.etat)">{{ eq.etat || '—' }}</span></td>
+                  <td class="mono" data-label="Lot">{{ eq.lot || '—' }}</td>
+                  <td class="pc-td-txt pc-td-full" data-label="✅ Réalisé">{{ eq.realisees || '—' }}</td>
+                  <td class="pc-td-txt pc-td-full" data-label="📋 À réaliser">{{ eq.aRealiser || '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -539,4 +539,53 @@ const consignesGroupees = computed(() => {
 .pc-phase-top .pc-nav-sep { margin: 0; padding: 0; border: none; white-space: nowrap; }
 .pc-phase-top .pc-phase-nav { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
 .pc-phase-top .pc-phase-btn { text-align: center; padding: 6px 12px; white-space: nowrap; }
+
+/* ===== iPhone / téléphone ===== */
+@media (max-width: 560px) {
+  .pc-card { padding: 12px 10px; }
+  .pc-title { font-size: 16px; }
+
+  /* Bandeau relais : sortant / flèche / entrant empilés, compacts */
+  .pc-relay { grid-template-columns: 1fr; }
+  .relay-side.in { text-align: left; }
+  .relay-arrow { flex-direction: row; padding: 5px 12px; gap: 10px; }
+  .relay-arrow svg { width: 26px; height: auto; transform: rotate(90deg); }
+  .pc-summary { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+
+  /* Champs : pleine largeur, 16 px (pas de zoom iOS), date non grisée */
+  .pc-field { font-size: 10px; }
+  .pc-field input, .pc-field select, .pc-pin, .pc-equip-tbl input, .pc-equip-tbl select, .pc-equip-tbl textarea { font-size: 16px; min-height: 40px; min-width: 0; }
+  .pc-field input[type=date] { -webkit-appearance: none; appearance: none; text-align: left; }
+  .pc-grp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pc-grp-row .pc-field { min-width: 0; }
+  .pc-pair .pc-field.pin { flex: 0 0 84px; }
+
+  /* Sites et phases : boutons qui passent à la ligne, rien ne sort de l'écran */
+  .pc-site-btn { font-size: 12px; padding: 8px 4px; }
+  .pc-phase-top { flex-direction: column; align-items: stretch; gap: 6px; }
+  .pc-phase-top .pc-phase-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pc-phase-top .pc-phase-btn { flex: 1 1 auto; font-size: 13px; padding: 8px 10px; }
+
+  /* Tableau des équipements → une fiche par équipement */
+  .pc-equip-wrap { max-height: none; overflow: visible; border: 0; }
+  .pc-equip-tbl, .pc-equip-tbl tbody { display: block; width: 100%; }
+  .pc-equip-tbl thead { display: none; }
+  .pc-equip-tbl tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; margin-bottom: 10px; border: 1px solid #e6e2f4; border-radius: 12px; background: #fff; }
+  .pc-equip-tbl tbody tr:hover td { background: transparent; }
+  .pc-equip-tbl td { display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; min-width: 0; }
+  .pc-equip-tbl td[data-label]::before { content: attr(data-label); font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: .03em; }
+  .pc-equip-tbl td.pc-eq-nom { grid-column: 1 / -1; display: block; white-space: normal; font-size: 14px; color: #0f172a; }
+  .pc-equip-tbl td.pc-td-full { grid-column: 1 / -1; }
+  .pc-equip-tbl td.pc-muted { grid-column: 1 / -1; }
+  .pc-equip-tbl textarea { min-width: 0; }
+  .pc-equip-tbl select, .pc-field select { background-color: #fff; }
+  .pc-equip-tbl.histo { border: 0; }
+  .pc-equip-tbl.histo tbody tr { background: #fafaff; }
+  .pc-eq-full { display: inline; }
+
+  .pc-actions { justify-content: stretch; }
+  .pc-actions .pc-btn { width: 100%; padding: 12px; font-size: 14px; }
+  .pc-cons-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pc-cons-act { display: flex; flex-wrap: wrap; gap: 6px; }
+}
 </style>
