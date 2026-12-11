@@ -591,6 +591,22 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 /* Téléphone : la marge de 22 px de chaque côté ampute plus de 10 % de la largeur utile. */
 @media (max-width: 820px) { main { padding: 10px 8px !important; } }
+
+/* ===== Base responsive mobile — s'applique à toutes les pages ===== */
+@media (max-width: 560px) {
+  main { padding: 10px 7px !important; }
+  /* Grilles d'indicateurs / tuiles : se replient selon la largeur (jamais écrasées) */
+  .kpi-grid, .kpis, .tiles, .mf-grid, .kpi-cards, .pv-kpis, .pe-kpis, .pqr-kpis,
+  .tpm-kpis, .board-kpis, .stat-grid, .stats-grid, .cards-grid {
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)) !important;
+  }
+  /* Formulaires et paires de champs : une seule colonne */
+  .form-grid, .row2, .form-row, .champs-2, .grid-2, .two-col { grid-template-columns: 1fr !important; }
+  /* Barres de filtres / d'actions : retour à la ligne au lieu de déborder */
+  .filtres, .toolbar, .actions-bar, .filter-bar, .barre-filtres { flex-wrap: wrap !important; }
+  /* Titres de page un peu plus compacts */
+  .page-h1, .de-head h1 { font-size: 17px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .online-box { border: 1px solid var(--topbar-border); border-radius: 8px; padding: 8px 10px; }
 .online-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--topbar-text); margin-bottom: 6px; }
