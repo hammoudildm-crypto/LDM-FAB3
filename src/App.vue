@@ -606,6 +606,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .filtres, .toolbar, .actions-bar, .filter-bar, .barre-filtres { flex-wrap: wrap !important; }
   /* Titres de page un peu plus compacts */
   .page-h1, .de-head h1 { font-size: 17px; }
+  /* Tout tableau large devient défilable horizontalement dans son conteneur,
+     au lieu de déborder la page (s'applique à toutes les pages via :has()). */
+  main :has(> table) { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .online-box { border: 1px solid var(--topbar-border); border-radius: 8px; padding: 8px 10px; }
