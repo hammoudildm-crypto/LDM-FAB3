@@ -1511,6 +1511,7 @@ onMounted(async () => {
           </div>
           </div>
             <p class="qual-sub">Détail par atelier</p>
+            <div class="qtbl-wrap">
             <table v-if="qualiteParAtelier.length" class="qual-tbl">
               <thead><tr><th>Atelier</th><th class="qcharge-h">Charge — lots en file</th><th class="qnum">Boîtes</th><th class="qnum">En triage</th><th class="qnum">Avec déviation</th><th class="qnum">Part dév.</th><th class="qnum qcap" title="Capacité annuelle de l'atelier = total planifié de l'année (boîtes)">Cap. annuelle</th><th class="qnum" title="Planifié du mois en cours (boîtes)">Plan du mois</th><th class="qnum" title="Boîtes fabriquées cette année (date de fin de fabrication)">Réalisé année</th><th class="qnum" title="Boîtes fabriquées ce mois">Réalisé mois</th></tr></thead>
               <tbody>
@@ -1630,6 +1631,7 @@ onMounted(async () => {
                 </tr>
               </tfoot>
             </table>
+            </div>
         </section>
         <h3 class="board-h">Fabrication — files par atelier</h3>
         <p class="note">
@@ -2390,4 +2392,39 @@ select:focus, input:focus { outline: none !important; border-color: #06b6d4 !imp
 /* Tuile KPI à valeur texte (ex. atelier le plus chargé) : police réduite */
 .kpi-val.kpi-val-sm { font-size: 12px !important; line-height: 1.2; word-break: break-word; }
 .de-page { zoom: 0.8; }
+
+/* ================= Adaptation mobile / iPhone ================= */
+/* Le grand tableau « Détail par atelier » défile latéralement au lieu de déborder la page. */
+.qtbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.qtbl-wrap .qual-tbl { min-width: 720px; }
+
+@media (max-width: 480px) {
+  /* Taille réelle sur mobile (le zoom 0.8 rendait le texte illisible sur iPhone) */
+  .de-page { zoom: 1; }
+  .qual-box { padding: 11px 10px; margin-bottom: 12px; }
+  .qual-h { font-size: 14px; margin-bottom: 10px; }
+  .qual-sub { font-size: 11px; }
+
+  /* Recherche et filtres sur toute la largeur, empilés */
+  .searchbar { gap: 8px; }
+  .searchbar input[type=text] { flex: 1 1 100%; min-width: 0; width: 100%; max-width: none; font-size: 13px; padding: 8px 11px; }
+  .filtre-chk { font-size: 12px; }
+  .zone-filtre { flex-wrap: wrap; }
+
+  /* Grilles de tuiles et de cartes en une colonne */
+  .prodq-kpis { grid-template-columns: 1fr; }
+  .qual-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .tj-today { grid-template-columns: 1fr; }
+  .file-board { grid-template-columns: 1fr; }
+  .eq-grid { grid-template-columns: 1fr; }
+
+  /* Tableau détail : encadré + défilement horizontal, colonnes lisibles */
+  .qtbl-wrap { border: 1px solid #eef2f6; border-radius: 8px; }
+  .qtbl-wrap .qual-tbl { min-width: 680px; font-size: 12px; }
+  .qtbl-wrap .qual-tbl th, .qtbl-wrap .qual-tbl td { padding: 6px 7px; }
+  .qd-tbl { min-width: 600px; }
+
+  /* En-tête de page : l'année passe sous le titre si besoin */
+  .annee-sel { font-size: 12px; }
+}
 </style>
