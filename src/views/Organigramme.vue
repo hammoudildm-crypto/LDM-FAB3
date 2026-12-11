@@ -95,5 +95,16 @@ onMounted(charger)
 .lg-item i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .empty-card { background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 28px; color: #475569; text-align: center; font-size: 15px; }
 .org-chart { overflow-x: auto; padding: 12px 0 4px; zoom: 0.6; }
-.org-root { display: flex; justify-content: center; list-style: none; padding: 0; margin: 0; min-width: min-content; }
+.org-root { display: flex; justify-content: safe center; list-style: none; padding: 0; margin: 0; min-width: min-content; }
+/* Téléphone : arbre vertical (voir OrgNode), pleine largeur, sans défilement latéral */
+@media (max-width: 560px) {
+  .card { padding: 12px 10px; }
+  .org-toolbar { flex-direction: column; align-items: stretch; }
+  .org-filtre { width: 100%; font-size: 16px; padding: 9px 10px; }
+  .org-legende { gap: 6px 12px; }
+  .org-chart { overflow-x: visible; padding: 4px 0; zoom: 1; }
+  .org-root { display: block; min-width: 0; margin: 0; padding: 0; border-left: 0; }
+  .org-root > :deep(.on-li) { padding-left: 0; }
+  .org-root > :deep(.on-li)::before { display: none !important; }
+}
 </style>

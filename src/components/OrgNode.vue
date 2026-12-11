@@ -126,4 +126,28 @@ ul ul::before { content: ''; position: absolute; top: 0; left: 50%; border-left:
 .on-card:hover .on-acts { opacity: 1; }
 .on-acts button { border: 1px solid #e2e8f0; background: #fff; border-radius: 6px; padding: 2px 5px; cursor: pointer; font-size: 11px; line-height: 1; }
 .on-acts button:hover { background: #f8fafc; border-color: #cbd5e1; }
+
+/* ===== iPhone / téléphone : arbre vertical indenté (lisible sans défilement latéral) ===== */
+@media (max-width: 560px) {
+  ul { display: block; padding: 0 0 0 12px; margin-left: 14px; border-left: 2px solid #d9e0e8; }
+  ul ul::before { display: none; }
+  .on-li { display: block; text-align: left; padding: 8px 0 0 12px; }
+  .on-li::before { display: block !important; content: ''; position: absolute; top: 30px; left: -12px; right: auto; width: 22px; height: 0; border: 0 !important; border-top: 2px solid #d9e0e8 !important; border-radius: 0 !important; }
+  .on-li::after { display: none !important; }
+  .on-zone { padding: 8px 8px 8px 12px; margin-top: 8px; border-radius: 14px; }
+  .on-zone::before { top: 34px; }
+
+  .on-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: center; width: 100%; min-width: 0; height: auto; box-sizing: border-box; padding: 9px 10px 9px 14px; text-align: left; align-content: center; }
+  .on-card::before { top: 0; bottom: 0; right: auto; width: 4px; height: auto; }
+  .on-card:hover { transform: none; }
+  .on-ava { grid-column: 1; grid-row: 1 / span 3; margin: 0; width: 40px; height: 40px; position: relative; }
+  .on-nom, .on-fct, .on-tags, .on-meta { grid-column: 2; max-width: none; }
+  .on-nom { font-size: 14px; white-space: normal; }
+  .on-fct { font-size: 10px; margin-top: 0; }
+  .on-tags { justify-content: flex-start; margin-top: 2px; }
+  .on-anc, .on-ct { font-size: 10px; }
+  .on-meta { white-space: normal; font-size: 10.5px; }
+  .on-fold { position: static; grid-column: 3; grid-row: 1 / span 3; transform: none; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+  .on-acts { opacity: 1; position: static; grid-column: 3; }
+}
 </style>
