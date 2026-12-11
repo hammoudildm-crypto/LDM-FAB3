@@ -1258,23 +1258,23 @@ onMounted(chargerTout)
               <tbody>
                 <tr v-for="n in persListe" :key="n.id">
                   <td class="pt-nom">{{ n.nom }}</td>
-                  <td><span class="pt-st" :class="estParti(n) ? 'st-off' : 'st-on'" :title="n.date_sortie ? ((estParti(n) ? 'Parti le ' : 'Départ prévu le ') + fmtD(n.date_sortie) + (n.motif_sortie ? ' — ' + n.motif_sortie : '')) : ''">{{ estParti(n) ? 'Non actif' : 'Actif' }}</span></td>
-                  <td>{{ n.matricule || '—' }}</td>
-                  <td>{{ n.fonction || '—' }}</td>
-                  <td>{{ n.diplome || '—' }}</td>
-                  <td>{{ nomParent(n) || '—' }}</td>
-                  <td>{{ n.atelier_id || '—' }}</td>
-                  <td>{{ n.equipe || '—' }}</td>
-                  <td>{{ n.equipement || '—' }}</td>
-                  <td>{{ n.machine || '—' }}</td>
-                  <td><span v-if="n.contrat" class="pt-ct" :class="'ct-' + (n.contrat === 'CDI' ? 'cdi' : 'cdd')">{{ n.contrat }}</span><span v-else class="pt-muted">—</span></td>
-                  <td>{{ fmtD(n.date_recrutement) || '—' }}</td>
-                  <td>{{ fmtD(n.fin_essai) || '—' }}</td>
-                  <td>{{ fmtD(n.date_naissance) || '—' }}</td>
-                  <td>{{ n.genre || '—' }}</td>
-                  <td>{{ n.telephone || '—' }}</td>
-                  <td>{{ fmtD(n.date_sortie) || '—' }}</td>
-                  <td>{{ n.motif_sortie || '—' }}</td>
+                  <td data-label="Statut"><span class="pt-st" :class="estParti(n) ? 'st-off' : 'st-on'" :title="n.date_sortie ? ((estParti(n) ? 'Parti le ' : 'Départ prévu le ') + fmtD(n.date_sortie) + (n.motif_sortie ? ' — ' + n.motif_sortie : '')) : ''">{{ estParti(n) ? 'Non actif' : 'Actif' }}</span></td>
+                  <td data-label="Matricule">{{ n.matricule || '—' }}</td>
+                  <td data-label="Fonction">{{ n.fonction || '—' }}</td>
+                  <td data-label="Diplôme">{{ n.diplome || '—' }}</td>
+                  <td data-label="Supérieur">{{ nomParent(n) || '—' }}</td>
+                  <td data-label="Périmètre">{{ n.atelier_id || '—' }}</td>
+                  <td data-label="Équipe">{{ n.equipe || '—' }}</td>
+                  <td data-label="Phase">{{ n.equipement || '—' }}</td>
+                  <td data-label="Équipement">{{ n.machine || '—' }}</td>
+                  <td data-label="Contrat"><span v-if="n.contrat" class="pt-ct" :class="'ct-' + (n.contrat === 'CDI' ? 'cdi' : 'cdd')">{{ n.contrat }}</span><span v-else class="pt-muted">—</span></td>
+                  <td data-label="Recrutement">{{ fmtD(n.date_recrutement) || '—' }}</td>
+                  <td data-label="Fin essai">{{ fmtD(n.fin_essai) || '—' }}</td>
+                  <td data-label="Naissance">{{ fmtD(n.date_naissance) || '—' }}</td>
+                  <td data-label="Genre">{{ n.genre || '—' }}</td>
+                  <td data-label="Téléphone">{{ n.telephone || '—' }}</td>
+                  <td data-label="Sortie">{{ fmtD(n.date_sortie) || '—' }}</td>
+                  <td data-label="Motif">{{ n.motif_sortie || '—' }}</td>
                   <td class="pt-act"><button v-if="peutEditer" @click="orgModifier(n)" title="Modifier">✎</button><button v-if="peutSupprimer" @click="orgSupprimer(n)" title="Supprimer">🗑</button></td>
                 </tr>
               </tbody>
@@ -1606,5 +1606,40 @@ button.link.danger { color: #b91c1c; }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .form-grid .wide { grid-column: span 2; }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* ===== iPhone / téléphone ===== */
+@media (max-width: 560px) {
+  /* Formulaire : 2 colonnes régulières, dates qui ne débordent plus (largeur propre iOS) */
+  .of-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .of-col { min-width: 0; }
+  .of-col input, .of-col select { font-size: 16px; min-height: 42px; min-width: 0; max-width: 100%; }
+  .of-col input[type=date] { -webkit-appearance: none; appearance: none; text-align: left; display: block; }
+  .org-actions { display: flex; flex-direction: column; gap: 8px; }
+  .org-actions .btn { width: 100%; padding: 12px; }
+
+  /* Recherche et filtres */
+  .pers-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pers-search { grid-column: 1 / -1; min-width: 0; font-size: 16px; }
+  .pers-bar .org-filtre { width: 100%; min-width: 0; font-size: 16px; }
+  .pers-count { grid-column: 1 / -1; }
+
+  /* Liste du personnel → une fiche par personne (seuls les champs renseignés comptent) */
+  .pers-tablewrap { max-height: none; min-height: 0; overflow: visible; border: 0; }
+  .pers-table, .pers-table tbody { display: block; width: 100%; }
+  .pers-table thead { display: none; }
+  .pers-table tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+  .pers-table tbody td, .pers-table tbody td:first-child { position: static; display: flex; flex-direction: column; padding: 0; border: 0; background: transparent !important; box-shadow: none; white-space: normal; min-width: 0; font-size: 13.5px; }
+  .pers-table tbody td { align-items: flex-start; }
+  .of-col .add-sel { font-size: 16px; }
+  .pers-table td[data-label]::before { content: attr(data-label); font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: .03em; }
+  .pers-table td.pt-nom { grid-column: 1 / -1; font-size: 15px; font-weight: 800; color: #0f172a; padding-right: 64px; }
+  .pers-table td[data-label="Statut"] { grid-row: 2; }
+  .pers-table td.pt-act { position: absolute; display: flex; flex-direction: row; gap: 4px; }
+  .pers-table tbody tr { position: relative; }
+  /* Fiche compacte : l'essentiel visible ; le détail complet s'ouvre avec ✎ */
+  .pers-table td[data-label="Diplôme"], .pers-table td[data-label="Supérieur"], .pers-table td[data-label="Phase"], .pers-table td[data-label="Équipement"], .pers-table td[data-label="Fin essai"], .pers-table td[data-label="Naissance"], .pers-table td[data-label="Genre"], .pers-table td[data-label="Sortie"], .pers-table td[data-label="Motif"] { display: none; }
+  .pers-table td.pt-act { top: 8px; right: 8px; }
+  .pers-table td.pt-act button { font-size: 18px; padding: 4px 8px; }
 }
 </style>
