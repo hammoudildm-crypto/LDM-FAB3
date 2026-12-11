@@ -673,7 +673,7 @@ const qualiteParAtelier = computed(() => {
       if (l.triage || l.triageCond) tri++
       if (l.deviation || l.deviationCond) devLots.push({ id: l.id, lot: l.lot, code: l.code, desig: l.desig, deviation: !!l.deviation, deviationCond: !!l.deviationCond, pk })
     }
-    const allLots = [...attente.map(l => lotMini(l, 'attente', pk)), ...cours.map(l => lotMini(l, 'en cours', pk))]
+    const allLots = [...cours.map(l => lotMini(l, 'en cours', pk)), ...attente.map(l => lotMini(l, 'attente', pk))]
     const holdOver = allLots.filter(l => { const j = joursNum(l.datePrec); return l.holdJ && j != null && j > l.holdJ }).length
     const bts = (arr) => arr.reduce((n, l) => n + (Number(l.boites) || 0), 0)
     return { tot: attente.length + cours.length, att: attente.length, enc: cours.length,
