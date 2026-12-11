@@ -1520,22 +1520,22 @@ onMounted(async () => {
                     <td class="q-at">
                       <span v-if="r.tot" class="q-caret">{{ atelierOuvert === r.label ? '▾' : '▸' }}</span>{{ r.label }}<span v-if="r.holdOver" class="hold-pill" title="Lots dépassant le holding time de stockage">⚠ {{ r.holdOver }} dépass.</span>
                     </td>
-                    <td>
+                    <td data-label="Charge">
                       <div class="q-charge">
                         <div class="qc-bar"><div class="qc-fill" :style="{ width: r.pct + '%' }"></div></div>
                         <span class="qc-val">{{ fmt(r.tot) }}<span v-if="r.att" class="qc-att"> · {{ r.att }} att.</span><span v-if="r.enc" class="qc-enc"> · {{ r.enc }} en cours</span></span>
                       </div>
                     </td>
-                    <td class="qnum q-bts" :title="fmt(r.btsAtt) + ' bts en attente · ' + fmt(r.btsEnc) + ' bts en cours'">{{ fmt(r.bts) }} <span class="unit">bts</span></td>
-                    <td class="qnum" :class="{ 'q-warn': r.tri > 0 }">{{ r.tri || '—' }}</td>
-                    <td class="qnum" :class="{ 'q-bad': r.dev > 0, 'q-clic': r.dev > 0 }" @click.stop="toggleDev(r.label, r.dev)" :title="r.dev ? 'Voir les lots en déviation' : ''">
+                    <td data-label="Boîtes" class="qnum q-bts" :title="fmt(r.btsAtt) + ' bts en attente · ' + fmt(r.btsEnc) + ' bts en cours'">{{ fmt(r.bts) }} <span class="unit">bts</span></td>
+                    <td data-label="En triage" class="qnum" :class="{ 'q-warn': r.tri > 0 }">{{ r.tri || '—' }}</td>
+                    <td data-label="Avec déviation" class="qnum" :class="{ 'q-bad': r.dev > 0, 'q-clic': r.dev > 0 }" @click.stop="toggleDev(r.label, r.dev)" :title="r.dev ? 'Voir les lots en déviation' : ''">
                       {{ r.dev || '—' }}<span v-if="r.dev" class="q-caret">{{ devOuvert === r.label ? '▾' : '▸' }}</span>
                     </td>
-                    <td class="qnum" :class="{ 'q-bad': r.pctDev >= 20 }">{{ r.pctDev }}%</td>
-                    <td class="qnum qcap qcap-v">{{ r.cap.annuel ? fmt(r.cap.annuel) : '—' }}</td>
-                    <td class="qnum">{{ r.cap.planMois ? fmt(r.cap.planMois) : '—' }}</td>
-                    <td class="qnum">{{ r.cap.realAn ? fmt(r.cap.realAn) : '—' }}</td>
-                    <td class="qnum">{{ r.cap.realMois ? fmt(r.cap.realMois) : '—' }}</td>
+                    <td data-label="Part dév." class="qnum" :class="{ 'q-bad': r.pctDev >= 20 }">{{ r.pctDev }}%</td>
+                    <td data-label="Cap. annuelle" class="qnum qcap qcap-v">{{ r.cap.annuel ? fmt(r.cap.annuel) : '—' }}</td>
+                    <td data-label="Plan du mois" class="qnum">{{ r.cap.planMois ? fmt(r.cap.planMois) : '—' }}</td>
+                    <td data-label="Réalisé année" class="qnum">{{ r.cap.realAn ? fmt(r.cap.realAn) : '—' }}</td>
+                    <td data-label="Réalisé mois" class="qnum">{{ r.cap.realMois ? fmt(r.cap.realMois) : '—' }}</td>
                   </tr>
                   <tr v-if="atelierOuvert === r.label" class="q-detail q-detail-at">
                     <td colspan="10">
@@ -1599,17 +1599,17 @@ onMounted(async () => {
               <tfoot>
                 <tr class="q-tot">
                   <td class="q-at">Total</td>
-                  <td class="qc-tot">{{ fmt(qualiteTotaux.tot) }}<span v-if="qualiteTotaux.att" class="qc-att"> · {{ qualiteTotaux.att }} att.</span><span v-if="qualiteTotaux.enc" class="qc-enc"> · {{ qualiteTotaux.enc }} en cours</span></td>
-                  <td class="qnum q-bts">{{ fmt(qualiteTotaux.bts) }} <span class="unit">bts</span></td>
-                  <td class="qnum">{{ qualiteTotaux.tri || '—' }}</td>
-                  <td class="qnum" :class="{ 'q-clic': qualiteTotaux.dev > 0 }" @click="toggleDev('__tous__', qualiteTotaux.dev)" :title="qualiteTotaux.dev ? 'Voir tous les lots en déviation' : ''">
+                  <td data-label="Charge" class="qc-tot">{{ fmt(qualiteTotaux.tot) }}<span v-if="qualiteTotaux.att" class="qc-att"> · {{ qualiteTotaux.att }} att.</span><span v-if="qualiteTotaux.enc" class="qc-enc"> · {{ qualiteTotaux.enc }} en cours</span></td>
+                  <td data-label="Boîtes" class="qnum q-bts">{{ fmt(qualiteTotaux.bts) }} <span class="unit">bts</span></td>
+                  <td data-label="En triage" class="qnum">{{ qualiteTotaux.tri || '—' }}</td>
+                  <td data-label="Avec déviation" class="qnum" :class="{ 'q-clic': qualiteTotaux.dev > 0 }" @click="toggleDev('__tous__', qualiteTotaux.dev)" :title="qualiteTotaux.dev ? 'Voir tous les lots en déviation' : ''">
                     {{ qualiteTotaux.dev || '—' }}<span v-if="qualiteTotaux.dev" class="q-caret">{{ devOuvert === '__tous__' ? '▾' : '▸' }}</span>
                   </td>
-                  <td class="qnum">{{ qualiteTotaux.pctDev }}%</td>
-                  <td class="qnum qcap qcap-v" title="Total usine — plan annuel (sans double compte entre phases)">{{ fmt(capaTotaux.planAn) }}</td>
-                  <td class="qnum" title="Total usine — plan du mois">{{ fmt(capaTotaux.planMois) }}</td>
-                  <td class="qnum" title="Total usine — réalisé année">{{ fmt(capaTotaux.realAn) }}</td>
-                  <td class="qnum" title="Total usine — réalisé mois">{{ fmt(capaTotaux.realMois) }}</td>
+                  <td data-label="Part dév." class="qnum">{{ qualiteTotaux.pctDev }}%</td>
+                  <td data-label="Cap. annuelle" class="qnum qcap qcap-v" title="Total usine — plan annuel (sans double compte entre phases)">{{ fmt(capaTotaux.planAn) }}</td>
+                  <td data-label="Plan du mois" class="qnum" title="Total usine — plan du mois">{{ fmt(capaTotaux.planMois) }}</td>
+                  <td data-label="Réalisé année" class="qnum" title="Total usine — réalisé année">{{ fmt(capaTotaux.realAn) }}</td>
+                  <td data-label="Réalisé mois" class="qnum" title="Total usine — réalisé mois">{{ fmt(capaTotaux.realMois) }}</td>
                 </tr>
                 <tr v-if="devOuvert === '__tous__'" class="q-detail">
                   <td colspan="10">
@@ -2418,11 +2418,31 @@ select:focus, input:focus { outline: none !important; border-color: #06b6d4 !imp
   .file-board { grid-template-columns: 1fr; }
   .eq-grid { grid-template-columns: 1fr; }
 
-  /* Tableau détail : encadré + défilement horizontal, colonnes lisibles */
-  .qtbl-wrap { border: 1px solid #eef2f6; border-radius: 8px; }
-  .qtbl-wrap .qual-tbl { min-width: 680px; font-size: 12px; }
-  .qtbl-wrap .qual-tbl th, .qtbl-wrap .qual-tbl td { padding: 6px 7px; }
-  .qd-tbl { min-width: 600px; }
+  /* Tableau « Détail par atelier » → fiches empilées (une carte par atelier) */
+  .qtbl-wrap { overflow-x: visible; border: 0; }
+  .qtbl-wrap .qual-tbl { min-width: 0; display: block; font-size: 13px; }
+  .qual-tbl thead { display: none; }
+  .qual-tbl tbody { display: block; }
+
+  /* chaque ligne atelier (et la ligne Total) = une carte ; les lignes de détail restent pleine largeur */
+  .qual-tbl tbody tr:not(.q-detail) { display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 10px 13px; margin-bottom: 10px; }
+  .qual-tbl tbody tr.q-tot { background: #f8fafc; border-color: #cbd5e1; }
+  .qual-tbl tbody tr.q-row-open { border-color: #67e8f9; box-shadow: 0 0 0 3px #cffafe; }
+
+  /* cellules : libellé de colonne à gauche, valeur à droite */
+  .qual-tbl tbody tr:not(.q-detail) > td { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; border: 0 !important; text-align: right; white-space: normal; }
+  .qual-tbl tbody tr:not(.q-detail) > td::before { content: attr(data-label); flex: 0 0 auto; margin-right: auto; text-align: left; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
+  /* en-tête de carte = nom de l'atelier */
+  .qual-tbl tbody tr:not(.q-detail) > td.q-at { display: flex; justify-content: flex-start; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #0f172a; padding: 0 0 8px; margin-bottom: 6px; border-bottom: 1px solid #f1f5f9 !important; }
+  .qual-tbl tbody tr:not(.q-detail) > td.q-at::before { content: none; }
+  /* cellule charge (barre) : libellé au-dessus, barre + valeur dessous */
+  .qual-tbl tbody tr:not(.q-detail) > td[data-label="Charge"] { flex-direction: column; align-items: stretch; text-align: left; }
+  .qual-tbl tbody tr:not(.q-detail) > td[data-label="Charge"] .q-charge { margin-top: 4px; }
+
+  /* lignes de détail (lots / déviations) : bloc pleine largeur, sous-tableau à défilement horizontal */
+  .qual-tbl tbody tr.q-detail { display: block; margin: -4px 0 10px; }
+  .qual-tbl tbody tr.q-detail > td { display: block; padding: 0; border: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .qual-tbl tbody tr.q-detail .qd-tbl { min-width: 520px; }
 
   /* En-tête de page : l'année passe sous le titre si besoin */
   .annee-sel { font-size: 12px; }
