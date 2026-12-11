@@ -552,4 +552,29 @@ const recapGroupes = computed(() => groupes.value.map(g => {
 .cad-sp.ph-pesee { border-left-color: #64748b; } .cad-sp.ph-granulation { border-left-color: #0d9488; } .cad-sp.ph-melange { border-left-color: #2563eb; }
 .cad-sp.ph-compression { border-left-color: #7c3aed; } .cad-sp.ph-remplissage { border-left-color: #4f46e5; } .cad-sp.ph-pelliculage { border-left-color: #d97706; } .cad-sp.ph-conditionnement { border-left-color: #16a34a; }
 .cad-tous { font-size: 12px; color: #475569; display: inline-flex; align-items: center; gap: 5px; }
+
+/* ===== iPhone / téléphone ===== */
+@media (max-width: 560px) {
+  .cad-tabs { flex-wrap: wrap; gap: 6px; }
+  .cad-tabs button { flex: 1 1 auto; padding: 9px 10px; font-size: 13px; }
+  .cad-sous { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .cad-sp { width: 100%; box-sizing: border-box; padding: 6px 10px; }
+
+  /* En-tête : recherche et équipement en pleine largeur, champ blanc (iOS grisait la recherche) */
+  .mat-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .prod-search-big, .eq-select { max-width: none; min-width: 0; width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px 12px; background-color: #fff; -webkit-appearance: none; appearance: none; }
+  .eq-select { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; border: 1px solid #cbd5e1; border-radius: 9px; }
+  .cad-tous { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+  .mat-count { font-size: 12px; }
+
+  /* Matrice : colonne produit étroite (texte sur 2 lignes) pour voir les équipements */
+  .mat-scroll { max-height: 70vh; -webkit-overflow-scrolling: touch; }
+  .mat-table th, .mat-table td { padding: 6px 7px; }
+  .mat-corner, .mat-prod { width: 118px; min-width: 118px; max-width: 118px; white-space: normal; box-shadow: 1px 0 0 #e2e8f0; }
+  .mat-code { font-size: 11.5px; word-break: break-all; }
+  .mat-des { font-size: 10.5px; line-height: 1.25; white-space: normal; }
+  .mat-col, .mat-col2 { min-width: 76px; max-width: 96px; white-space: normal; font-size: 11.5px; line-height: 1.2; }
+  .mat-cell { padding: 3px 3px; }
+  .mat-in { width: 64px; font-size: 16px; padding: 6px 5px; }
+}
 </style>
