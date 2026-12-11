@@ -476,7 +476,7 @@ function exporterShiftsCSV() {
   .rs-rech { grid-column: 1 / -1; min-width: 0; width: 100%; box-sizing: border-box; font-size: 16px; }
   .rn-cols { grid-template-columns: 1fr; }
   .rn-col { border-right: 0; }
-  .rn-col-vide.sh-J, .rn-col-vide.sh-\\? { display: none; }
+  .rn-col-vide.sh-J, .rn-col-vide.sh-\? { display: none; }
   .rn-col-vide { padding-bottom: 4px; }
   .rn-col-vide .rn-col-h { margin-bottom: 0; }
   .rn-col-vide .rn-vide { display: none; }
