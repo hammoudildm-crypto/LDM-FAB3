@@ -3174,4 +3174,49 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .pe-semtag.cour { color: #0f766e; background: #ccfbf1; }
 .pe-wk-cour.on { background: #ccfbf1 !important; color: #0f766e !important; }
 .p-semcour { width: 100%; background: #ccfbf1 !important; color: #0f766e !important; border-color: #5eead4 !important; font-weight: 800 !important; }
+
+/* ===== iPhone / téléphone ===== */
+/* Cases à cocher : case à gauche du libellé (la règle colonne des paramètres l'écrasait) */
+.params-side .p-grp label.chk-inline, .params-side .p-grp label.chk { flex-direction: row; align-items: center; gap: 8px; }
+.params-side .p-grp label.chk-inline input, .params-side .p-grp label.chk input { width: 18px; height: 18px; flex: none; }
+@media (max-width: 560px) {
+  .pe-head h1 { font-size: 17px; }
+  .pe-head-btns { flex-wrap: wrap; gap: 6px; width: 100%; }
+  .pe-head-btns .pe-pdf-btn, .pe-head-btns .pe-pres-btn { flex: 1 1 auto; }
+  .pe-clean-notice { font-size: 12px; }
+  .legende { gap: 6px 12px; }
+  .lg-prods { gap: 5px; }
+  .lg-prod { max-width: 100%; white-space: normal; text-align: left; }
+
+  /* Synthèse : indicateurs en 3 colonnes régulières */
+  .synth-head { flex-direction: column; align-items: flex-start; }
+  .recap-grid { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin-top: 8px; }
+  .rc { min-width: 0; }
+  .rc-v { font-size: 16px; }
+  .rc-l { font-size: 10px; line-height: 1.25; }
+  .synth-tgl { text-align: left; line-height: 1.4; }
+
+  /* Panneau de paramètres : grille 2 colonnes compacte, champs blancs (plus de gris iOS) */
+  .params-side { display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; width: 100% !important; box-sizing: border-box; }
+  .params-side .p-grp { width: auto; min-width: 0; }
+  .params-side .p-grp:has(.dep-row), .params-side .p-grp:has(.vue-btns), .params-side .p-sync,
+  .params-side .regle-off, .params-side .p-grp:has(input[type=range]), .params-side .p-grp:has(.p-semcour) { grid-column: 1 / -1; }
+  .params-side .p-semcour { width: 100%; }
+  .params-side .dep-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .params-side .dep-row input[type=date] { grid-column: 1 / -1; }
+  .params-side .dep-row .dep-h, .params-side .dep-row .vue-btn { width: 100% !important; max-width: none; min-height: 40px; }
+  .params-side .p-grp input, .params-side .p-grp select { font-size: 16px; padding: 7px 9px; min-height: 40px; background-color: #fff; -webkit-appearance: none; appearance: none; text-align: left; }
+  .params-side .p-grp input[type=range] { -webkit-appearance: auto; appearance: auto; min-height: 0; padding: 0; }
+  .params-side .p-grp input[type=checkbox] { -webkit-appearance: auto; appearance: auto; min-height: 0; padding: 0; }
+  .params-side .p-grp select { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
+  .params-side .vue-btns .vue-btn { font-size: 13px; padding: 8px 4px; }
+  .params-side .vue-btn { font-size: 13px; padding: 8px 10px; }
+  .params-side .p-grp label.chk-inline { font-size: 13px; }
+  .p-sync-r { font-size: 11.5px; }
+
+  /* Gantt : hauteur adaptée au téléphone, défilement tactile */
+  .gantt { max-height: 75vh; min-height: 0; -webkit-overflow-scrolling: touch; }
+  .pe-body .gantt-card { min-height: 0; }
+  .pe-gantt-wrap { width: 100%; min-width: 0; }
+}
 </style>
