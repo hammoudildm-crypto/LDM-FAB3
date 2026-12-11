@@ -610,7 +610,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .form-grid > *, .row2 > *, .form-row > *, .champs-2 > *, .grid-2 > *, .two-col > * { grid-column: 1 / -1 !important; min-width: 0; }
   .form-grid input, .form-grid select, .form-grid textarea { max-width: 100%; box-sizing: border-box; }
   /* Barres de filtres / d'actions : retour à la ligne au lieu de déborder */
-  .filtres, .toolbar, .actions-bar, .filter-bar, .barre-filtres { flex-wrap: wrap !important; }
+  .filtres, .toolbar, .actions-bar, .filter-bar, .barre-filtres,
+  main [class*="toolbar"], main [class*="filtres"], main [class*="filters"] { flex-wrap: wrap !important; }
+  main select { max-width: 100%; }
   /* Titres de page un peu plus compacts */
   .page-h1, .de-head h1 { font-size: 17px; }
   /* Tout tableau large devient défilable horizontalement dans son conteneur,

@@ -273,11 +273,11 @@ function statutCls(s) { return s === 'Terminé' ? 's-ok' : s === 'En cours' ? 's
 .kz-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .kz-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569; }
 .kz-grid .kz-wide { grid-column: 1 / -1; }
-.kz-grid input, .kz-grid select, .kz-grid textarea { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; color: #0f172a; }
+.kz-grid input, .kz-grid select, .kz-grid textarea { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; color: #0f172a; background-color: #fff; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .kz-acts { margin-top: 14px; display: flex; gap: 8px; }
 .kz-btn { background: #e11d48; color: #fff; border: 0; border-radius: 9px; padding: 9px 16px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .kz-btn.ghost { background: #f1f5f9; color: #334155; }
-.kz-toolbar { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.kz-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
 .kz-chk { font-size: 13px; color: #475569; display: flex; align-items: center; gap: 6px; }
 .kz-count { color: #94a3b8; font-size: 12.5px; font-weight: 600; margin-left: auto; }
 .kz-filtre { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 12.5px; color: #334155; background: #fff; }
@@ -331,5 +331,23 @@ function statutCls(s) { return s === 'Terminé' ? 's-ok' : s === 'En cours' ? 's
 .kz-mini:hover { background: #f8fafc; }
 .kz-col-empty { text-align: center; color: #cbd5e1; padding: 14px; font-size: 13px; }
 @media (max-width: 900px) { .kz-grid { grid-template-columns: repeat(2, 1fr); } .kz-board { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 560px) { .kz-board { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .kz-board { grid-template-columns: 1fr; }
+  /* iPhone : formulaire sur une colonne, champs pleine largeur (16 px : pas de zoom auto au focus) */
+  .kz-form { padding: 14px 12px; }
+  .kz-grid { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .kz-grid > * { grid-column: 1 / -1; min-width: 0; }
+  .kz-grid input, .kz-grid select, .kz-grid textarea { width: 100%; font-size: 16px; min-height: 42px; }
+  .kz-grid input[type="date"] { -webkit-appearance: none; appearance: none; text-align: left; }
+  .kz-acts { flex-direction: column; }
+  .kz-btn { width: 100%; padding: 12px; font-size: 15px; }
+  /* Filtres : ne débordent plus à droite (c'est ce qui décalait toute la page) */
+  .kz-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kz-chk { grid-column: 1 / -1; font-size: 14px; }
+  .kz-filtre { width: 100%; min-width: 0; font-size: 16px; padding: 8px 10px; background-color: #fff; }
+  .kz-count { margin-left: 0; align-self: center; text-align: right; }
+  .kz-kpis { grid-template-columns: repeat(2, 1fr); }
+  .kz-breaks { grid-template-columns: 1fr; }
+  .kz-mini { padding: 6px 10px; font-size: 13px; }
+}
 </style>
