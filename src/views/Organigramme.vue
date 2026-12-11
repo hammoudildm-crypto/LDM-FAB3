@@ -135,6 +135,60 @@ function basculerEq(eq) { if (eqOuverts.has(eq)) eqOuverts.delete(eq); else eqOu
 const eqVisible = (eq) => toutReplie.value ? eqOuverts.has(eq) : !eqOuverts.has(eq)
 function toutBasculer(replier) { toutReplie.value = replier; eqOuverts.clear() }
 
+
+// ---- Vue nominative : qui est sur quel équipement, à quel shift ----
+const vueRs = ref('chiffres')
+try { if (localStorage.getItem('ldmfab-org-vuers') === 'nominative') vueRs.value = 'nominative' } catch (e) { /* ignore */ }
+watch(vueRs, v => { try { localStorage.setItem('ldmfab-org-vuers', v) } catch (e) { /* ignore */ } })
+const rechNom = ref('')
+const COUL_POSTE = { manager: '#6366f1', responsable: '#7c3aed', superviseur: '#0d9488', 'chef de ligne': '#0284c7', operateur: '#475569', "agent d'hygiene": '#d97706' }
+const coulPoste = (f) => COUL_POSTE[normOrg(f)] || '#0f766e'
+const nominative = computed(() => {
+  const q = normOrg(rechNom.value)
+  const eqs = new Map()
+  for (const n of orgNodesAffiches.value) {
+    const machines = (n.machine || '').split(',').map(x => x.trim()).filter(Boolean)
+    const sh = shiftDe(n.equipe)
+    const pers = { id: n.id, nom: n.nom, fonction: (n.fonction || '').trim(), matricule: n.matricule || '', equipe: (n.equipe || '').trim(), telephone: n.telephone || '',
+      trouve: !!q && (normOrg(n.nom).includes(q) || normOrg(n.matricule).includes(q) || normOrg(n.fonction).includes(q)) }
+    for (const m of (machines.length ? machines : [SANS_EQ])) {
+      if (!eqs.has(m)) eqs.set(m, {})
+      const g = eqs.get(m); (g[sh] = g[sh] || []).push(pers)
+    }
+  }
+  const tri = (a, b) => rangPoste(a.fonction) - rangPoste(b.fonction) || (a.nom || '').localeCompare(b.nom || '', 'fr')
+  return [...eqs.entries()]
+    .map(([eq, parShift]) => { for (const k in parShift) parShift[k].sort(tri); return { eq, parShift, total: Object.values(parShift).reduce((t, l) => t + l.length, 0), trouve: Object.values(parShift).some(l => l.some(x => x.trouve)) } })
+    .filter(g => !q || g.trouve)
+    .sort((a, b) => (a.eq === SANS_EQ) - (b.eq === SANS_EQ) || a.eq.localeCompare(b.eq, 'fr'))
+})
+function exporterNominatifCSV() {
+  const lignesCsv = [['Équipement', 'Shift', 'Horaire', 'Poste', 'Nom', 'Matricule', 'Équipe (fiche)', 'Téléphone']]
+  for (const g of nominative.value) for (const c of colonnes.value) for (const x of (g.parShift[c.k] || [])) {
+    lignesCsv.push([g.eq, c.l, c.h, x.fonction, x.nom, x.matricule, x.equipe, x.telephone])
+  }
+  const csv = lignesCsv.map(l => l.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
+  a.download = 'repartition_nominative_' + new Date().toISOString().slice(0, 10) + '.csv'
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+const rnEl = ref(null)
+function imprimerNominatif() {
+  if (!rnEl.value) return
+  const w = window.open('', '_blank'); if (!w) return
+  const perim = orgPerimFiltre.value || 'Tous les périmètres'
+  const cols = colonnes.value
+  let html = ''
+  for (const g of nominative.value) {
+    html += '<h2>' + g.eq + ' <small>(' + g.total + ' pers.)</small></h2><table><thead><tr>' + cols.map(c => '<th>' + c.l + '<br><small>' + c.h + '</small></th>').join('') + '</tr></thead><tbody><tr>'
+    html += cols.map(c => '<td>' + ((g.parShift[c.k] || []).map(x => '<div class="p"><b>' + x.nom + '</b><br><small>' + (x.fonction || '') + (x.matricule ? ' · ' + x.matricule : '') + '</small></div>').join('') || '—') + '</td>').join('')
+    html += '</tr></tbody></table>'
+  }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Répartition nominative par shift</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:14px;color:#0f172a}h1{font-size:17px;color:#0f766e;margin:0}.sub{color:#64748b;margin:2px 0 12px}h2{font-size:12.5px;margin:14px 0 4px;border-left:4px solid #0f766e;padding-left:7px}h2 small{color:#64748b;font-weight:400}table{width:100%;border-collapse:collapse;table-layout:fixed;page-break-inside:avoid}th{background:#f0fdfa;color:#0f766e;font-size:10.5px;padding:4px;border:1px solid #cbd5e1}td{vertical-align:top;border:1px solid #e2e8f0;padding:4px}.p{padding:2px 0;border-bottom:1px dotted #e2e8f0}small{color:#64748b}@page{size:A4 landscape;margin:10mm}</style></head><body><h1>Répartition nominative du personnel par shift</h1><div class="sub">' + perim + ' — édité le ' + new Date().toLocaleString('fr-FR') + '</div>' + html + '</body></html>')
+  w.document.close(); setTimeout(() => w.print(), 300)
+}
 function exporterShiftsCSV() {
   const cols = colonnes.value
   const lignesCsv = [['Équipement', 'Poste', ...cols.map(c => c.l + ' (' + c.h + ')'), 'Total', ...cols.map(c => 'Noms ' + c.l)]]
@@ -181,11 +235,22 @@ function exporterShiftsCSV() {
     <section v-else class="card">
       <div class="rs-toolbar">
         <select v-model="orgPerimFiltre" class="org-filtre"><option value="">Tous les périmètres</option><option v-for="pe in PERIMETRES" :key="pe" :value="pe">{{ pe }}</option></select>
-        <label class="rs-chk"><input type="checkbox" v-model="afficherNoms" /> Afficher les noms</label>
+        <div class="rs-vue">
+          <button type="button" :class="{ on: vueRs === 'chiffres' }" @click="vueRs = 'chiffres'">🔢 Effectifs</button>
+          <button type="button" :class="{ on: vueRs === 'nominative' }" @click="vueRs = 'nominative'">👤 Nominative</button>
+        </div>
+        <label v-if="vueRs === 'chiffres'" class="rs-chk"><input type="checkbox" v-model="afficherNoms" /> Afficher les noms</label>
+        <input v-else v-model="rechNom" type="search" class="rs-rech" placeholder="Chercher une personne, un matricule, un poste…" />
         <span class="rs-sp"></span>
-        <button type="button" class="rs-btn" @click="toutBasculer(false)">Tout déplier</button>
-        <button type="button" class="rs-btn" @click="toutBasculer(true)">Tout replier</button>
-        <button type="button" class="rs-btn rs-exp" @click="exporterShiftsCSV" :disabled="!repartition.length">Exporter CSV</button>
+        <template v-if="vueRs === 'chiffres'">
+          <button type="button" class="rs-btn" @click="toutBasculer(false)">Tout déplier</button>
+          <button type="button" class="rs-btn" @click="toutBasculer(true)">Tout replier</button>
+          <button type="button" class="rs-btn rs-exp" @click="exporterShiftsCSV" :disabled="!repartition.length">Exporter CSV</button>
+        </template>
+        <template v-else>
+          <button type="button" class="rs-btn" @click="imprimerNominatif">🖨 Imprimer</button>
+          <button type="button" class="rs-btn rs-exp" @click="exporterNominatifCSV" :disabled="!nominative.length">Exporter CSV</button>
+        </template>
       </div>
 
       <div class="rs-kpis">
@@ -215,8 +280,26 @@ function exporterShiftsCSV() {
         </div>
       </div>
 
-      <div v-if="!repartition.length" class="empty-card">Aucune personne à répartir. Renseigne la fonction, l'équipe et l'équipement des personnes depuis la page <strong>Effectifs</strong>.</div>
-      <div v-else class="rs-scroll">
+      <!-- Vue nominative : une carte par équipement, une colonne par shift -->
+      <div v-if="vueRs === 'nominative'" class="rn-wrap" ref="rnEl">
+        <div v-if="!nominative.length" class="empty-card">{{ rechNom ? 'Aucune personne ne correspond à « ' + rechNom + ' ».' : 'Aucune personne à répartir.' }}</div>
+        <div v-for="g in nominative" :key="g.eq" class="rn-eq" :class="{ sans: g.eq === SANS_EQ }">
+          <div class="rn-eq-h">🔧 {{ g.eq }}<span class="rn-eq-n">{{ g.total }} pers.</span></div>
+          <div class="rn-cols" :style="{ '--n': colonnes.length }">
+            <div v-for="c in colonnes" :key="c.k" class="rn-col" :class="['sh-' + c.k, { 'rn-col-vide': !(g.parShift[c.k] || []).length }]">
+              <div class="rn-col-h">{{ c.l }} <small>{{ c.h }}</small><span class="rn-col-n">{{ (g.parShift[c.k] || []).length }}</span></div>
+              <div v-if="!(g.parShift[c.k] || []).length" class="rn-vide">—</div>
+              <div v-for="x in (g.parShift[c.k] || [])" :key="x.id" class="rn-p" :class="{ trouve: x.trouve }" :style="{ '--c': coulPoste(x.fonction) }">
+                <span class="rn-nom">{{ x.nom }}</span>
+                <span class="rn-meta"><b>{{ x.fonction || 'Fonction ?' }}</b><template v-if="x.matricule"> · {{ x.matricule }}</template></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="!repartition.length" class="empty-card">Aucune personne à répartir. Renseigne la fonction, l'équipe et l'équipement des personnes depuis la page <strong>Effectifs</strong>.</div>
+      <div v-else-if="vueRs === 'chiffres'" class="rs-scroll">
         <table class="rs-tbl">
           <thead>
             <tr>
@@ -357,5 +440,47 @@ function exporterShiftsCSV() {
   .rs-c1 { min-width: 118px; max-width: 132px; white-space: normal; }
   .rs-poste td.rs-c1 { padding-left: 14px; }
   .rs-n { min-width: 52px; }
+}
+
+/* ===== Vue nominative ===== */
+.rs-vue { display: inline-flex; gap: 3px; background: #f1f5f9; border-radius: 9px; padding: 3px; }
+.rs-vue button { border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 700; color: #64748b; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.rs-vue button.on { background: #fff; color: #0f766e; box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+.rs-rech { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 13px; min-width: 240px; background: #fff; }
+.rn-wrap { display: flex; flex-direction: column; gap: 12px; }
+.rn-eq { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #fff; }
+.rn-eq-h { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: #f0fdfa; font-weight: 800; color: #0f172a; font-size: 14px; border-bottom: 1px solid #ccfbf1; }
+.rn-eq.sans .rn-eq-h { background: #f8fafc; color: #64748b; border-bottom-color: #e2e8f0; }
+.rn-eq-n { margin-left: auto; font-size: 11.5px; font-weight: 700; color: #0f766e; background: #fff; border: 1px solid #99f6e4; border-radius: 999px; padding: 1px 9px; }
+.rn-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.rn-col { padding: 8px 10px 10px; border-right: 1px solid #f1f5f9; min-width: 0; }
+.rn-col:last-child { border-right: 0; }
+.rn-col-h { display: flex; align-items: baseline; gap: 5px; font-size: 12px; font-weight: 800; color: #334155; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 3px solid #94a3b8; }
+.rn-col-h small { font-size: 10px; font-weight: 600; color: #94a3b8; }
+.rn-col-n { margin-left: auto; font-size: 11px; background: #f1f5f9; color: #475569; border-radius: 999px; padding: 0 7px; }
+.rn-col.sh-1 .rn-col-h { border-bottom-color: #f59e0b; }
+.rn-col.sh-2 .rn-col-h { border-bottom-color: #0284c7; }
+.rn-col.sh-3 .rn-col-h { border-bottom-color: #4f46e5; }
+.rn-col.sh-J .rn-col-h { border-bottom-color: #0d9488; }
+.rn-col.sh-\? .rn-col-h { border-bottom-color: #dc2626; }
+.rn-vide { color: #cbd5e1; font-size: 13px; padding: 4px 2px; }
+.rn-p { display: flex; flex-direction: column; padding: 5px 8px; margin-bottom: 5px; border-radius: 7px; background: #f8fafc; border-left: 3px solid var(--c); }
+.rn-p.trouve { background: #fef9c3; box-shadow: 0 0 0 2px #facc15; }
+.rn-nom { font-weight: 700; font-size: 12.5px; color: #0f172a; line-height: 1.2; overflow-wrap: anywhere; }
+.rn-meta { font-size: 10.5px; color: #64748b; }
+.rn-meta b { color: var(--c); font-weight: 700; }
+@media (max-width: 900px) { .rn-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rn-col { border-bottom: 1px solid #f1f5f9; } }
+@media (max-width: 560px) {
+  .rs-vue { grid-column: 1 / -1; display: flex; }
+  .rs-vue button { flex: 1; padding: 8px 6px; font-size: 13px; }
+  .rs-rech { grid-column: 1 / -1; min-width: 0; width: 100%; box-sizing: border-box; font-size: 16px; }
+  .rn-cols { grid-template-columns: 1fr; }
+  .rn-col { border-right: 0; }
+  .rn-col-vide.sh-J, .rn-col-vide.sh-\\? { display: none; }
+  .rn-col-vide { padding-bottom: 4px; }
+  .rn-col-vide .rn-col-h { margin-bottom: 0; }
+  .rn-col-vide .rn-vide { display: none; }
+  .rn-nom { font-size: 14px; }
+  .rn-meta { font-size: 11.5px; }
 }
 </style>
