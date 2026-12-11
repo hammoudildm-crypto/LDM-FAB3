@@ -98,8 +98,36 @@ const valeursEquipe = computed(() => {
 const nbNonReconnus = computed(() => valeursEquipe.value.filter(x => x.k === '?').length)
 const mapOuverte = ref(false)
 
-const ORDRE_POSTE = ['manager', 'responsable', 'superviseur', 'chef de ligne', 'operateur', "agent d'hygiene"]
-const rangPoste = (f) => { const i = ORDRE_POSTE.indexOf(normOrg(f)); return i < 0 ? 99 : i }
+// Ordre hiérarchique des postes : reconnu par le début de l'intitulé
+// (« Opérateur de Pesée », « Chef de ligne Compression »… sont classés comme Opérateur, Chef de ligne…).
+const NIVEAUX_POSTE = [
+  [/^(directeur|directrice|dg\b)/, 0],
+  [/^manager/, 1],
+  [/^responsable/, 2],
+  [/^(adjoint|assistant)/, 3],
+  [/^superviseu/, 4],
+  [/^chef d'?equipe/, 5],
+  [/^chef de ligne/, 6],
+  [/^chef/, 6.5],
+  [/^(technicien|regleur|conducteur|pilote)/, 7],
+  [/^operat/, 8],
+  [/^(aide|magasinier|manutentionnaire)/, 9],
+  [/^(apprenti|stagiaire)/, 10],
+  [/^(agent|charge)/, 11]
+]
+// À défaut, le niveau moyen dans l'organigramme des personnes qui occupent ce poste
+const profondeurPoste = computed(() => {
+  const acc = {}
+  for (const n of orgFlat.value) { const k = normOrg(n.fonction); if (!k) continue; (acc[k] = acc[k] || []).push(n.depth) }
+  const out = {}; for (const k in acc) out[k] = acc[k].reduce((a, b) => a + b, 0) / acc[k].length
+  return out
+})
+function rangPoste(f) {
+  const t = normOrg(f)
+  for (const [re, r] of NIVEAUX_POSTE) if (re.test(t)) return r
+  const d = profondeurPoste.value[t]
+  return d != null ? 4 + d * 1.5 : 99
+}
 const SANS_EQ = 'Sans équipement affecté'
 
 const repartition = computed(() => {
@@ -142,7 +170,7 @@ try { if (localStorage.getItem('ldmfab-org-vuers') === 'nominative') vueRs.value
 watch(vueRs, v => { try { localStorage.setItem('ldmfab-org-vuers', v) } catch (e) { /* ignore */ } })
 const rechNom = ref('')
 const COUL_POSTE = { manager: '#6366f1', responsable: '#7c3aed', superviseur: '#0d9488', 'chef de ligne': '#0284c7', operateur: '#475569', "agent d'hygiene": '#d97706' }
-const coulPoste = (f) => COUL_POSTE[normOrg(f)] || '#0f766e'
+const coulPoste = (f) => { const t = normOrg(f); for (const k in COUL_POSTE) if (t.startsWith(k)) return COUL_POSTE[k]; return '#0f766e' }
 const nominative = computed(() => {
   const q = normOrg(rechNom.value)
   const eqs = new Map()

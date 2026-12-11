@@ -69,7 +69,13 @@ function compterDesc(id) {
   return n
 }
 const nbDesc = computed(() => compterDesc(props.node.id))
-const couleur = computed(() => COULEURS[norm(props.node.fonction)] || '#0f766e')
+const couleur = computed(() => {
+  const t = norm(props.node.fonction)
+  if (COULEURS[t]) return COULEURS[t]
+  // « Opérateur de Pesée », « Chef de ligne Compression »… → couleur du poste de base
+  const k = Object.keys(COULEURS).filter(c => t.startsWith(c)).sort((a, b) => b.length - a.length)[0]
+  return k ? COULEURS[k] : '#0f766e'
+})
 const ini = computed(() => (props.node.nom || '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase())
 const fmtDate = (d) => { if (!d) return ''; const dt = new Date(d); return isNaN(dt) ? d : dt.toLocaleDateString('fr-FR') }
 const genreKey = computed(() => { const g = norm(props.node.genre); return g ? (g[0] === 'f' ? 'f' : 'h') : '' })
