@@ -360,6 +360,9 @@ async function signOut() {
 </template>
 
 <style>
+/* iOS Safari agrandit tout seul certains textes (« text autosizing ») quand un bloc est large :
+   c'est ce qui grossissait « Produit » / « Commentaire ». On garde la taille définie par le CSS. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Zoom piloté uniquement par le contrôle global : on neutralise les zooms par page */
 .app-main > main * { zoom: 1 !important; }
 /* Exception : la page Hub est affichée un cran plus grand -> 0,7 (global) x 8/7 = 0,8 */
@@ -601,7 +604,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)) !important;
   }
   /* Formulaires et paires de champs : une seule colonne */
-  .form-grid, .row2, .form-row, .champs-2, .grid-2, .two-col { grid-template-columns: 1fr !important; }
+  .form-grid, .row2, .form-row, .champs-2, .grid-2, .two-col { grid-template-columns: minmax(0, 1fr) !important; }
+  /* Un champ « large » (span 2) dans une grille à 1 colonne crée une 2e colonne implicite
+     → le formulaire déborde à droite. On le ramène sur toute la largeur. */
+  .form-grid > *, .row2 > *, .form-row > *, .champs-2 > *, .grid-2 > *, .two-col > * { grid-column: 1 / -1 !important; min-width: 0; }
+  .form-grid input, .form-grid select, .form-grid textarea { max-width: 100%; box-sizing: border-box; }
   /* Barres de filtres / d'actions : retour à la ligne au lieu de déborder */
   .filtres, .toolbar, .actions-bar, .filter-bar, .barre-filtres { flex-wrap: wrap !important; }
   /* Titres de page un peu plus compacts */

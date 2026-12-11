@@ -451,17 +451,17 @@ onMounted(async () => {
           <label>Lancement<input type="date" v-model="gen.date_lancement" /></label>
           <button type="button" class="btn-add" @click="ajouterBatch">+ Générer les lignes</button>
         </div>
-        <table v-if="batchRows.length" class="grid batch-grid">
+        <table v-if="batchRows.length" class="grid batch-grid lots-tbl">
           <thead><tr><th>N° lot</th><th>Produit</th><th>Quantité</th><th>Ligne cond.</th><th>Réception</th><th>Lancement</th><th></th></tr></thead>
           <tbody>
             <tr v-for="(r, i) in batchRows" :key="i">
-              <td><input v-model="r.numero_lot" class="b-inp" /></td>
-              <td><select v-model="r.produit_id" @change="onRowProduit(r)" class="b-sel"><option value="">—</option><option v-for="pr in produits" :key="pr.id" :value="pr.id">{{ pr.code_pf }}</option></select></td>
-              <td><input type="number" v-model="r.quantite_theorique" :readonly="estFige(r.produit_id)" class="b-inp" :class="{ fige: estFige(r.produit_id) }" /></td>
-              <td><select v-model="r.equipement_id" class="b-sel"><option value="">—</option><option v-for="e in equipementsCond" :key="e.id" :value="e.id">{{ e.code }}</option></select></td>
-              <td><input type="date" v-model="r.date_reception" class="b-inp" /></td>
-              <td><input type="date" v-model="r.date_lancement" class="b-inp" /></td>
-              <td><button type="button" class="b-del" @click="retirerBatch(i)">✕</button></td>
+              <td data-label="N° lot"><input v-model="r.numero_lot" class="b-inp" /></td>
+              <td data-label="Produit"><select v-model="r.produit_id" @change="onRowProduit(r)" class="b-sel"><option value="">—</option><option v-for="pr in produits" :key="pr.id" :value="pr.id">{{ pr.code_pf }}</option></select></td>
+              <td data-label="Quantité"><input type="number" v-model="r.quantite_theorique" :readonly="estFige(r.produit_id)" class="b-inp" :class="{ fige: estFige(r.produit_id) }" /></td>
+              <td data-label="Ligne cond."><select v-model="r.equipement_id" class="b-sel"><option value="">—</option><option v-for="e in equipementsCond" :key="e.id" :value="e.id">{{ e.code }}</option></select></td>
+              <td data-label="Réception"><input type="date" v-model="r.date_reception" class="b-inp" /></td>
+              <td data-label="Lancement"><input type="date" v-model="r.date_lancement" class="b-inp" /></td>
+              <td class="td-act"><button type="button" class="b-del" @click="retirerBatch(i)">✕</button></td>
             </tr>
           </tbody>
         </table>
@@ -557,7 +557,7 @@ onMounted(async () => {
         </div>
 
         <div class="table-scroll">
-          <table class="grid">
+          <table class="grid lots-tbl">
             <thead>
               <tr>
                 <th class="chk-col"><input type="checkbox" :checked="lotsAffiches.length && lotsAffiches.every(l => selection.has(l.id))" @change="toutSel" title="Tout sélectionner" /></th>
@@ -568,19 +568,19 @@ onMounted(async () => {
             <tbody>
               <tr v-for="l in lotsAffiches" :key="l.id" :class="{ 'row-sel': selection.has(l.id) }">
                 <td class="chk-col"><input type="checkbox" :checked="selection.has(l.id)" @change="toggleSel(l.id)" /></td>
-                <td class="mono">{{ l.numero_lot }}</td>
-                <td>
+                <td class="mono td-lot">{{ l.numero_lot }}</td>
+                <td class="td-prod" data-label="Produit">
                   <span class="mono">{{ l.produits ? l.produits.code_pf : '—' }}</span>
                   <span class="desig"> {{ l.produits ? l.produits.designation : '' }}</span>
                 </td>
-                <td class="right">{{ fmt(l.quantite_theorique) }}</td>
-                <td>{{ fmtDate(l.date_lancement) }}</td>
-                <td>
+                <td class="right" data-label="Qté théo.">{{ fmt(l.quantite_theorique) }}</td>
+                <td data-label="Lancement">{{ fmtDate(l.date_lancement) }}</td>
+                <td class="td-statut" data-label="Statut">
                   <span class="badge" :class="classeStatut(l.statut)">{{ l.statut }}</span>
                   <div v-if="l.statut === 'Libéré' && signatureDe(l)" class="sig-info">✍ {{ signatureDe(l).email }}<br>{{ fmtDateHeure(signatureDe(l).signed_at) }}</div>
                 </td>
-                <td>{{ l.equipements ? l.equipements.code : '—' }}</td>
-                <td class="right nowrap">
+                <td data-label="Ligne">{{ l.equipements ? l.equipements.code : '—' }}</td>
+                <td class="right nowrap td-act">
                   <template v-if="peutEditer">
                     <button v-if="l.statut === 'Terminé'" class="link release" @click="ouvrirSignature(l)">Libérer (signer)</button>
                     <button class="link" @click="modifier(l)">Modifier</button>
@@ -598,15 +598,15 @@ onMounted(async () => {
         <div v-if="afficherDesactives" class="desact-block">
           <h3 class="desact-h">Lots désactivés <span class="desact-n">{{ lotsDesactives.length }}</span></h3>
           <div class="table-scroll">
-            <table class="grid">
+            <table class="grid lots-tbl">
               <thead><tr><th>N° lot</th><th>Produit</th><th class="right">Qté théo.</th><th>Statut</th><th class="right">Action</th></tr></thead>
               <tbody>
                 <tr v-for="l in lotsDesactives" :key="l.id">
-                  <td class="mono">{{ l.numero_lot }}</td>
-                  <td><span class="mono">{{ l.produits ? l.produits.code_pf : '—' }}</span><span class="desig"> {{ l.produits ? l.produits.designation : '' }}</span></td>
-                  <td class="right">{{ fmt(l.quantite_theorique) }}</td>
-                  <td><span class="badge" :class="classeStatut(l.statut)">{{ l.statut }}</span></td>
-                  <td class="right"><button v-if="estAdmin" class="link ok" @click="reactiver(l)">Réactiver</button></td>
+                  <td class="mono td-lot">{{ l.numero_lot }}</td>
+                  <td class="td-prod" data-label="Produit"><span class="mono">{{ l.produits ? l.produits.code_pf : '—' }}</span><span class="desig"> {{ l.produits ? l.produits.designation : '' }}</span></td>
+                  <td class="right" data-label="Qté théo.">{{ fmt(l.quantite_theorique) }}</td>
+                  <td data-label="Statut"><span class="badge" :class="classeStatut(l.statut)">{{ l.statut }}</span></td>
+                  <td class="right td-act"><button v-if="estAdmin" class="link ok" @click="reactiver(l)">Réactiver</button></td>
                 </tr>
                 <tr v-if="!lotsDesactives.length"><td colspan="5" class="empty">Aucun lot désactivé.</td></tr>
               </tbody>
@@ -772,6 +772,7 @@ button.link.release { color: #166534; }
 .chk-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
 .chk { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: #334155; cursor: pointer; font-weight: 500; }
 .chk input { width: 16px; height: 16px; cursor: pointer; }
+.form-grid label.chk, .form-grid label.tri-d { flex-direction: row; align-items: center; }
 .tri-d { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; font-weight: 500; }
 .tri-d input { padding: 4px 8px; font-size: 13px; }
 .chk-desact { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; cursor: pointer; margin-left: 8px; }
@@ -785,4 +786,70 @@ button.link.release { color: #166534; }
 .tri-lbl { font-size: 12px; font-weight: 700; color: #64748b; }
 .link.link-del { color: #dc2626; }
 .link.link-del:hover { color: #b91c1c; }
+
+/* ===== iPhone / téléphone : tout tient dans la largeur, rien de coupé à droite ===== */
+@media (max-width: 560px) {
+  .card { padding: 14px 12px; margin-bottom: 16px; }
+  .btn-groupe { width: 100%; }
+
+  /* Formulaire « Nouveau lot » : une seule colonne. Les champs .wide (span 2) créaient
+     une 2e colonne implicite qui faisait déborder le formulaire hors de l'écran. */
+  .form-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 12px; }
+  .form-grid > *, .form-grid .wide { grid-column: 1 / -1 !important; min-width: 0; }
+  .form-grid input, .form-grid select { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; font-size: 16px; min-height: 42px; }
+  .form-grid input[type="date"] { -webkit-appearance: none; appearance: none; text-align: left; }
+  .form-grid input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; }
+  .prod-search { font-size: 16px; }
+  .lot-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .lot-next { margin-left: 0; padding: 4px 10px; font-size: 13px; }
+  .chk-row, .chk-row-1l { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .chk { font-size: 14px; }
+  .tri-d { width: 100%; justify-content: space-between; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .form-actions .btn { width: 100%; padding: 12px; font-size: 15px; }
+
+  /* Saisie groupée */
+  .gen-row { flex-direction: column; align-items: stretch; padding: 12px; }
+  .gen-row label, .gen-row input, .gen-row select, .gen-search { width: 100% !important; min-width: 0 !important; box-sizing: border-box; font-size: 16px; }
+  .btn-add, .btn-save2, .btn-ghost2 { width: 100%; padding: 11px; }
+
+  /* En-tête de la liste des lots : filtres en grille 2 colonnes, pleine largeur */
+  .card-head { flex-wrap: wrap; gap: 8px; }
+  .head-tools { margin-left: 0; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .head-tools > * { width: 100%; min-width: 0 !important; box-sizing: border-box; font-size: 16px; }
+  .head-tools .recherche { grid-column: 1 / -1; }
+  .btn-exp { flex: 1 1 auto; padding: 9px 12px; }
+  .chk-desact { margin-left: 0; font-size: 14px; }
+
+  /* Sélection groupée */
+  .bulk-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .bulk-bar label, .bulk-bar select { width: 100%; min-width: 0; box-sizing: border-box; }
+  .bulk-n { padding-bottom: 0; }
+
+  /* Tableaux des lots → fiches pleine largeur, chaque valeur étiquetée */
+  .lots-tbl, .lots-tbl tbody { display: block; width: 100%; }
+  .lots-tbl thead { display: none; }
+  .lots-tbl > tbody > tr { display: flex; flex-wrap: wrap; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; background: #fff; }
+  .lots-tbl > tbody > tr.row-sel { background: #ecfeff; border-color: #99f6e4; }
+  .lots-tbl > tbody > tr > td { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 6px 0; border-bottom: 1px dashed #eef2f6; white-space: normal; text-align: right; }
+  .lots-tbl > tbody > tr > td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; text-align: left; }
+  .lots-tbl > tbody > tr:hover td { background: transparent; }
+  .lots-tbl td.chk-col { width: auto; order: 0; border: 0; padding: 4px 10px 4px 0; }
+  .lots-tbl td.td-lot { width: auto; flex: 1; order: 0; border: 0; font-size: 16px; justify-content: flex-start; text-align: left; }
+  .lots-tbl td.td-prod { flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
+  .lots-tbl td.td-prod .desig { font-size: 13px; }
+  .lots-tbl td.td-statut { flex-wrap: wrap; }
+  .lots-tbl td.td-statut .sig-info { width: 100%; text-align: right; }
+  .lots-tbl td.td-act { border-bottom: 0; justify-content: flex-end; flex-wrap: wrap; gap: 4px; padding-top: 8px; }
+  .lots-tbl td.td-act:empty { display: none; }
+  .lots-tbl td.td-act button.link { padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 7px; }
+  .lots-tbl td.empty, .lots-tbl td.cap-note { justify-content: center; text-align: center; border: 0; }
+  .lots-tbl td .b-inp, .lots-tbl td .b-sel { width: 62%; font-size: 16px; }
+  .lots-tbl > tbody > tr > td:has(> .b-del) { justify-content: flex-end; }
+
+  /* Fenêtre de signature */
+  .modal-field input { font-size: 16px; }
+  .modal-actions { flex-direction: column-reverse; }
+  .modal-actions .btn { width: 100%; padding: 12px; }
+}
 </style>
