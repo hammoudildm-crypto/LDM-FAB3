@@ -149,6 +149,8 @@ const couleurPage = computed(() => MODULE_COLOR[route.path] || '#5b9bd5')
 const estLogin = computed(() => route.path === '/login')   // page de connexion = plein écran, hors cadre
 const openGroups = ref(new Set([moduleDe(route.path)].filter(Boolean)))
 watch(() => route.path, (p) => { const k = moduleDe(p); if (k) openGroups.value = new Set([k]) })
+// Le zoom revient systématiquement à 100 % à l'ouverture de chaque page.
+watch(() => route.path, () => { zoom.value = 100 })
 function toggleGroup(key) {
   // Accordéon : un seul groupe ouvert à la fois
   openGroups.value = openGroups.value.has(key) ? new Set() : new Set([key])
@@ -165,6 +167,10 @@ const THEMES = [['clair', 'Clair'], ['indigo', 'Indigo'], ['emeraude', 'Émeraud
 const theme = ref('clair')
 const themeOuvert = ref(false)
 const zoom = ref(100)
+// Base d'échelle : 0,7 sur ordinateur (affichage dense), 1,0 sur mobile/tablette (plein écran).
+// Ainsi « 100 % » = densité normale sur PC et taille réelle sur mobile, sans valeur de zoom bizarre.
+const baseZoom = ref(typeof window !== 'undefined' && window.innerWidth < 820 ? 1 : 0.7)
+function majBaseZoom() { baseZoom.value = window.innerWidth < 820 ? 1 : 0.7 }
 function setZoom(z) {
   zoom.value = Math.max(20, Math.min(200, z))
   try { localStorage.setItem('ldmfab-zoom', String(zoom.value)) } catch (e) { /* ignore */ }
@@ -227,9 +233,7 @@ onMounted(async () => {
   try {
     const saved = localStorage.getItem('ldmfab-theme')
     if (saved) { theme.value = saved; document.documentElement.dataset.theme = saved }
-    if (!localStorage.getItem('ldmfab-zoom-v3')) { zoom.value = 100; localStorage.setItem('ldmfab-zoom', '100'); localStorage.setItem('ldmfab-zoom-v3', '1') }
-    else { const sz = parseInt(localStorage.getItem('ldmfab-zoom') || '', 10); if (sz) zoom.value = Math.max(20, Math.min(200, sz)) }
-    if (window.innerWidth < 820) zoom.value = 143  // mobile/tablette : plein écran (143 % x 0,7 = 100 % réel)
+    zoom.value = 100   // le zoom repart toujours de 100 % (et à chaque ouverture de page, voir le watch de route)
     if (localStorage.getItem('ldmfab-sidebar-masquee') === '1') sidebarMasquee.value = true
   } catch (e) { /* ignore */ }
   document.addEventListener('click', onDocClick)
@@ -241,6 +245,7 @@ onMounted(async () => {
   setTimeout(() => chargerCompteurAlertes(), 2500)  // différé : ne bloque pas le premier rendu
   supabase.auth.onAuthStateChange(async (_event, s) => { session.value = s; await chargerRole(); if (s) chargerCompteurAlertes(); else { nbAlertes.value = 0; nbAlertesDanger.value = 0 } })
   autoRefreshTimer = setInterval(autoRefresh, AUTO_REFRESH_MS)
+  window.addEventListener('resize', majBaseZoom)
   window.addEventListener('focus', autoRefresh)
   document.addEventListener('focusout', surFinSaisie)
   canalSync = supabase.channel('sync-donnees')
@@ -249,7 +254,7 @@ onMounted(async () => {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conditionnement' }, onDbChange)
     .subscribe()
 })
-onUnmounted(() => { document.removeEventListener('click', onDocClick); arreterPresence(); if (autoRefreshTimer) clearInterval(autoRefreshTimer); window.removeEventListener('focus', autoRefresh); document.removeEventListener('focusout', surFinSaisie); if (canalSync) supabase.removeChannel(canalSync) })
+onUnmounted(() => { document.removeEventListener('click', onDocClick); arreterPresence(); if (autoRefreshTimer) clearInterval(autoRefreshTimer); window.removeEventListener('resize', majBaseZoom); window.removeEventListener('focus', autoRefresh); document.removeEventListener('focusout', surFinSaisie); if (canalSync) supabase.removeChannel(canalSync) })
 
 async function signOut() {
   arreterPresence()
@@ -333,7 +338,7 @@ async function signOut() {
         </template>
         <RouterLink v-else to="/login" class="tb-acct" @click="sidebarOpen = false">Connexion</RouterLink>
       </header>
-      <main :style="{ zoom: zoom / 100 * 0.7 }">
+      <main :style="{ zoom: zoom / 100 * baseZoom }">
         <RouterView :key="route.fullPath + '::' + refreshTick" />
       </main>
     </div>
