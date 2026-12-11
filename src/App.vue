@@ -167,10 +167,10 @@ const THEMES = [['clair', 'Clair'], ['indigo', 'Indigo'], ['emeraude', 'Émeraud
 const theme = ref('clair')
 const themeOuvert = ref(false)
 const zoom = ref(100)
-// Base d'échelle : 0,7 sur ordinateur (affichage dense), 0,8 sur mobile/tablette (compact, plus d'infos).
+// Base d'échelle : 0,7 sur ordinateur (affichage dense), 0,75 sur mobile/tablette (compact, plus d'infos).
 // Ainsi « 100 % » = densité normale sur PC et affichage compact sur mobile, sans valeur de zoom bizarre.
-const baseZoom = ref(typeof window !== 'undefined' && window.innerWidth < 820 ? 0.8 : 0.7)
-function majBaseZoom() { baseZoom.value = window.innerWidth < 820 ? 0.8 : 0.7 }
+const baseZoom = ref(typeof window !== 'undefined' && window.innerWidth < 820 ? 0.75 : 0.7)
+function majBaseZoom() { baseZoom.value = window.innerWidth < 820 ? 0.75 : 0.7 }
 function setZoom(z) {
   zoom.value = Math.max(20, Math.min(200, z))
   try { localStorage.setItem('ldmfab-zoom', String(zoom.value)) } catch (e) { /* ignore */ }

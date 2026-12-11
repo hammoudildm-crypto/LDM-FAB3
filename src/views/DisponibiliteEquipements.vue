@@ -1545,29 +1545,29 @@ onMounted(async () => {
                         <tbody>
                           <tr v-for="l in r.allLots" :key="l.id" @click="ouvrirLot(l, l.pk)" title="Ouvrir le suivi de fabrication de ce lot">
                             <td class="qd-lot">{{ l.lot }}<span v-if="l.perime" class="perime-tag">OF périmé</span></td>
-                            <td>{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
-                            <td><span class="qd-st" :class="l.statut === 'en cours' ? 'st-enc' : 'st-att'">{{ l.statut }}</span></td>
-                            <td class="qnum">{{ fmt(l.boites) }}</td>
-                            <td class="qd-date" :title="l.datePrec ? 'Étape précédente terminée le ' + fmtDate(l.datePrec) : 'Date non renseignée'">{{ fmtDate(l.datePrec) }}</td>
-                            <td class="qnum qd-dur" :class="[ageClass(l.datePrec), { 'hold-over': depasseHold(l) }]" :title="l.datePrec ? 'En stock depuis le ' + fmtDate(l.datePrec) : ''">{{ joursDepuis(l.datePrec) }}<span v-if="depasseHold(l)" class="hold-tag">⚠ dépassé</span></td>
-                            <td class="qnum qd-hold" :class="{ 'hold-over': depasseHold(l) }" :title="l.holdJ ? 'Holding time de stockage du produit : ' + l.holdJ + ' j' : 'Holding time non renseigné pour ce produit'">{{ l.holdJ ? l.holdJ + ' j' : '—' }}</td>
-                            <td class="qd-date" :class="{ 'qd-perime-txt': l.perime }" :title="l.validite ? 'Fin de validité de l\'OF' : 'Pas de date de validité d\'OF'">
+                            <td data-label="Produit">{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
+                            <td data-label="Statut"><span class="qd-st" :class="l.statut === 'en cours' ? 'st-enc' : 'st-att'">{{ l.statut }}</span></td>
+                            <td class="qnum" data-label="Boîtes">{{ fmt(l.boites) }}</td>
+                            <td class="qd-date" data-label="Fin étape préc." :title="l.datePrec ? 'Étape précédente terminée le ' + fmtDate(l.datePrec) : 'Date non renseignée'">{{ fmtDate(l.datePrec) }}</td>
+                            <td class="qnum qd-dur" data-label="Durée stockage" :class="[ageClass(l.datePrec), { 'hold-over': depasseHold(l) }]" :title="l.datePrec ? 'En stock depuis le ' + fmtDate(l.datePrec) : ''">{{ joursDepuis(l.datePrec) }}<span v-if="depasseHold(l)" class="hold-tag">⚠ dépassé</span></td>
+                            <td class="qnum qd-hold" data-label="Holding time" :class="{ 'hold-over': depasseHold(l) }" :title="l.holdJ ? 'Holding time de stockage du produit : ' + l.holdJ + ' j' : 'Holding time non renseigné pour ce produit'">{{ l.holdJ ? l.holdJ + ' j' : '—' }}</td>
+                            <td class="qd-date" data-label="Validité OF" :class="{ 'qd-perime-txt': l.perime }" :title="l.validite ? 'Fin de validité de l\'OF' : 'Pas de date de validité d\'OF'">
                               <template v-if="l.validite">{{ fmtDate(l.validite) }}<span v-if="l.perime" class="perime-tag">périmé</span></template>
                               <span v-else class="qd-eqnone">—</span>
                             </td>
-                            <td>
+                            <td data-label="État">
                               <span v-if="l.triage" class="qd-tag qd-tri">Triage</span>
                               <span v-if="l.deviation" class="qd-tag qd-fab">Déviation fab.</span>
                               <span v-if="l.deviationCond" class="qd-tag qd-cond">Déviation cond.</span>
                             </td>
-                            <td class="qd-eq">
+                            <td class="qd-eq" data-label="Équipement">
                               <template v-if="l.equipId">
                                 <div class="qd-eqline"><span class="qd-eqcode">{{ equipCode(l.equipId) }}</span><span class="qd-eqet" :class="equipEtat(l.equipId) === 'occupé' ? 'eq-occ' : 'eq-lib'">{{ equipEtat(l.equipId) }}</span></div>
                                 <div v-if="equipNom(l.equipId)" class="qd-eqnom">{{ equipNom(l.equipId) }}</div>
                               </template>
                               <span v-else class="qd-eqnone">—</span>
                             </td>
-                            <td v-if="r.label === 'Conditionnement'" class="qd-aqlv">
+                            <td v-if="r.label === 'Conditionnement'" class="qd-aqlv" data-label="Statut AQL vrac">
                               <span v-if="l.aqlVrac" class="qd-aqlv-badge" :class="l.aqlVrac === 'Refusé' ? 'av-ko' : 'av-ok'">{{ l.aqlVrac }}</span>
                               <span v-else class="qd-aqlv-none" title="Aucun contrôle AQL sur la dernière étape de fabrication">non contrôlé</span>
                             </td>
@@ -1584,8 +1584,8 @@ onMounted(async () => {
                         <tbody>
                           <tr v-for="l in r.devLots" :key="l.id" @click="ouvrirLot(l, l.pk)" title="Ouvrir le suivi de ce lot">
                             <td class="qd-lot">{{ l.lot }}</td>
-                            <td>{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
-                            <td>
+                            <td data-label="Produit">{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
+                            <td data-label="Déviation">
                               <span v-if="l.deviation" class="qd-tag qd-fab">Fabrication</span>
                               <span v-if="l.deviationCond" class="qd-tag qd-cond">Conditionnement</span>
                             </td>
@@ -1618,9 +1618,9 @@ onMounted(async () => {
                       <tbody>
                         <tr v-for="l in devLotsTous" :key="l.atelier + '-' + l.id" @click="ouvrirLot(l, l.pk)" title="Ouvrir le suivi de ce lot">
                           <td class="qd-lot">{{ l.lot }}</td>
-                          <td>{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
-                          <td>{{ l.atelier }}</td>
-                          <td>
+                          <td data-label="Produit">{{ l.code }}<span v-if="l.desig"> — {{ l.desig }}</span></td>
+                          <td data-label="Atelier">{{ l.atelier }}</td>
+                          <td data-label="Déviation">
                             <span v-if="l.deviation" class="qd-tag qd-fab">Fabrication</span>
                             <span v-if="l.deviationCond" class="qd-tag qd-cond">Conditionnement</span>
                           </td>
@@ -2421,28 +2421,44 @@ select:focus, input:focus { outline: none !important; border-color: #06b6d4 !imp
   /* Tableau « Détail par atelier » → fiches empilées (une carte par atelier) */
   .qtbl-wrap { overflow-x: visible; border: 0; }
   .qtbl-wrap .qual-tbl { min-width: 0; display: block; font-size: 13px; }
-  .qual-tbl thead { display: none; }
-  .qual-tbl tbody { display: block; }
+  /* NB : combinateurs enfant direct (>) pour ne PAS toucher les sous-tableaux .qd-tbl imbriqués */
+  .qual-tbl > thead { display: none; }
+  .qual-tbl > tbody, .qual-tbl > tfoot { display: block; }
 
   /* chaque ligne atelier (et la ligne Total) = une carte ; les lignes de détail restent pleine largeur */
-  .qual-tbl tbody tr:not(.q-detail) { display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 10px 13px; margin-bottom: 10px; }
-  .qual-tbl tbody tr.q-tot { background: #f8fafc; border-color: #cbd5e1; }
-  .qual-tbl tbody tr.q-row-open { border-color: #67e8f9; box-shadow: 0 0 0 3px #cffafe; }
+  .qual-tbl > tbody > tr:not(.q-detail), .qual-tbl > tfoot > tr.q-tot { display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 10px 13px; margin-bottom: 10px; }
+  .qual-tbl > tfoot > tr.q-tot { background: #f8fafc; border-color: #cbd5e1; }
+  .qual-tbl > tbody > tr.q-row-open { border-color: #67e8f9; box-shadow: 0 0 0 3px #cffafe; }
 
   /* cellules : libellé de colonne à gauche, valeur à droite */
-  .qual-tbl tbody tr:not(.q-detail) > td { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; border: 0 !important; text-align: right; white-space: normal; }
-  .qual-tbl tbody tr:not(.q-detail) > td::before { content: attr(data-label); flex: 0 0 auto; margin-right: auto; text-align: left; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td, .qual-tbl > tfoot > tr.q-tot > td { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; border: 0 !important; text-align: right; white-space: normal; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td::before, .qual-tbl > tfoot > tr.q-tot > td::before { content: attr(data-label); flex: 0 0 auto; margin-right: auto; text-align: left; font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
   /* en-tête de carte = nom de l'atelier */
-  .qual-tbl tbody tr:not(.q-detail) > td.q-at { display: flex; justify-content: flex-start; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #0f172a; padding: 0 0 8px; margin-bottom: 6px; border-bottom: 1px solid #f1f5f9 !important; }
-  .qual-tbl tbody tr:not(.q-detail) > td.q-at::before { content: none; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td.q-at, .qual-tbl > tfoot > tr.q-tot > td.q-at { display: flex; justify-content: flex-start; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #0f172a; padding: 0 0 8px; margin-bottom: 6px; border-bottom: 1px solid #f1f5f9 !important; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td.q-at::before, .qual-tbl > tfoot > tr.q-tot > td.q-at::before { content: none; }
   /* cellule charge (barre) : libellé au-dessus, barre + valeur dessous */
-  .qual-tbl tbody tr:not(.q-detail) > td[data-label="Charge"] { flex-direction: column; align-items: stretch; text-align: left; }
-  .qual-tbl tbody tr:not(.q-detail) > td[data-label="Charge"] .q-charge { margin-top: 4px; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td[data-label="Charge"] { flex-direction: column; align-items: stretch; text-align: left; }
+  .qual-tbl > tbody > tr:not(.q-detail) > td[data-label="Charge"] .q-charge { margin-top: 4px; }
 
-  /* lignes de détail (lots / déviations) : bloc pleine largeur, sous-tableau à défilement horizontal */
-  .qual-tbl tbody tr.q-detail { display: block; margin: -4px 0 10px; }
-  .qual-tbl tbody tr.q-detail > td { display: block; padding: 0; border: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .qual-tbl tbody tr.q-detail .qd-tbl { min-width: 520px; }
+  /* lignes de détail (lots / déviations) : bloc pleine largeur */
+  .qual-tbl > tbody > tr.q-detail, .qual-tbl > tfoot > tr.q-detail { display: block; margin: -2px 0 12px; }
+  .qual-tbl > tbody > tr.q-detail > td, .qual-tbl > tfoot > tr.q-detail > td { display: block; padding: 0; border: 0; }
+  .qd-head { font-size: 12.5px; }
+
+  /* sous-tableau des lots → une fiche complète par lot (tout visible, rien de coupé) */
+  .qd-tbl { display: block; min-width: 0 !important; width: 100%; }
+  .qd-tbl > thead { display: none; }
+  .qd-tbl > tbody { display: block; }
+  .qd-tbl > tbody > tr { display: block; background: #fff; border: 1px solid #bae6fd; border-radius: 10px; padding: 7px 11px 8px; margin-bottom: 8px; }
+  .qd-tbl > tbody > tr > td { display: flex; align-items: baseline; gap: 10px; padding: 2px 0 !important; border: 0 !important; text-align: right; white-space: normal; word-break: break-word; }
+  .qd-tbl > tbody > tr > td::before { content: attr(data-label); flex: 0 0 auto; margin-right: auto; text-align: left; font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
+  /* N° lot = en-tête de la fiche (sans libellé) */
+  .qd-tbl > tbody > tr > td.qd-lot { font-size: 13.5px; font-weight: 800; color: #0f172a; padding-bottom: 6px !important; margin-bottom: 4px; border-bottom: 1px solid #f1f5f9 !important; }
+  .qd-tbl > tbody > tr > td.qd-lot::before { content: none; }
+  /* équipement : code / état / nom empilés à droite */
+  .qd-tbl > tbody > tr > td.qd-eq { flex-direction: column; align-items: flex-end; }
+  .qd-tbl > tbody > tr > td.qd-eq::before { align-self: flex-start; }
+  .qd-tbl .qd-empty { display: block; text-align: center; color: #94a3b8; padding: 10px 0; }
 
   /* En-tête de page : l'année passe sous le titre si besoin */
   .annee-sel { font-size: 12px; }
