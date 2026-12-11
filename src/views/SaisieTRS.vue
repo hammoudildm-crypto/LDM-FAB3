@@ -630,10 +630,10 @@ const etatGlobal = computed(() => {
             </select>
           </div>
         </label>
-        <label>Date
+        <label class="sel-half">Date
           <input type="date" v-model="dateSel" :max="dateMax" @change="chargerContexte" />
         </label>
-        <label v-if="modeSaisie === 'poste'">Poste
+        <label v-if="modeSaisie === 'poste'" class="sel-half">Poste
           <select v-model.number="poste" @change="chargerContexte">
             <option v-for="pk in postesSelectables" :key="pk" :value="pk">Poste {{ pk }} · {{ POSTE_NOM[pk] }}{{ pk > nbPostes ? ' (hors régime)' : '' }}</option>
           </select>
@@ -887,16 +887,16 @@ const etatGlobal = computed(() => {
         </div>
       </div>
       <div v-if="etatOuvert" class="table-scroll">
-        <table class="mini">
+        <table class="mini etat-tbl">
           <thead><tr><th>Équipement</th><th class="right">Prévu</th><th class="right">Réel</th><th class="right">Manque</th><th>Complétude</th></tr></thead>
           <tbody>
             <template v-for="e in etatParEquip" :key="e.id">
               <tr class="etat-row" :class="{ open: etatDetailEquip === e.id }" @click="toggleEtatDetail(e.id)" :title="'Voir les shifts non enregistrés — ' + e.code">
                 <td><span class="etat-caret">{{ etatDetailEquip === e.id ? '▾' : '▸' }}</span><b>{{ e.code }}</b><span v-if="e.nom" class="dt-nom"> — {{ e.nom }}</span></td>
-                <td class="right">{{ e.prevu }}</td>
-                <td class="right">{{ e.reel }}</td>
-                <td class="right" :style="{ color: e.manque ? '#b45309' : '#94a3b8', fontWeight: e.manque ? 700 : 400 }">{{ e.manque || '—' }}</td>
-                <td>
+                <td class="right" data-label="Prévu">{{ e.prevu }}</td>
+                <td class="right" data-label="Réel">{{ e.reel }}</td>
+                <td class="right" data-label="Manque" :style="{ color: e.manque ? '#b45309' : '#94a3b8', fontWeight: e.manque ? 700 : 400 }">{{ e.manque || '—' }}</td>
+                <td class="td-compl">
                   <div class="etat-cell">
                     <div class="etat-bar"><span :style="{ width: Math.round(e.taux * 100) + '%', background: tauxCol(e.taux) }"></span></div>
                     <b :style="{ color: tauxCol(e.taux) }">{{ Math.round(e.taux * 100) }} %</b>
@@ -1150,4 +1150,40 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .ds-edit:hover { backgroun
 .jfoot { display: flex; align-items: center; gap: 14px; margin-top: 14px; flex-wrap: wrap; }
 .jhint { font-size: 12px; color: #64748b; }
 @media (max-width: 700px) { .jfoot { flex-direction: column; align-items: flex-start; } }
+
+/* ===== iPhone / téléphone ===== */
+@media (max-width: 560px) {
+  .card { padding: 14px 12px; }
+  .mode-switch { display: flex; width: 100%; box-sizing: border-box; }
+  .mode-switch button { flex: 1; padding: 9px 6px; }
+
+  /* Sélection : chaque champ en pleine largeur, Date + Poste côte à côte */
+  .sel-row { display: grid !important; grid-template-columns: 1fr 1fr; gap: 12px 10px; }
+  .sel-row > label, .sel-row > label.prod-col { flex: none; grid-column: 1 / -1; min-width: 0; }
+  .sel-row > label.sel-half { grid-column: auto; }
+  .prod-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .prod-row > * { flex: none; width: 100%; }
+  .sel-row select, .sel-row input, .fl input, .fl select, .prod-search { font-size: 16px; min-height: 42px; }
+  .sel-row input[type=date] { -webkit-appearance: none; appearance: none; text-align: left; }
+
+  /* Formulaire du poste */
+  .grid2, .trio { grid-template-columns: 1fr; gap: 16px; }
+  .motifs, .duo { grid-template-columns: 1fr 1fr; }
+  .btn { width: 100%; padding: 12px; }
+
+  /* État des enregistrements : indicateurs en 2 colonnes, équipements en fiches */
+  .etat-head { flex-wrap: wrap; }
+  .etat-head .card-title { font-size: 15px; margin: 0; }
+  .etat-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .es { min-width: 0; }
+  .es-wide { grid-column: 1 / -1; min-width: 0; }
+  .etat-tbl, .etat-tbl tbody { display: block; width: 100%; }
+  .etat-tbl thead { display: none; }
+  .etat-tbl tr.etat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 8px; padding: 10px 4px; border-bottom: 1px solid #e2e8f0; }
+  .etat-tbl tr.etat-row > td { display: flex; flex-direction: column; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .etat-tbl tr.etat-row > td:first-child { grid-column: 1 / -1; display: block; margin-bottom: 4px; }
+  .etat-tbl tr.etat-row > td[data-label]::before { content: attr(data-label); font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; }
+  .etat-tbl tr.etat-row > td.td-compl { grid-column: 1 / -1; margin-top: 4px; }
+  .etat-tbl tr.etat-detail-row, .etat-tbl tr.etat-detail-row > td { display: block; }
+}
 </style>
