@@ -916,17 +916,17 @@ async function exporterPPTX() {
               <tbody>
                 <tr v-for="e in parEquip" :key="e.id">
                   <td class="strong">{{ e.code }} <span class="nom">{{ e.nom }}</span></td>
-                  <td class="right nowrap">{{ heures(e.ouverture) }}</td>
-                  <td class="right nowrap">{{ heures(e.fonct) }}</td>
-                  <td class="right niv-cell" :style="{ color: NIV_COL[niv(e.dispo)] }">{{ pctNum(e.dispo) }} %</td>
-                  <td class="right niv-cell" :style="{ color: NIV_COL[niv(e.perf)] }">{{ pctNum(e.perf) }} %</td>
-                  <td class="right niv-cell" :style="{ color: NIV_COL[niv(e.qualite)] }">{{ pctNum(e.qualite) }} %</td>
-                  <td class="right trs-cell" :style="{ color: NIV_COL[niv(e.trs)] }">{{ pctNum(e.trs) }} %</td>
-                  <td class="right niv-cell" :style="{ color: NIV_COL[niv(e.trsTech)] }">{{ pctNum(e.trsTech) }} %</td>
-                  <td class="right obj-cell" :class="{ 'sous-obj-cell': e.sousObjectif }">
+                  <td class="right nowrap" data-label="Ouverture">{{ heures(e.ouverture) }}</td>
+                  <td class="right nowrap" data-label="Fonctionnement">{{ heures(e.fonct) }}</td>
+                  <td class="right niv-cell" data-label="Disponibilité" :style="{ color: NIV_COL[niv(e.dispo)] }">{{ pctNum(e.dispo) }} %</td>
+                  <td class="right niv-cell" data-label="Performance" :style="{ color: NIV_COL[niv(e.perf)] }">{{ pctNum(e.perf) }} %</td>
+                  <td class="right niv-cell" data-label="Qualité" :style="{ color: NIV_COL[niv(e.qualite)] }">{{ pctNum(e.qualite) }} %</td>
+                  <td class="right trs-cell" data-label="TRS" :style="{ color: NIV_COL[niv(e.trs)] }">{{ pctNum(e.trs) }} %</td>
+                  <td class="right niv-cell" data-label="TRS technique" :style="{ color: NIV_COL[niv(e.trsTech)] }">{{ pctNum(e.trsTech) }} %</td>
+                  <td class="right obj-cell" data-label="Objectif" :class="{ 'sous-obj-cell': e.sousObjectif }">
                     <input v-if="peutEditer && colObjectif" class="obj-in" type="number" min="0" max="100" :value="objectifs[e.id] != null ? Math.round(objectifs[e.id] * 100) : ''" :placeholder="Math.round(objectifDefaut * 100)" @change="majObjectif(e.id, $event.target.value)" /><template v-else>{{ pctNum(e.objectif) }}</template> %<span v-if="e.sousObjectif" class="obj-flag" title="Sous objectif">▼</span>
                   </td>
-                  <td class="right nettoyage-cell">{{ heures(e.arrets.nettoyage) }} <span class="pcm">({{ pct(e.pctNettoyage) }})</span></td>
+                  <td class="right nettoyage-cell" data-label="Nettoyage">{{ heures(e.arrets.nettoyage) }} <span class="pcm">({{ pct(e.pctNettoyage) }})</span></td>
                 </tr>
               </tbody>
             </table>
@@ -1125,4 +1125,57 @@ table.mini td { padding: 8px 10px; border-bottom: 1px solid #eef2f6; }
 .niv-cell { font-weight: 700; font-variant-numeric: tabular-nums; }
 .trs-cell { font-weight: 800; font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .strs-grid { grid-template-columns: 1fr; grid-auto-rows: auto; } .hero { flex-direction: column; text-align: center; } .eqbar { grid-template-columns: 150px 1fr 48px; } .par-row { grid-template-columns: 132px 1fr auto; } .par-cum { display: none; } }
+
+/* ====================== iPhone / mobile (≤ 480 px) ====================== */
+@media (max-width: 480px) {
+  /* Filtres de période : chaque champ sur toute la largeur */
+  .periode { gap: 9px; width: 100%; }
+  .periode label { width: 100%; }
+  .periode input, .periode select { width: 100%; }
+  .combo, .combo input { width: 100%; min-width: 0; }
+  .combo-list { min-width: 0; max-width: 100%; width: 100%; }
+  /* Du / Au côte à côte */
+  .periode label:nth-last-child(1), .periode label:nth-last-child(2) { width: calc(50% - 5px); }
+
+  /* Barre d'outils : sous-texte pleine largeur, puis actions alignées à gauche */
+  .toolbar { justify-content: flex-start; gap: 8px; }
+  .tb-sub { max-width: 100%; margin-right: 0; flex: 1 1 100%; }
+  .obj-ctl { flex: 1 1 100%; }
+
+  .card-title { font-size: 14px; }
+  .jour-head { gap: 6px; }
+
+  /* Graphe TRS journalier : défilement horizontal pour garder les 31 jours lisibles */
+  .jour-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 2px; padding-bottom: 4px; }
+  .jc-col { flex: 0 0 18px; }
+  .jc-val { font-size: 9px; }
+  .jc-lbl { font-size: 8.5px; }
+
+  .interpret { font-size: 12.5px; padding: 8px 10px; }
+
+  /* Pareto : le sous-tableau de détail peut défiler si besoin */
+  .par-detail { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .pd-table { min-width: 420px; }
+  .par-row { grid-template-columns: 112px 1fr auto; gap: 7px; }
+  .par-nom { font-size: 12px; }
+
+  /* Classement par équipement : étiquette plus courte */
+  .eqbar { grid-template-columns: 112px 1fr 44px; gap: 8px; }
+  .eqbar-code { font-size: 12px; }
+
+  /* « Détail par équipement » : tableau 10 colonnes → une fiche par équipement */
+  .table-scroll { overflow-x: visible; }
+  table.mini { display: block; font-size: 13px; }
+  table.mini thead { display: none; }
+  table.mini tbody { display: block; }
+  table.mini tbody tr { display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 11px; padding: 9px 12px; margin-bottom: 9px; }
+  table.mini tbody tr td { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; border: 0; text-align: right; white-space: normal; }
+  table.mini tbody tr td::before { content: attr(data-label); flex: 0 0 auto; margin-right: auto; text-align: left; font-size: 10.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
+  /* en-tête de fiche = code + nom de l'équipement (sans libellé) */
+  table.mini tbody tr td.strong { display: block; text-align: left; font-size: 14px; font-weight: 800; color: #0f172a; padding-bottom: 7px; margin-bottom: 5px; border-bottom: 1px solid #f1f5f9; }
+  table.mini tbody tr td.strong::before { content: none; }
+  table.mini tbody tr td.strong .nom { font-size: 12px; }
+  table.mini tbody tr td.obj-cell { justify-content: flex-end; }
+  table.mini tbody tr td.sous-obj-cell { background: transparent; }
+}
 </style>
