@@ -739,6 +739,16 @@ const recapPA = computed(() => {
     realMois,
   }
 })
+// Nombre de lots RÉEL (comptage de lots), indépendant de la mesure affichée (boîtes / CA).
+// Mois : lots distincts réellement terminés (détail au lot) ; à défaut compteur de lots importé.
+// Année : somme des lots de l'année (temps réel pour l'année en cours, historique sinon).
+const lotsReelsPA = computed(() => {
+  const m = modalPA.value; if (!m) return { an: 0, mois: 0 }
+  const serie = valeurs(atelierSel.value, m.annee, 'lots')
+  const an = serie.reduce((s, x) => s + x, 0)
+  const mois = lotsMoisPA.value.length || (serie[m.mois] || 0)
+  return { an, mois }
+})
 // La valeur affichée vient-elle de l'historique importé (compteurs seuls, sans lots) ?
 const sourceHistPA = computed(() => {
   const m = modalPA.value; if (!m) return false
@@ -1319,11 +1329,13 @@ onMounted(charger)
           </div>
         </div>
         <div class="pa-md-sub"><template v-if="metrique === 'lots'">{{ fmtMetrique(valeurBarrePA) }} lot(s) terminé(s)</template><template v-else-if="metrique === 'boites'">{{ fmtMetrique(valeurBarrePA) }} boîte(s) · valeur nominale</template><template v-else>{{ fmtMetrique(valeurBarrePA) }} · CA nominal</template><span v-if="lotsMoisPA.length"> · {{ lotsMoisPA.length }} lot(s) détaillé(s)</span></div>
-        <div v-if="recapPA" class="pa-recap">
+        <div v-if="recapPA" class="pa-recap" :class="{ 'pa-recap-3': metrique !== 'lots' }">
           <div class="pa-rc"><div class="pa-rc-l">Plan annuel</div><div class="pa-rc-v">{{ recapPA.planAn == null ? '—' : fmtMetrique(recapPA.planAn) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Réalisé annuel</div><div class="pa-rc-v pa-rc-real">{{ fmtMetrique(recapPA.realAn) }}</div></div>
+          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Lots réels · année</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.an) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Plan du mois</div><div class="pa-rc-v">{{ recapPA.planMois == null ? '—' : fmtMetrique(recapPA.planMois) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Réalisé du mois</div><div class="pa-rc-v pa-rc-real">{{ fmtMetrique(recapPA.realMois) }}</div></div>
+          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Lots réels · mois</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.mois) }}</div></div>
         </div>
         <div class="pa-md-body">
           <p v-if="sourceHistPA && !lotsMoisPA.length" class="pa-note">Valeur issue de l'<strong>historique importé</strong> — le détail des lots n'est pas disponible pour ce mois.</p>
@@ -1504,11 +1516,13 @@ table.grid tfoot td { border-top: 2px solid #e2e8f0; border-bottom: 0; backgroun
 .pa-md-x { background: none; border: 0; font-size: 17px; color: #94a3b8; cursor: pointer; }
 .pa-md-sub { padding: 8px 18px; font-size: 12.5px; color: #64748b; border-top: 1px solid #f1f5f9; border-bottom: 1px solid #f1f5f9; }
 .pa-recap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 18px 2px; }
+.pa-recap.pa-recap-3 { grid-template-columns: repeat(3, 1fr); }
 .pa-rc { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; background: #f8fafc; text-align: center; }
 .pa-rc-l { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .02em; }
 .pa-rc-v { font-size: 18px; font-weight: 800; color: #334155; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .pa-rc-v.pa-rc-real { color: #0f766e; }
-@media (max-width: 520px) { .pa-recap { grid-template-columns: repeat(2, 1fr); } }
+.pa-rc-v.pa-rc-lots { color: #4338ca; }
+@media (max-width: 520px) { .pa-recap, .pa-recap.pa-recap-3 { grid-template-columns: repeat(2, 1fr); } }
 .pa-md-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 18px 16px; }
 .pa-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .pa-table td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; }
