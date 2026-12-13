@@ -793,7 +793,7 @@ async function fetchAllPaged(qb) {
   return { data: out }
 }
 
-onMounted(async () => { chargerLocal(); await chargerDonnees(); demarrerBoucleSiUrl() })
+onMounted(async () => { chargerLocal(); await chargerDonnees(); demarrerBoucleSiUrl(); if (presentation.value) { try { pxAvant = pxH.value; vuePres.value = 'semaine'; semaineIdx.value = semaineDe(maintenant.value); ajusterVueBientot() } catch (e) {} } })
 async function chargerDonnees() {
   try {
     const [rp, rc, re, rpr, rpan, rof, rsu, rtrs, rpdp, rcond, rhist, rhlots, rorg, rfoAct, rfoAll, rfoEnr, rfoReq, rfoPr] = await Promise.all([
@@ -1984,7 +1984,7 @@ const fondShifts = computed(() => {
 })
 // ===== Mode présentation =====
 const H7 = 7 * 24 * 3600000
-const presentation = ref(false)
+const presentation = ref(true)   // la page s'ouvre directement en mode présentation (lots groupés en campagnes → pas de doublons)
 const ganttEl = ref(null)
 const vuePres = ref('semaine')   // 'semaine' | 'tout'
 const semaineIdx = ref(0)
