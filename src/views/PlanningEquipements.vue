@@ -14,10 +14,14 @@
             <button type="button" class="pe-wk-btn pe-wk-cour" :class="{ on: semaineIdx === idxSemCour }" @click="allerSemaineCour" title="Revenir à la semaine en cours">⌖ En cours</button>
           </template>
         </div>
-        <button v-if="!presentation" type="button" class="pe-pdf-btn" :class="{ on: bilanOuvert }" @click="bilanOuvert = !bilanOuvert" title="Bilan Plan vs Réalisé — annuel & mensuel, global & par atelier">📊 Bilan</button>
-        <button v-if="!presentation" type="button" class="pe-pdf-btn" @click="demarrerBoucle" title="Écran atelier : tous les équipements de fabrication en défilement automatique">⟳ Boucle</button>
+        <div class="pe-depart-mini" title="Départ du planning — toute la chaîne se recale sur cet instant">
+          <span class="pe-dm-l">Départ</span>
+          <input type="date" v-model="dateDepart" />
+          <input type="time" v-model="heureDepart" class="dep-h" />
+          <button type="button" class="pe-dm-now" @click="maintenantDepart" title="Caler le départ sur maintenant">⦿</button>
+        </div>
         <button type="button" class="pe-pdf-btn" @click="exporterPDF" title="Exporter la vue affichée en PDF A3 paysage">🖨 PDF A3</button>
-        <button type="button" class="pe-pres-btn" :class="{ on: presentation }" @click="basculerPresentation">{{ presentation ? '✕ Quitter la présentation' : '▶ Présentation' }}</button>
+        <button type="button" class="pe-pres-btn" @click="basculerPleinEcran" :title="enPleinEcran ? 'Quitter le plein écran' : 'Afficher en plein écran'">{{ enPleinEcran ? '⛶ Quitter plein écran' : '⛶ Plein écran' }}</button>
       </div>
     </div>
 
@@ -1984,7 +1988,14 @@ const fondShifts = computed(() => {
 })
 // ===== Mode présentation =====
 const H7 = 7 * 24 * 3600000
-const presentation = ref(true)   // la page s'ouvre directement en mode présentation (lots groupés en campagnes → pas de doublons)
+const presentation = ref(true)   // page verrouillée en mode présentation (lots groupés en campagnes → pas de doublons) ; le mode normal n'est plus affiché
+const enPleinEcran = ref(false)
+function basculerPleinEcran() {
+  try {
+    if (!document.fullscreenElement) { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}) }
+    else if (document.exitFullscreen) document.exitFullscreen().catch(() => {})
+  } catch (e) {}
+}
 const ganttEl = ref(null)
 const vuePres = ref('semaine')   // 'semaine' | 'tout'
 const semaineIdx = ref(0)
@@ -2089,12 +2100,9 @@ async function exporterPDF() {
 function toucheClavier(e) {
   if (e.key !== 'Escape') return
   if (lotSuivi.value) { lotSuivi.value = null; return }
-  if (presentation.value) basculerPresentation()
+  // Échap ne quitte plus la présentation (page verrouillée) ; le navigateur sort du plein écran nativement.
 }
-function finPleinEcran() {
-  if (!document.fullscreenElement && presentation.value && !exportEnCours) { presentation.value = false; if (pxAvant != null) { pxH.value = pxAvant; pxAvant = null } return }
-  ajusterVueBientot()
-}
+function finPleinEcran() { enPleinEcran.value = !!document.fullscreenElement; ajusterVueBientot() }
 onMounted(() => { window.addEventListener('keydown', toucheClavier); document.addEventListener('fullscreenchange', finPleinEcran) })
 onUnmounted(() => { window.removeEventListener('keydown', toucheClavier); document.removeEventListener('fullscreenchange', finPleinEcran) })
 // Suivi d'un lot (OF) sur toutes ses phases
@@ -2330,7 +2338,6 @@ async function bSuivante(dir = 1) {
 }
 function bAller(i) { bPage.value = i; bEcoule.value = 0 }
 function demarrerBoucle() {
-  if (presentation.value) basculerPresentation()
   boucle.value = true; bPage.value = 0; bEcoule.value = 0; bPause.value = false; bMaj.value = new Date(); bCalcParPage()
   try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}) } catch (e) {}
   clearInterval(bTimer)
@@ -2870,7 +2877,13 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 @media (max-width: 900px) { .pe-body { flex-direction: column; } .params-side { flex: none; width: 100%; flex-direction: row; flex-wrap: wrap; } }
 /* En-tête + bouton présentation */
 .pe-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.pe-head-btns { display: flex; align-items: center; gap: 8px; }
+.pe-head-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pe-depart-mini { display: inline-flex; align-items: center; gap: 5px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 3px 7px; }
+.pe-depart-mini .pe-dm-l { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: #64748b; }
+.pe-depart-mini input { font-size: 12px; padding: 4px 6px; border: 1px solid #e2e8f0; border-radius: 6px; font-weight: 600; color: #1b2733; }
+.pe-depart-mini input.dep-h { width: 74px; }
+.pe-dm-now { border: 1px solid #cbd5e1; background: #f8fafc; color: #0f766e; border-radius: 6px; font-size: 13px; line-height: 1; padding: 4px 7px; cursor: pointer; }
+.pe-dm-now:hover { background: #ecfdf5; border-color: #99f6e4; }
 .pe-pres-btn { background: #0f766e; color: #fff; border: none; border-radius: 8px; font-size: 12px; font-weight: 700; padding: 6px 14px; cursor: pointer; }
 .pe-pres-btn.on { background: #334155; }
 .pe-suivi-chip { background: #0f172a; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 4px 6px 4px 12px; display: inline-flex; align-items: center; gap: 6px; }
