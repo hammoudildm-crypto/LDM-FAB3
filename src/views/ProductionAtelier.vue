@@ -673,13 +673,16 @@ const produitsMoisPA = computed(() => {
   const map = new Map()
   for (const l of lotsMoisPA.value) {
     const key = (l.code && l.code !== '—') ? l.code : (l.desig || l.lot)
-    if (!map.has(key)) map.set(key, { code: l.code, desig: l.desig, lots: 0, qte: 0, ca: 0, reel: 0, fab: 0, theo: 0, rdts: [] })
+    if (!map.has(key)) map.set(key, { code: l.code, desig: l.desig, lots: 0, lotsReels: 0, qte: 0, ca: 0, reel: 0, fab: 0, theo: 0, rdts: [] })
     const e = map.get(key)
     e.lots += 1
     const q = Number(l.qte) || 0
     e.qte += q
     e.ca += q * (Number(l.pcsu) || 0)
-    e.reel += Number(l.fab) || 0
+    const fabBt = Number(l.fab) || 0
+    e.reel += fabBt
+    // Équivalent "Boîtes réelles" en lots : boîtes réellement fabriquées ÷ taille de lot (par lot)
+    if (q > 0 && fabBt > 0) e.lotsReels += fabBt / q
     const theo = Number(l.theo) || 0, fab = Number(l.fab) || 0
     if (theo > 0 && fab > 0) { const r = fab / theo * 100; if (r >= RDT_LO && r <= RDT_HI) { e.fab += fab; e.theo += theo; e.rdts.push(r) } }
   }
@@ -695,7 +698,7 @@ const produitsMoisPA = computed(() => {
   const totFab = liste.reduce((s, e) => s + e.fab, 0), totTheo = liste.reduce((s, e) => s + e.theo, 0)
   const allRdts = [].concat(...liste.map(e => e.rdts))
   return {
-    liste, totLots: liste.reduce((s, e) => s + e.lots, 0), totQte, totReel: liste.reduce((s, e) => s + e.reel, 0), totCa: liste.reduce((s, e) => s + e.ca, 0),
+    liste, totLots: liste.reduce((s, e) => s + e.lots, 0), totLotsReels: liste.reduce((s, e) => s + e.lotsReels, 0), totQte, totReel: liste.reduce((s, e) => s + e.reel, 0), totCa: liste.reduce((s, e) => s + e.ca, 0),
     totRdtFab: totTheo > 0 ? totFab / totTheo * 100 : null,
     totRdtMin: allRdts.length ? Math.min(...allRdts) : null,
     totRdtMax: allRdts.length ? Math.max(...allRdts) : null
@@ -758,6 +761,8 @@ const sourceHistPA = computed(() => {
 })
 
 function fmt(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR') }
+// Lots en équivalent production réelle : nombre fractionnaire (1 décimale)
+function fmtLots(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }
 // Valeur complète selon le type d'analyse (lots / boîtes = entier ; CA = montant en DA)
 function fmtMetrique(n) {
   if (n == null) return '—'
@@ -1332,10 +1337,10 @@ onMounted(charger)
         <div v-if="recapPA" class="pa-recap" :class="{ 'pa-recap-3': metrique !== 'lots' }">
           <div class="pa-rc"><div class="pa-rc-l">Plan annuel</div><div class="pa-rc-v">{{ recapPA.planAn == null ? '—' : fmtMetrique(recapPA.planAn) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Réalisé annuel</div><div class="pa-rc-v pa-rc-real">{{ fmtMetrique(recapPA.realAn) }}</div></div>
-          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Lots réels · année</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.an) }}</div></div>
+          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Nombre de lots · année</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.an) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Plan du mois</div><div class="pa-rc-v">{{ recapPA.planMois == null ? '—' : fmtMetrique(recapPA.planMois) }}</div></div>
           <div class="pa-rc"><div class="pa-rc-l">Réalisé du mois</div><div class="pa-rc-v pa-rc-real">{{ fmtMetrique(recapPA.realMois) }}</div></div>
-          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Lots réels · mois</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.mois) }}</div></div>
+          <div v-if="metrique !== 'lots'" class="pa-rc"><div class="pa-rc-l">Nombre de lots · mois</div><div class="pa-rc-v pa-rc-lots">{{ fmt(lotsReelsPA.mois) }}</div></div>
         </div>
         <div class="pa-md-body">
           <p v-if="sourceHistPA && !lotsMoisPA.length" class="pa-note">Valeur issue de l'<strong>historique importé</strong> — le détail des lots n'est pas disponible pour ce mois.</p>
@@ -1343,11 +1348,12 @@ onMounted(charger)
           <template v-else>
             <div class="pa-sub-h">Analyse par produit <span class="pa-sub-n">{{ produitsMoisPA.liste.length }}</span></div>
             <table class="pa-prodtbl">
-              <thead><tr><th>Produit</th><th class="r">Lots réels</th><th class="r">Boîtes</th><th class="r">Boîtes réelles</th><th class="r">CA</th><th class="r">Rdt fab.</th><th class="r">Rdt min</th><th class="r">Rdt max</th><th class="r">Part</th></tr></thead>
+              <thead><tr><th>Produit</th><th class="r">Lots</th><th class="r" title="Équivalent des boîtes réelles en lots (boîtes réelles ÷ taille de lot)">Lots réels</th><th class="r">Boîtes</th><th class="r">Boîtes réelles</th><th class="r">CA</th><th class="r">Rdt fab.</th><th class="r">Rdt min</th><th class="r">Rdt max</th><th class="r">Part</th></tr></thead>
               <tbody>
                 <tr v-for="(p, i) in produitsMoisPA.liste" :key="'pp' + i">
                   <td class="pp-prod"><b>{{ p.code || '—' }}</b><span class="pp-des">{{ p.desig }}</span></td>
                   <td class="r">{{ p.lots }}</td>
+                  <td class="r pp-reel" title="Boîtes réelles ÷ taille de lot">{{ p.lotsReels ? fmtLots(p.lotsReels) : '—' }}</td>
                   <td class="r">{{ p.qte ? fmt(p.qte) : '—' }}</td>
                   <td class="r pp-reel">{{ p.reel ? fmt(p.reel) : '—' }}</td>
                   <td class="r">{{ p.ca ? fmtDA(p.ca) : '—' }}</td>
@@ -1357,7 +1363,7 @@ onMounted(charger)
                   <td class="r pp-part"><span class="pp-bar"><span :style="{ width: p.pct + '%' }"></span></span>{{ p.pct }}%</td>
                 </tr>
               </tbody>
-              <tfoot><tr><td>Total</td><td class="r">{{ produitsMoisPA.totLots }}</td><td class="r">{{ fmt(produitsMoisPA.totQte) }}</td><td class="r pp-reel">{{ fmt(produitsMoisPA.totReel) }}</td><td class="r">{{ fmtDA(produitsMoisPA.totCa) }}</td><td class="r pp-rdt">{{ pctR(produitsMoisPA.totRdtFab) }}</td><td class="r">{{ pctR(produitsMoisPA.totRdtMin) }}</td><td class="r">{{ pctR(produitsMoisPA.totRdtMax) }}</td><td class="r">100%</td></tr></tfoot>
+              <tfoot><tr><td>Total</td><td class="r">{{ produitsMoisPA.totLots }}</td><td class="r pp-reel">{{ produitsMoisPA.totLotsReels ? fmtLots(produitsMoisPA.totLotsReels) : '—' }}</td><td class="r">{{ fmt(produitsMoisPA.totQte) }}</td><td class="r pp-reel">{{ fmt(produitsMoisPA.totReel) }}</td><td class="r">{{ fmtDA(produitsMoisPA.totCa) }}</td><td class="r pp-rdt">{{ pctR(produitsMoisPA.totRdtFab) }}</td><td class="r">{{ pctR(produitsMoisPA.totRdtMin) }}</td><td class="r">{{ pctR(produitsMoisPA.totRdtMax) }}</td><td class="r">100%</td></tr></tfoot>
             </table>
 
             <div class="pa-sub-h">Analyse par partenaire <span class="pa-sub-n">{{ partenairesMoisPA.liste.length }}</span></div>
