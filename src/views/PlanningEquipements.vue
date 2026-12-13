@@ -20,6 +20,7 @@
           <input type="time" v-model="heureDepart" class="dep-h" />
           <button type="button" class="pe-dm-now" @click="maintenantDepart" title="Caler le départ sur maintenant">⦿</button>
         </div>
+        <button type="button" class="pe-pdf-btn" :class="{ on: cadencesOuvert }" @click="cadencesOuvert = true" title="Comparer la cadence réelle des lots terminés à la cadence prévue">📈 Cadences</button>
         <button type="button" class="pe-pdf-btn" @click="exporterPDF" title="Exporter la vue affichée en PDF A3 paysage">🖨 PDF A3</button>
         <button type="button" class="pe-pres-btn" @click="basculerPleinEcran" :title="enPleinEcran ? 'Quitter le plein écran' : 'Afficher en plein écran'">{{ enPleinEcran ? '⛶ Quitter plein écran' : '⛶ Plein écran' }}</button>
       </div>
@@ -743,6 +744,35 @@
         </div>
       </div>
     </div>
+
+    <!-- Cadence réelle vs prévue -->
+    <div v-if="cadencesOuvert" class="le-overlay" @click="cadencesOuvert = false">
+      <div class="cad-modal" @click.stop>
+        <div class="le-head">
+          <div class="le-head-txt">
+            <div class="le-lot">📈 Cadence réelle vs prévue</div>
+            <div class="le-prod">Durée médiane d'un lot terminé comparée à la durée théorique (cadence), par équipement × produit. Écart <b>+</b> = plus lent que prévu.</div>
+          </div>
+          <button class="le-x" @click="cadencesOuvert = false" title="Fermer">✕</button>
+        </div>
+        <div class="cad-body">
+          <p v-if="!cadenceVsReel.length" class="le-note">Pas encore de lots terminés avec des dates de début <i>et</i> de fin réelles pour calculer les écarts.</p>
+          <table v-else class="cad-tbl">
+            <thead><tr><th>Équipement</th><th>Produit</th><th class="r">Lots</th><th class="r">Prévu / lot</th><th class="r">Réel / lot</th><th class="r">Écart</th></tr></thead>
+            <tbody>
+              <tr v-for="(r, i) in cadenceVsReel" :key="i">
+                <td><b>{{ r.eqCode }}</b> <span class="cad-nom">{{ r.eqNom }}</span></td>
+                <td><b>{{ r.prod.code_pf }}</b> <span class="cad-nom">{{ r.prod.designation }}</span></td>
+                <td class="r">{{ r.n }}</td>
+                <td class="r">{{ fmtH(r.theo) }}</td>
+                <td class="r">{{ fmtH(r.reel) }}</td>
+                <td class="r"><b :class="ecartCls(r.ecart)">{{ r.ecart > 0 ? '+' : '' }}{{ Math.round(r.ecart) }} %</b></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1178,6 +1208,39 @@ const lotsAlerte = computed(() => {
   return { retard, risque }
 })
 const fmtDate = (d) => { const x = (d instanceof Date) ? d : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }
+
+// ===== Cadence réelle vs prévue (par équipement × produit, sur les lots terminés) =====
+const cadencesOuvert = ref(false)
+const cadenceVsReel = computed(() => {
+  const ofById = {}; for (const o of (ofs.value || [])) ofById[o.id] = o
+  const groups = {}, dp = dpPhasesLot.value
+  for (const ordreId in dp) {
+    const o = ofById[ordreId]; if (!o || !o.produits) continue
+    const prod = o.produits, pid = prod.id
+    for (const k in dp[ordreId]) {
+      const rec = dp[ordreId][k]
+      if (!rec || rec.statut !== 'Terminé' || !rec.debut || !rec.fin || rec.equip == null) continue
+      const d0 = new Date(rec.debut).getTime(), d1 = new Date(rec.fin).getTime()
+      if (isNaN(d0) || isNaN(d1) || d1 <= d0) continue
+      const h = (d1 - d0) / 3600000
+      if (h <= 0 || h > 24 * 30) continue   // garde-fou anti-aberrations
+      const cad = cadRef(rec.equip, pid); if (!cad) continue
+      const theo = dureeLotH(prod, cad); if (!(theo > 0)) continue
+      const gk = rec.equip + '|' + pid
+      if (!groups[gk]) groups[gk] = { eqId: rec.equip, prod, theo, reels: [] }
+      groups[gk].reels.push(h)
+    }
+  }
+  const median = (arr) => { const s = [...arr].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2 }
+  const eqs = equipements.value, rows = []
+  for (const gk in groups) {
+    const g = groups[gk], reel = median(g.reels), ratio = reel / g.theo
+    const eq = eqs.find(e => String(e.id) === String(g.eqId))
+    rows.push({ eqCode: eq ? eq.code : '—', eqNom: eq ? eq.nom : '', prod: g.prod, n: g.reels.length, theo: g.theo, reel, ecart: (ratio - 1) * 100 })
+  }
+  return rows.sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart))
+})
+const ecartCls = (e) => e > 10 ? 'cad-slow' : (e < -10 ? 'cad-fast' : 'cad-ok')
 
 // Statut d'un lot sur la PHASE d'un équipement : 'termine' | 'cours' | 'plan' (+ dates réelles)
 const PH_CLE = { 1: 'pesee', 2: 'granulation', 3: 'granulation', 4: 'melange', 5: 'compression', 6: 'remplissage', 7: 'pelliculage' }
@@ -2860,6 +2923,19 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .le-btn.on { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
 .le-btn.del { color: #b91c1c; border-color: #fecaca; }
 .le-btn.del:hover { background: #fef2f2; }
+
+/* Cadence réelle vs prévue */
+.cad-modal { background: #fff; border-radius: 16px; width: 100%; max-width: 760px; max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(15,23,42,.3); overflow: hidden; }
+.cad-body { padding: 8px 12px 14px; overflow: auto; }
+.cad-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cad-tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .02em; color: #64748b; padding: 7px 10px; border-bottom: 2px solid #e2e8f0; position: sticky; top: 0; background: #fff; }
+.cad-tbl th.r, .cad-tbl td.r { text-align: right; white-space: nowrap; }
+.cad-tbl td { padding: 7px 10px; border-bottom: 1px solid #eef2f6; color: #1e293b; }
+.cad-tbl td b { font-weight: 800; color: #0f172a; }
+.cad-nom { color: #94a3b8; font-size: 11.5px; }
+.cad-slow { color: #b91c1c; }
+.cad-fast { color: #15803d; }
+.cad-ok { color: #64748b; }
 .pan-box { background: #fff; border-radius: 14px; width: 860px; max-width: 96vw; max-height: 92vh; overflow-y: auto; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; }
 .pan-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .pan-head b { font-size: 15px; color: #0f172a; }
