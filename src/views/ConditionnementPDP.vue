@@ -146,10 +146,30 @@ const statut = (ecart) => ecart < -0.05 ? { txt: 'En retard', cls: 'retard' } : 
 const stMois = computed(() => statut(ecartMois.value))
 const stAnnee = computed(() => statut(ecartAnnee.value))
 
+// ===== Impact financier : écart (pts) × coût de production mensuel =====
+const COUT_KEY = 'prodtrack.condi.coutMensuel'
+const COUT_DEFAUT = 140000000
+function lireCout() { try { const v = Number(localStorage.getItem(COUT_KEY)); return v > 0 ? v : COUT_DEFAUT } catch (e) { return COUT_DEFAUT } }
+const coutMensuel = ref(lireCout())
+function majCout(e) {
+  const v = Number(String(e.target.value).replace(/[\s\u202f\u00a0]/g, '').replace(',', '.'))
+  coutMensuel.value = v > 0 ? v : COUT_DEFAUT
+  try { localStorage.setItem(COUT_KEY, String(coutMensuel.value)) } catch (err) { /* stockage indisponible */ }
+  e.target.value = fmtB(coutMensuel.value)
+}
+function resetCout() { coutMensuel.value = COUT_DEFAUT; try { localStorage.removeItem(COUT_KEY) } catch (e) { /* */ } }
+const impact = (ecartPts) => ecartPts / 100 * num(coutMensuel.value)
+const fmtDA = (v) => (v >= 0 ? '+' : '−') + fmtB(Math.abs(v)) + ' DA'
+const fmtMDA = (v) => (v >= 0 ? '+' : '−') + fr2(Math.abs(v) / 1e6) + ' M DA'
+const impactCls = (v) => v < -0.5 ? 'neg' : 'pos'
+
 const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => ({
   mois: m, label: MOIS[m], lots: lotsMois(annee.value, m, laboSel.value),
   taux: absMois(annee.value, m, laboSel.value), cible: objADateMois(annee.value, m)
-})))
+})).map(d => ({ ...d, impact: d.cible > 0 || d.taux > 0 ? impact(d.taux - d.cible) : 0 })))
+const impactMois = computed(() => impact(ecartMois.value))
+// cumul année = somme des écarts mensuels × coût mensuel (mois écoulés + mois en cours)
+const impactAnnee = computed(() => annuelDetail.value.reduce((s, d) => s + d.impact, 0))
 
 // ---- par produit, mois sélectionné ----
 const parProduitMois = computed(() => {
@@ -272,6 +292,7 @@ const cumChart = computed(() => {
     <div class="flt">
       <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
       <label class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
+      <label class="fl">Coût de production mensuel (DA)<span class="cout-in"><input type="text" inputmode="numeric" :value="fmtB(coutMensuel)" @change="majCout" @keyup.enter="$event.target.blur()" /><button v-if="coutMensuel !== COUT_DEFAUT" class="cout-rst" title="Revenir à 140 000 000 DA" @click="resetCout">↺</button></span></label>
       <span class="meth r">Méthode : conditionnement réalisé × budget 2027 (part d'un lot)</span>
     </div>
 
@@ -309,6 +330,23 @@ const cumChart = computed(() => {
         </div>
       </section>
 
+      <section class="panel imp">
+        <h3 class="sect">Impact financier — manque ou gain vs coût de production</h3>
+        <div class="imp-grid">
+          <div class="imp-card" :class="impactCls(impactMois)">
+            <div class="imp-l">{{ impactMois < -0.5 ? 'Manque' : 'Gain' }} du mois · {{ MOIS_LONG[mois0] }} {{ annee }}</div>
+            <div class="imp-v">{{ fmtDA(impactMois) }}</div>
+            <div class="imp-f">écart {{ pts(ecartMois) }} × {{ fmtB(coutMensuel) }} DA</div>
+          </div>
+          <div class="imp-card" :class="impactCls(impactAnnee)">
+            <div class="imp-l">{{ impactAnnee < -0.5 ? 'Manque' : 'Gain' }} cumulé · année {{ annee }}</div>
+            <div class="imp-v">{{ fmtDA(impactAnnee) }}</div>
+            <div class="imp-f">somme des écarts mensuels × coût mensuel</div>
+          </div>
+        </div>
+        <p class="note">Règle : (taux réalisé − objectif à date) en % × coût de production mensuel. Négatif = manque (retard), positif = gain (avance). Coût modifiable en haut de page, mémorisé sur ce navigateur.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (écart ramené à 100 % du labo, appliqué au coût saisi)' : '' }}</p>
+      </section>
+
       <div class="duo">
       <section class="panel cum2">
         <h3 class="sect">Cumul jour par jour — {{ MOIS_LONG[mois0] }} {{ annee }}</h3>
@@ -326,19 +364,20 @@ const cumChart = computed(() => {
       <section class="panel">
         <h3 class="sect">Année {{ annee }} — mois par mois</h3>
         <table class="tbl">
-          <thead><tr><th>Mois</th><th class="r">Lots conditionnés</th><th class="r">Absorption</th><th class="r">Objectif à date</th><th class="prog-h">Avancement</th></tr></thead>
+          <thead><tr><th>Mois</th><th class="r">Lots conditionnés</th><th class="r">Absorption</th><th class="r">Objectif à date</th><th class="r">Manque / gain</th><th class="prog-h">Avancement</th></tr></thead>
           <tbody>
             <tr v-for="d in annuelDetail" :key="d.mois" :class="{ cur: d.mois === mois0 }">
               <td class="b">{{ d.label }} {{ annee }}</td>
               <td class="r">{{ d.lots ? fmtB(d.lots) : '—' }}</td>
               <td class="r b" :style="{ color: d.taux < d.cible - 0.05 ? '#dc2626' : '#15803d' }">{{ fr1(d.taux) }} %</td>
               <td class="r">{{ fr1(d.cible) }} %</td>
+              <td class="r b" :class="'imp-t ' + impactCls(d.impact)">{{ d.impact ? fmtMDA(d.impact) : '—' }}</td>
               <td><div class="mini"><div class="mini-f" :style="{ width: clamp(d.taux) + '%' }"></div><div class="mini-m" :style="{ left: clamp(d.cible) + '%' }"></div></div></td>
             </tr>
           </tbody>
-          <tfoot><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(lotsAnnee(annee, laboSel)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td class="r">{{ fr1(cibleAnnee) }} %</td><td></td></tr></tfoot>
+          <tfoot><tr><td class="b">Total {{ annee }}</td><td class="r b">{{ fmtB(lotsAnnee(annee, laboSel)) }}</td><td class="r b">{{ fr1(tauxAnnee) }} %</td><td class="r">{{ fr1(cibleAnnee) }} %</td><td class="r b" :class="'imp-t ' + impactCls(impactAnnee)">{{ fmtMDA(impactAnnee) }}</td><td></td></tr></tfoot>
         </table>
-        <p class="note">Absorption = part des lots conditionnés dans le budget du mois (budget 2027). Chaque lot conditionné pèse « part d'un lot / budget mensuel » ; le repère de chaque barre = objectif proratisé au jour.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (ramené à 100 %)' : '' }}</p>
+        <p class="note">Absorption = part des lots conditionnés dans le budget du mois (budget 2027). Chaque lot conditionné pèse « part d'un lot / budget mensuel » ; le repère de chaque barre = objectif proratisé au jour.{{ laboSel ? ' · laboratoire : ' + laboSel + ' (ramené à 100 %)' : '' }} « Manque / gain » = (absorption − objectif) × coût mensuel, en millions de DA.</p>
       </section>
       </div>
 
@@ -496,10 +535,21 @@ const cumChart = computed(() => {
 .leg { display: flex; gap: 18px; margin-top: 6px; }
 .lg { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #475569; }
 .sw { width: 18px; height: 3px; border-radius: 2px; } .sw-real { background: #ea580c; } .sw-obj { background: #94a3b8; }
+.cout-in { display: flex; gap: 4px; align-items: center; }
+.cout-in input { font: inherit; font-size: 13.5px; font-weight: 700; color: #1b2733; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; width: 150px; text-align: right; font-variant-numeric: tabular-nums; }
+.cout-rst { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; padding: 6px 9px; cursor: pointer; color: #64748b; font-weight: 700; }
+.imp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.imp-card { border-radius: 10px; padding: 10px 13px; border: 1px solid; }
+.imp-card.neg { background: #fef2f2; border-color: #fecaca; } .imp-card.pos { background: #f0fdf4; border-color: #bbf7d0; }
+.imp-l { font-size: 12px; font-weight: 700; color: #475569; }
+.imp-v { font-size: 26px; font-weight: 800; line-height: 1.1; margin: 3px 0; font-variant-numeric: tabular-nums; }
+.imp-card.neg .imp-v { color: #b91c1c; } .imp-card.pos .imp-v { color: #15803d; }
+.imp-f { font-size: 11.5px; color: #64748b; }
+.imp-t.neg { color: #b91c1c !important; } .imp-t.pos { color: #15803d !important; }
 .duo { display: flex; gap: 10px; align-items: stretch; }
 .duo > .panel { flex: 1; min-width: 0; margin-bottom: 10px; display: flex; flex-direction: column; }
 .duo .tbl { font-size: 12px; } .duo .prog-h { width: 80px; }
 .cum2 { order: 2; } .cum2 .cum { flex: 1 1 auto; min-height: 180px; height: 100%; }
 @media (max-width: 900px) { .duo { flex-direction: column; align-items: stretch; } .cum2 { order: 0; } .duo > .panel { width: 100%; } .cum2 .cum { min-height: 0; height: auto; } }
-@media (max-width: 760px) { .kpis { grid-template-columns: 1fr; gap: 14px; } .kpi-v { font-size: 30px; } }
+@media (max-width: 760px) { .imp-grid { grid-template-columns: 1fr; } .imp-v { font-size: 22px; } .kpis { grid-template-columns: 1fr; gap: 14px; } .kpi-v { font-size: 30px; } }
 </style>
