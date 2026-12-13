@@ -761,8 +761,8 @@ const sourceHistPA = computed(() => {
 })
 
 function fmt(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR') }
-// Lots en équivalent production réelle : nombre fractionnaire (1 décimale)
-function fmtLots(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }
+// Lots en équivalent production réelle, arrondi à l'entier
+function fmtLots(n) { return n == null ? '—' : Math.round(Number(n)).toLocaleString('fr-FR') }
 // Valeur complète selon le type d'analyse (lots / boîtes = entier ; CA = montant en DA)
 function fmtMetrique(n) {
   if (n == null) return '—'
