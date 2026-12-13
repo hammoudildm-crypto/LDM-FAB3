@@ -321,8 +321,8 @@
               <div v-for="(seg, j) in t.segments" :key="i + '-' + j" class="g-bar"
                    :class="[('g-' + t.type), { 'g-drag': t.type === 'lot', 'g-dragging': dragTemps && t.type === 'lot' && dragTemps.eqId === row.eq.id && dragTemps.uid === t.uid, 'g-dim': prodFocus && (t.type !== 'lot' || t.prod.code_pf !== prodFocus), 'g-focus': prodFocus && t.type === 'lot' && t.prod.code_pf === prodFocus, 'g-cours': t.type === 'lot' && lotEnCours(row.eq.id, t), 'g-suite': j > 0, 'g-coupe': j < t.segments.length - 1, 'g-force': t.coupe, 'g-termine': t.etat === 'termine', 'g-encours': t.etat === 'cours', 'g-suivi': lotSuivi && t.type === 'lot' && t.uid === lotSuivi, 'g-dim2': lotSuivi && (t.type !== 'lot' || t.uid !== lotSuivi) }]"
                    :style="[barStyleSeg(seg, t), (t.type === 'lot' && dragTemps && dragTemps.eqId === row.eq.id && dragTemps.uid === t.uid) ? { transform: 'translate(' + (dragTemps.deltaH * pxH) + 'px,' + (dragTemps.deltaY || 0) + 'px)', opacity: 0.8, zIndex: 20, pointerEvents: 'none' } : null]"
-                   :title="t.type === 'lot' ? (titre(t) + '  •  clic : suivre ce lot  •  glisser : déplacer (dans la ligne ou vers un équipement identique)  •  Maj + glisser : décaler dans le temps  •  double-clic : annuler le décalage') : titre(t)"
-                   @mousedown="t.type === 'lot' && t.etat !== 'termine' && t.etat !== 'cours' ? debutDragTemps($event, row.eq.id, t.uid) : (t.type === 'lot' ? (lotSuivi = lotSuivi === t.uid ? null : t.uid) : null)"
+                   :title="t.type === 'lot' ? (titre(t) + '  •  clic : modifier ce lot (démarre à, décalage, déplacer…)  •  glisser : déplacer (dans la ligne ou vers un équipement identique)  •  Maj + glisser : décaler dans le temps  •  double-clic : annuler le décalage') : titre(t)"
+                   @mousedown="t.type === 'lot' && t.etat !== 'termine' && t.etat !== 'cours' ? debutDragTemps($event, row.eq.id, t.uid) : (t.type === 'lot' ? ouvrirEditLot(row.eq.id, t.uid) : null)"
                    @dblclick="t.type === 'lot' ? resetDecal(row.eq.id, t.uid) : null">
                 <span v-if="t.type === 'lot' && segW(seg) >= 20" class="g-lbl g-lbl2">
                   <span v-if="t.etat === 'cours'" class="g-prog" :style="{ width: (t.prog || 0) + '%' }"></span>
@@ -639,6 +639,70 @@
             </div>
             <span v-if="!lotsAjoutables.length" class="pan-none">Aucun lot en attente pour cette phase.</span>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fenêtre d'édition d'un lot (clic sur un lot dans le Gantt) -->
+    <div v-if="lotEdit && lotEditTask" class="le-overlay" @click="fermerEditLot">
+      <div class="le-modal" @click.stop>
+        <div class="le-head">
+          <div class="le-head-txt">
+            <div class="le-lot"><i class="le-dot" :style="{ background: couleurProd(lotEditTask.prod.code_pf).bg }"></i>Lot {{ lotEditTask.lot }}</div>
+            <div class="le-prod">{{ lotEditTask.prod.code_pf }} — {{ lotEditTask.prod.designation }}</div>
+            <div class="le-eq" v-if="lotEditEq">{{ lotEditEq.code }} · {{ lotEditEq.nom }}</div>
+          </div>
+          <button class="le-x" @click="fermerEditLot" title="Fermer">✕</button>
+        </div>
+
+        <div class="le-when" :class="'lew-' + (lotEditTask.etat || 'plan')">
+          <template v-if="lotEditTask.etat === 'cours'">▶ En cours — démarré le {{ fmtJH(lotEditTask.start) }}<template v-if="lotEditTask.depasse"> · en retard</template></template>
+          <template v-else-if="lotEditTask.etat === 'termine'">✓ Terminé — {{ fmtJH(lotEditTask.start) }} → {{ fmtJH(lotEditTask.end) }}</template>
+          <template v-else>🗓 Planifié — {{ fmtJH(lotEditTask.start) }} → {{ fmtJH(lotEditTask.end) }}</template>
+        </div>
+
+        <p v-if="lotEditTask.etat === 'cours' || lotEditTask.etat === 'termine'" class="le-note">
+          Ce lot est {{ lotEditTask.etat === 'cours' ? 'en cours' : 'terminé' }} : ses dates viennent du suivi réel et ne se règlent pas ici.
+        </p>
+        <p v-else-if="!lotEditItem" class="le-note">Ce lot n'est pas éditable (absent du panier de cet équipement).</p>
+
+        <template v-if="lotEditPlanifiable">
+          <div class="le-field">
+            <span class="le-l">⏱ Démarre à</span>
+            <div class="le-row">
+              <input type="datetime-local" v-model="lotEditItem.dateDebut" @change="editSauver()" class="le-date" />
+              <button v-if="lotEditItem.dateDebut" class="le-btn" @click="editAutoStart" title="Repasser en automatique">auto</button>
+            </div>
+            <span class="le-hint">Heure imposée de démarrage (au prochain poste ouvré). Ne peut pas précéder la fin de la phase amont ni une machine déjà occupée.</span>
+          </div>
+
+          <div class="le-field">
+            <span class="le-l">⤵ Décalage</span>
+            <div class="le-row">
+              <button class="le-btn" @click="editDecal(-1)">− 1 h</button>
+              <b class="le-decal">{{ (Number(lotEditItem.decalage) || 0).toLocaleString('fr-FR') }} h</b>
+              <button class="le-btn" @click="editDecal(1)">+ 1 h</button>
+              <button v-if="lotEditItem.decalage" class="le-btn" @click="editResetDecal">annuler</button>
+            </div>
+          </div>
+
+          <div v-if="ciblesPossiblesEq(lotEditItem, lotEdit.eqId).length" class="le-field">
+            <span class="le-l">↔ Déplacer vers</span>
+            <select class="le-move" @change="editDeplacer($event)">
+              <option value="">Choisir un équipement…</option>
+              <option v-for="e in ciblesPossiblesEq(lotEditItem, lotEdit.eqId)" :key="e.id" :value="e.id">{{ e.code }} — {{ e.nom }}</option>
+            </select>
+          </div>
+
+          <div class="le-actions">
+            <button class="le-btn" :class="{ on: lotEditItem.epingle }" @click="editPin">📌 {{ lotEditItem.epingle ? 'Épinglé' : 'Épingler' }}</button>
+            <button class="le-btn" :class="{ on: lotEditItem.exclu }" @click="editExclu">⊘ {{ lotEditItem.exclu ? 'Exclu' : 'Exclure' }}</button>
+            <button class="le-btn del" @click="editRetirer">✕ Retirer</button>
+          </div>
+        </template>
+
+        <div class="le-foot">
+          <button class="le-btn" :class="{ on: lotSuivi === lotEdit.uid }" @click="editSuivre">{{ lotSuivi === lotEdit.uid ? '✓ Suivi actif' : '👁 Suivre ce lot' }}</button>
         </div>
       </div>
     </div>
@@ -1026,6 +1090,33 @@ function purgerLotsAuto() {
 function ajouterCampagne(pid) { for (const l of lotsAjoutables.value.filter(x => x.pid === pid)) ajouterLot(l) }
 function basculerEpingle(it) { it.epingle = !it.epingle; sauverPanier(panierOuvert.value.id) }
 function basculerExclu(it) { it.exclu = !it.exclu; sauverPanier(panierOuvert.value.id) }
+
+// ===== Édition d'un lot au clic sur le Gantt (fenêtre dédiée, sans ouvrir le panier) =====
+const lotEdit = ref(null)   // { eqId, uid }
+function ouvrirEditLot(eqId, uid) { lotEdit.value = { eqId: Number(eqId), uid } }
+function fermerEditLot() { lotEdit.value = null }
+const lotEditItem = computed(() => { const le = lotEdit.value; if (!le) return null; const pan = panierEquip[le.eqId] || []; return pan.find(x => x.ordreId === le.uid) || null })
+const lotEditEq = computed(() => { const le = lotEdit.value; if (!le) return null; return equipements.value.find(e => String(e.id) === String(le.eqId)) || null })
+const lotEditTask = computed(() => {
+  const le = lotEdit.value; if (!le) return null
+  const row = planningTous.value.find(r => String(r.eq.id) === String(le.eqId)); if (!row) return null
+  return (row.tasks || []).find(t => t.type === 'lot' && t.uid === le.uid) || null
+})
+const lotEditPlanifiable = computed(() => { const t = lotEditTask.value; return !!lotEditItem.value && (!t || (t.etat !== 'cours' && t.etat !== 'termine')) })
+// Équipements de la même phase pouvant recevoir ce lot (version qui prend l'équipement en argument)
+function ciblesPossiblesEq(item, eqId) {
+  const src = equipements.value.find(e => String(e.id) === String(eqId)); if (!src || !item) return []
+  return equipements.value.filter(e => estFab(e.type) && String(e.id) !== String(src.id) && phaseOrdre(e.type) === phaseOrdre(src.type) && !!cadRef(e.id, item.pid)).sort((a, b) => String(a.code).localeCompare(String(b.code)))
+}
+function editSauver() { const le = lotEdit.value; if (le) sauverPanier(le.eqId) }
+function editPin() { const it = lotEditItem.value; if (it) { it.epingle = !it.epingle; editSauver() } }
+function editExclu() { const it = lotEditItem.value; if (it) { it.exclu = !it.exclu; editSauver() } }
+function editDecal(delta) { const it = lotEditItem.value; if (it) { it.decalage = Math.max(0, Math.round(((Number(it.decalage) || 0) + delta) * 4) / 4); editSauver() } }
+function editResetDecal() { const it = lotEditItem.value; if (it && it.decalage) { it.decalage = 0; editSauver() } }
+function editAutoStart() { const it = lotEditItem.value; if (it) { it.dateDebut = ''; editSauver() } }
+function editRetirer() { const le = lotEdit.value; if (!le) return; const pan = panierEquip[le.eqId]; const i = pan ? pan.findIndex(x => x.ordreId === le.uid) : -1; if (i >= 0) { pan.splice(i, 1); sauverPanier(le.eqId); fermerEditLot() } }
+function editDeplacer(ev) { const le = lotEdit.value, it = lotEditItem.value; const cib = Number(ev.target.value); ev.target.value = ''; if (le && it && cib && deplacerLot(le.eqId, cib, it.ordreId, null)) fermerEditLot() }
+function editSuivre() { const le = lotEdit.value; if (le) lotSuivi.value = (lotSuivi.value === le.uid) ? null : le.uid }
 
 // Statut d'un lot sur la PHASE d'un équipement : 'termine' | 'cours' | 'plan' (+ dates réelles)
 const PH_CLE = { 1: 'pesee', 2: 'granulation', 3: 'granulation', 4: 'melange', 5: 'compression', 6: 'remplissage', 7: 'pelliculage' }
@@ -1501,7 +1592,7 @@ function finDragTemps() {
   const d = dragTemps.value; dragTemps.value = null
   if (!d) return
   // Simple clic (pas de glissement) : suivre / ne plus suivre ce lot sur toutes ses phases
-  if (Math.abs(d.deltaH * pxH.value) < 4 && Math.abs(d.deltaY) < 6) { lotSuivi.value = (lotSuivi.value === d.uid) ? null : d.uid; return }
+  if (Math.abs(d.deltaH * pxH.value) < 4 && Math.abs(d.deltaY) < 6) { ouvrirEditLot(d.eqId, d.uid); return }
   if (d.mode === 'deplacer') { deplacerLot(d.eqId, d.cible, d.uid, d.tDrop); return }
   const nouveau = Math.max(0, Math.round((d.startDecal + d.deltaH) * 4) / 4)
   const pan = panierEquip[d.eqId]
@@ -2657,6 +2748,36 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .g-reg { font-size: 8px; font-weight: 700; color: #64748b; background: #eef2f7; border-radius: 5px; padding: 0 4px; }
 .g-reg.r2 { color: #b45309; background: #fef3c7; }
 .pan-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
+
+/* ===== Fenêtre d'édition d'un lot (clic sur le Gantt) ===== */
+.le-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+.le-modal { background: #fff; border-radius: 16px; width: 100%; max-width: 420px; box-shadow: 0 24px 60px rgba(15,23,42,.3); overflow: hidden; }
+.le-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #eef2f6; }
+.le-lot { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #0f172a; }
+.le-dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.le-prod { font-size: 13px; color: #475569; margin-top: 3px; font-weight: 600; }
+.le-eq { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+.le-x { border: none; background: #f1f5f9; color: #475569; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 15px; flex: none; }
+.le-x:hover { background: #e2e8f0; }
+.le-when { padding: 9px 16px; font-size: 13px; font-weight: 700; }
+.lew-plan { background: #eff6ff; color: #1d4ed8; }
+.lew-cours { background: #f0fdf4; color: #15803d; }
+.lew-termine { background: #f8fafc; color: #64748b; }
+.le-note { margin: 10px 16px; font-size: 12.5px; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; padding: 9px 11px; }
+.le-field { padding: 11px 16px 0; display: flex; flex-direction: column; gap: 6px; }
+.le-l { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: #64748b; }
+.le-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.le-date { font-size: 14px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 600; color: #1b2733; }
+.le-decal { font-size: 15px; font-weight: 800; min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
+.le-move { font-size: 13px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-weight: 600; color: #1b2733; max-width: 100%; }
+.le-hint { font-size: 11.5px; color: #94a3b8; line-height: 1.35; }
+.le-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 13px 16px 2px; }
+.le-foot { padding: 13px 16px 16px; }
+.le-btn { font-size: 13px; font-weight: 700; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }
+.le-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+.le-btn.on { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+.le-btn.del { color: #b91c1c; border-color: #fecaca; }
+.le-btn.del:hover { background: #fef2f2; }
 .pan-box { background: #fff; border-radius: 14px; width: 860px; max-width: 96vw; max-height: 92vh; overflow-y: auto; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; }
 .pan-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .pan-head b { font-size: 15px; color: #0f172a; }
