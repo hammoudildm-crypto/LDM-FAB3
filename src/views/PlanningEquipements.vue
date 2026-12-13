@@ -133,9 +133,10 @@
     </div>
 
     <!-- Panneau « Lots en retard / à risque » -->
-    <div v-if="planning.length && (lotsAlerte.retard.length || lotsAlerte.risque.length)" class="pe-alertes">
+    <div v-if="planning.length && (lotsAlerte.retard.length || lotsAlerte.risque.length || lotsAlerte.livraison.length)" class="pe-alertes">
       <button type="button" class="pa-tgl" @click="alertesOuvertes = !alertesOuvertes">
         <span v-if="lotsAlerte.retard.length" class="pa-badge pa-ret">⏰ {{ lotsAlerte.retard.length }} en retard</span>
+        <span v-if="lotsAlerte.livraison.length" class="pa-badge pa-liv">📦 {{ lotsAlerte.livraison.length }} livraison en retard</span>
         <span v-if="lotsAlerte.risque.length" class="pa-badge pa-ris">⚠ {{ lotsAlerte.risque.length }} à risque péremption OF</span>
         <span class="pa-tgl-x">{{ alertesOuvertes ? '▲ masquer' : '▾ voir' }}</span>
       </button>
@@ -147,6 +148,15 @@
             <b class="pa-lot">{{ a.lot }}</b><span class="pa-pr">{{ a.prod.code_pf }} — {{ a.prod.designation }}</span>
             <span class="pa-eq">{{ a.eq.code }}</span>
             <span class="pa-when pa-when-ret">fin prévue {{ fmtJH(a.end) }}</span>
+          </button>
+        </div>
+        <div v-if="lotsAlerte.livraison.length" class="pa-sec">
+          <div class="pa-sec-t pa-sec-liv">📦 Livraison en retard — fin planifiée après la date souhaitée</div>
+          <button v-for="a in lotsAlerte.livraison" :key="'l' + a.uid" type="button" class="pa-row" @click="ouvrirEditLot(a.eqId, a.uid)" title="Ouvrir ce lot">
+            <i class="pa-dot" :style="{ background: couleurProd(a.prod.code_pf).bg }"></i>
+            <b class="pa-lot">{{ a.lot }}</b><span v-if="a.urgent" class="pa-urg">⏫ urgent</span><span class="pa-pr">{{ a.prod.code_pf }} — {{ a.prod.designation }}</span>
+            <span class="pa-eq">{{ a.eq.code }}</span>
+            <span class="pa-when pa-when-liv">fin {{ fmtJH(a.end) }} · livr. {{ fmtDate(a.dateLivr) }} <b>(+{{ a.jours }} j)</b></span>
           </button>
         </div>
         <div v-if="lotsAlerte.risque.length" class="pa-sec">
@@ -724,6 +734,18 @@
             </div>
           </div>
 
+          <div class="le-field">
+            <span class="le-l">⏫ Priorité & livraison</span>
+            <div class="le-row">
+              <button type="button" class="le-btn" :class="{ on: lotEditItem.urgent }" @click="editUrgent">{{ lotEditItem.urgent ? '⏫ Urgent' : 'Marquer urgent' }}</button>
+              <label class="le-livr">À livrer le <input type="date" v-model="lotEditItem.dateLivr" @change="editSauver()" class="le-date" /></label>
+            </div>
+            <span v-if="lotEditLivr" class="le-livr-st" :class="lotEditLivr.late ? 'ko' : 'ok'">
+              {{ lotEditLivr.late ? ('🔴 En retard de ' + lotEditLivr.jours + ' j sur la livraison') : ('🟢 Dans les délais' + (lotEditLivr.marge ? ' (marge ' + lotEditLivr.marge + ' j)' : '')) }}
+            </span>
+            <span class="le-hint">« Urgent » place le lot devant les autres (après les lots ancrés). La date de livraison sert de repère et alerte si le plan ne la tient pas.</span>
+          </div>
+
           <div v-if="ciblesPossiblesEq(lotEditItem, lotEdit.eqId).length" class="le-field">
             <span class="le-l">↔ Déplacer vers</span>
             <select class="le-move" @change="editDeplacer($event)">
@@ -920,7 +942,7 @@ async function chargerDonnees() {
       else if (pr && typeof pr === 'object') { lotsArr = Array.isArray(pr.lots) ? pr.lots : []; reg = pr.regime; req = pr.requis; if (typeof pr.we === 'boolean') weekendEquip[row.equipement_id] = pr.we; if (Array.isArray(pr.maint)) maintEquip[row.equipement_id] = pr.maint; if (typeof pr.om === 'boolean') ordreManuel[row.equipement_id] = pr.om }
       const flat = []
       for (const x of lotsArr) {
-        if (x && typeof x === 'object' && x.ordreId) flat.push({ ordreId: x.ordreId, lot: x.lot, pid: x.pid, decalage: Number(x.decalage) || 0, dateDebut: x.dateDebut || '', ancre: !!x.ancre, auto: (x.auto === undefined || x.auto === null) ? null : !!x.auto, epingle: !!x.epingle, exclu: !!x.exclu })
+        if (x && typeof x === 'object' && x.ordreId) flat.push({ ordreId: x.ordreId, lot: x.lot, pid: x.pid, decalage: Number(x.decalage) || 0, dateDebut: x.dateDebut || '', ancre: !!x.ancre, urgent: !!x.urgent, dateLivr: x.dateLivr || '', auto: (x.auto === undefined || x.auto === null) ? null : !!x.auto, epingle: !!x.epingle, exclu: !!x.exclu })
       }
       panierEquip[row.equipement_id] = flat
       if (reg) regimeEquip[row.equipement_id] = reg
@@ -1119,7 +1141,7 @@ function synchroniserPaniers() {
     const avIds = new Set(ancien.map(x => x.ordreId)), apIds = new Set(nouveau.map(x => x.ordreId))
     for (const id of apIds) if (!avIds.has(id)) ajout++
     for (const id of avIds) if (!apIds.has(id)) retrait++
-    const sig = (arr) => JSON.stringify(arr.map(x => [x.ordreId, x.auto, x.epingle, x.exclu, x.dateDebut, x.decalage, x.ancre]))
+    const sig = (arr) => JSON.stringify(arr.map(x => [x.ordreId, x.auto, x.epingle, x.exclu, x.dateDebut, x.decalage, x.ancre, x.urgent, x.dateLivr]))
     if (sig(ancien) !== sig(nouveau)) { panierEquip[eq.id] = nouveau; sauverPanier(eq.id); modifies++ }
   }
   syncInfo.value = { quand: new Date(), lots: nbLots, ajout, retrait, nonAff, modifies }
@@ -1182,6 +1204,14 @@ function editDecal(delta) { const it = lotEditItem.value; if (it) { it.decalage 
 function editResetDecal() { const it = lotEditItem.value; if (it && it.decalage) { it.decalage = 0; editSauver() } }
 function editAutoStart() { const it = lotEditItem.value; if (it) { it.dateDebut = ''; it.ancre = false; editSauver() } }
 function editAncre() { const it = lotEditItem.value; if (it) { it.ancre = !it.ancre; editSauver() } }
+function editUrgent() { const it = lotEditItem.value; if (it) { it.urgent = !it.urgent; editSauver() } }
+const lotEditLivr = computed(() => {
+  const it = lotEditItem.value, t = lotEditTask.value
+  if (!it || !it.dateLivr || !t || !t.end) return null
+  const dl = finJour(it.dateLivr); if (!dl) return null
+  const late = t.end.getTime() > dl
+  return { late, jours: Math.max(0, Math.ceil((t.end.getTime() - dl) / 86400000)), marge: Math.max(0, Math.floor((dl - t.end.getTime()) / 86400000)) }
+})
 function editRetirer() { const le = lotEdit.value; if (!le) return; const pan = panierEquip[le.eqId]; const i = pan ? pan.findIndex(x => x.ordreId === le.uid) : -1; if (i >= 0) { pan.splice(i, 1); sauverPanier(le.eqId); fermerEditLot() } }
 function editDeplacer(ev) { const le = lotEdit.value, it = lotEditItem.value; const cib = Number(ev.target.value); ev.target.value = ''; if (le && it && cib && deplacerLot(le.eqId, cib, it.ordreId, null)) fermerEditLot() }
 function editSuivre() { const le = lotEdit.value; if (le) lotSuivi.value = (lotSuivi.value === le.uid) ? null : le.uid }
@@ -1189,23 +1219,25 @@ function editSuivre() { const le = lotEdit.value; if (le) lotSuivi.value = (lotS
 // ===== Panneau « Lots en retard / à risque » =====
 const alertesOuvertes = ref(true)
 const validiteParOrdre = computed(() => { const m = {}; for (const o of (ofs.value || [])) if (o.date_fin_validite) m[o.id] = o.date_fin_validite; return m })
+const finJour = (s) => { const d = new Date(s + 'T23:59:59'); return isNaN(d) ? null : d.getTime() }
 const lotsAlerte = computed(() => {
-  const retard = [], risque = [], vus = new Set(), vMap = validiteParOrdre.value
+  const retard = [], risque = [], livraison = [], vR = new Set(), vQ = new Set(), vL = new Set(), vMap = validiteParOrdre.value
   for (const row of planningTous.value) {
+    const pan = panierEquip[row.eq.id] || []
     for (const t of (row.tasks || [])) {
-      if (t.type !== 'lot' || vus.has(t.uid)) continue
-      if (t.etat === 'termine') continue
-      if (t.etat === 'cours' && t.depasse) {
-        vus.add(t.uid); retard.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, start: t.start, end: t.end })
-      } else if (t.etat !== 'cours') {
-        const v = vMap[t.uid]
-        if (v) { const vd = new Date(v).getTime(); if (!isNaN(vd) && t.end && t.end.getTime() > vd) { vus.add(t.uid); risque.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, end: t.end, validite: vd, jours: Math.ceil((t.end.getTime() - vd) / 86400000) }) } }
-      }
+      if (t.type !== 'lot' || t.etat === 'termine') continue
+      // En retard : lot en cours dont la fin prévue est dépassée
+      if (t.etat === 'cours' && t.depasse && !vR.has(t.uid)) { vR.add(t.uid); retard.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, start: t.start, end: t.end }) }
+      // À risque péremption OF : fin planifiée après la validité de l'OF
+      if (t.etat !== 'cours' && !vQ.has(t.uid)) { const v = vMap[t.uid]; if (v) { const vd = new Date(v).getTime(); if (!isNaN(vd) && t.end && t.end.getTime() > vd) { vQ.add(t.uid); risque.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, end: t.end, validite: vd, jours: Math.ceil((t.end.getTime() - vd) / 86400000) }) } } }
+      // Livraison en retard : fin planifiée après la date de livraison souhaitée
+      if (!vL.has(t.uid)) { const it = pan.find(x => x.ordreId === t.uid); if (it && it.dateLivr) { const dl = finJour(it.dateLivr); if (dl && t.end && t.end.getTime() > dl) { vL.add(t.uid); livraison.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, end: t.end, dateLivr: it.dateLivr, urgent: !!it.urgent, jours: Math.ceil((t.end.getTime() - dl) / 86400000) }) } } }
     }
   }
   retard.sort((a, b) => a.end - b.end)
   risque.sort((a, b) => b.jours - a.jours)
-  return { retard, risque }
+  livraison.sort((a, b) => b.jours - a.jours)
+  return { retard, risque, livraison }
 })
 const fmtDate = (d) => { const x = (d instanceof Date) ? d : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }
 
@@ -1853,6 +1885,12 @@ const planCalc = computed(() => {
           const aa = estAncre(a.it), ab = estAncre(b.it)
           if (aa !== ab) return aa ? -1 : 1
           if (aa && ab) { const d = ancreT(a.it) - ancreT(b.it); if (d) return d }
+          if (!aa && !ab) {
+            // Priorité : lots urgents d'abord ; entre urgents, date de livraison la plus proche
+            const ua = !!a.it.urgent, ub = !!b.it.urgent
+            if (ua !== ub) return ua ? -1 : 1
+            if (ua && ub) { const la = a.it.dateLivr ? new Date(a.it.dateLivr).getTime() : Infinity, lb = b.it.dateLivr ? new Date(b.it.dateLivr).getTime() : Infinity; if (la !== lb) return la - lb }
+          }
         }
         return a.i - b.i
       }).map(x => x.it)
@@ -3161,6 +3199,14 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .pa-when { font-size: 12px; font-weight: 700; flex: none; white-space: nowrap; }
 .pa-when-ret { color: #b91c1c; }
 .pa-when-ris { color: #9a3412; }
+.pa-when-liv { color: #3730a3; }
+.pa-badge.pa-liv { background: #e0e7ff; color: #3730a3; }
+.pa-sec-liv { color: #3730a3; }
+.pa-urg { font-size: 10px; font-weight: 800; color: #9a3412; background: #ffedd5; border-radius: 5px; padding: 1px 6px; flex: none; }
+.le-livr { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; font-weight: 600; }
+.le-livr-st { font-size: 12.5px; font-weight: 700; }
+.le-livr-st.ok { color: #15803d; }
+.le-livr-st.ko { color: #b91c1c; }
 @media (max-width: 640px) { .pa-pr { flex-basis: 100%; order: 3; } .pa-row { flex-wrap: wrap; } }
 .pe-kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; display: flex; flex-direction: column; }
 .pe-kpi-l { font-size: 11.5px; color: #64748b; font-weight: 600; }
