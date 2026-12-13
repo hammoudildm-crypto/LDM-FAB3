@@ -131,6 +131,35 @@
       <div class="pe-kpi"><span class="pe-kpi-l">Fin du plan</span><span class="pe-kpi-v">{{ fmtJH(finGlobale) }}</span></div>
     </div>
 
+    <!-- Panneau « Lots en retard / à risque » -->
+    <div v-if="planning.length && (lotsAlerte.retard.length || lotsAlerte.risque.length)" class="pe-alertes">
+      <button type="button" class="pa-tgl" @click="alertesOuvertes = !alertesOuvertes">
+        <span v-if="lotsAlerte.retard.length" class="pa-badge pa-ret">⏰ {{ lotsAlerte.retard.length }} en retard</span>
+        <span v-if="lotsAlerte.risque.length" class="pa-badge pa-ris">⚠ {{ lotsAlerte.risque.length }} à risque péremption OF</span>
+        <span class="pa-tgl-x">{{ alertesOuvertes ? '▲ masquer' : '▾ voir' }}</span>
+      </button>
+      <div v-if="alertesOuvertes" class="pa-body">
+        <div v-if="lotsAlerte.retard.length" class="pa-sec">
+          <div class="pa-sec-t pa-sec-ret">⏰ En retard — devaient être terminés</div>
+          <button v-for="a in lotsAlerte.retard" :key="'r' + a.uid" type="button" class="pa-row" @click="ouvrirEditLot(a.eqId, a.uid)" title="Ouvrir ce lot">
+            <i class="pa-dot" :style="{ background: couleurProd(a.prod.code_pf).bg }"></i>
+            <b class="pa-lot">{{ a.lot }}</b><span class="pa-pr">{{ a.prod.code_pf }} — {{ a.prod.designation }}</span>
+            <span class="pa-eq">{{ a.eq.code }}</span>
+            <span class="pa-when pa-when-ret">fin prévue {{ fmtJH(a.end) }}</span>
+          </button>
+        </div>
+        <div v-if="lotsAlerte.risque.length" class="pa-sec">
+          <div class="pa-sec-t pa-sec-ris">⚠ Fin planifiée après la validité de l'OF</div>
+          <button v-for="a in lotsAlerte.risque" :key="'q' + a.uid" type="button" class="pa-row" @click="ouvrirEditLot(a.eqId, a.uid)" title="Ouvrir ce lot">
+            <i class="pa-dot" :style="{ background: couleurProd(a.prod.code_pf).bg }"></i>
+            <b class="pa-lot">{{ a.lot }}</b><span class="pa-pr">{{ a.prod.code_pf }} — {{ a.prod.designation }}</span>
+            <span class="pa-eq">{{ a.eq.code }}</span>
+            <span class="pa-when pa-when-ris">fin {{ fmtJH(a.end) }} · OF {{ fmtDate(a.validite) }} <b>(+{{ a.jours }} j)</b></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <p v-if="erreur" class="alert">{{ erreur }}</p>
     <p v-if="panierErreur" class="alert">{{ panierErreur }}</p>
     <p v-if="msgDeplacement" class="pe-move-msg" :class="{ ko: msgDeplacement.startsWith('⚠') }">{{ msgDeplacement }}</p>
@@ -806,7 +835,7 @@ async function chargerDonnees() {
       fetchAllPaged(() => supabase.from('equipements').select('id, code, nom, type, atelier_id, actif, vdlt, vdlp, dht, reglage, postes').eq('actif', true)),
       fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, taille_lot, unites_par_boite, poids_unitaire_mg, pcsu, gamme').eq('actif', true)),
       fetchAllPaged(() => supabase.from('planning_panier').select('equipement_id, produits')),
-      fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, statut, quantite_theorique, boites_fabriquees, date_lancement, date_fin_fabrication, equipement_id, produits(id, code_pf, designation, gamme, taille_lot, unites_par_boite, poids_unitaire_mg, pcsu)')),
+      fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, statut, quantite_theorique, boites_fabriquees, date_lancement, date_fin_fabrication, date_fin_validite, equipement_id, produits(id, code_pf, designation, gamme, taille_lot, unites_par_boite, poids_unitaire_mg, pcsu)')),
       fetchAllPaged(() => supabase.from('suivi_phases').select('ordre_id, phase, statut, date_phase, date_debut, equipement_id').eq('actif', true)),
       fetchAllPaged(() => supabase.from('trs_postes').select('equipement_id, produit_id, date, temps_ouverture_min, production_realisee, rebuts, arret_panne_min, arret_format_min, arret_nettoyage_min, arret_reglage_min, arret_maintenance_min, arret_attente_min, arret_autre_min').eq('actif', true).gte('date', new Date(Date.now() - 42 * 86400000).toISOString().slice(0, 10))),
       fetchAllPaged(() => supabase.from('plan_production').select('annee, mois, quantite_planifiee, produits(id, gamme, taille_lot, pcsu)')),
@@ -1121,6 +1150,29 @@ function editAutoStart() { const it = lotEditItem.value; if (it) { it.dateDebut 
 function editRetirer() { const le = lotEdit.value; if (!le) return; const pan = panierEquip[le.eqId]; const i = pan ? pan.findIndex(x => x.ordreId === le.uid) : -1; if (i >= 0) { pan.splice(i, 1); sauverPanier(le.eqId); fermerEditLot() } }
 function editDeplacer(ev) { const le = lotEdit.value, it = lotEditItem.value; const cib = Number(ev.target.value); ev.target.value = ''; if (le && it && cib && deplacerLot(le.eqId, cib, it.ordreId, null)) fermerEditLot() }
 function editSuivre() { const le = lotEdit.value; if (le) lotSuivi.value = (lotSuivi.value === le.uid) ? null : le.uid }
+
+// ===== Panneau « Lots en retard / à risque » =====
+const alertesOuvertes = ref(true)
+const validiteParOrdre = computed(() => { const m = {}; for (const o of (ofs.value || [])) if (o.date_fin_validite) m[o.id] = o.date_fin_validite; return m })
+const lotsAlerte = computed(() => {
+  const retard = [], risque = [], vus = new Set(), vMap = validiteParOrdre.value
+  for (const row of planningTous.value) {
+    for (const t of (row.tasks || [])) {
+      if (t.type !== 'lot' || vus.has(t.uid)) continue
+      if (t.etat === 'termine') continue
+      if (t.etat === 'cours' && t.depasse) {
+        vus.add(t.uid); retard.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, start: t.start, end: t.end })
+      } else if (t.etat !== 'cours') {
+        const v = vMap[t.uid]
+        if (v) { const vd = new Date(v).getTime(); if (!isNaN(vd) && t.end && t.end.getTime() > vd) { vus.add(t.uid); risque.push({ eqId: row.eq.id, eq: row.eq, uid: t.uid, lot: t.lot, prod: t.prod, end: t.end, validite: vd, jours: Math.ceil((t.end.getTime() - vd) / 86400000) }) } }
+      }
+    }
+  }
+  retard.sort((a, b) => a.end - b.end)
+  risque.sort((a, b) => b.jours - a.jours)
+  return { retard, risque }
+})
+const fmtDate = (d) => { const x = (d instanceof Date) ? d : new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }
 
 // Statut d'un lot sur la PHASE d'un équipement : 'termine' | 'cours' | 'plan' (+ dates réelles)
 const PH_CLE = { 1: 'pesee', 2: 'granulation', 3: 'granulation', 4: 'melange', 5: 'compression', 6: 'remplissage', 7: 'pelliculage' }
@@ -2989,6 +3041,28 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .pe-pres .g-lbl2 .g-lbl-nom { font-size: 11.5px; }
 .pe-pres .g-lbl { font-size: 12px; }
 .pe-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 10px; }
+
+/* Panneau lots en retard / à risque */
+.pe-alertes { border: 1px solid #fde68a; background: #fffbeb; border-radius: 12px; margin: 0 0 12px; overflow: hidden; }
+.pa-tgl { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: none; border: none; cursor: pointer; font: inherit; }
+.pa-badge { font-size: 13px; font-weight: 800; padding: 4px 11px; border-radius: 999px; }
+.pa-badge.pa-ret { background: #fee2e2; color: #b91c1c; }
+.pa-badge.pa-ris { background: #ffedd5; color: #9a3412; }
+.pa-tgl-x { margin-left: auto; font-size: 12px; font-weight: 700; color: #92400e; }
+.pa-body { padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+.pa-sec-t { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; padding: 4px 4px 5px; }
+.pa-sec-ret { color: #b91c1c; }
+.pa-sec-ris { color: #9a3412; }
+.pa-row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: #fff; border: 1px solid #fde68a; border-radius: 9px; padding: 7px 11px; margin-bottom: 6px; cursor: pointer; font: inherit; }
+.pa-row:hover { border-color: #f59e0b; background: #fffdf5; }
+.pa-dot { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+.pa-lot { font-size: 13.5px; font-weight: 800; color: #0f172a; flex: none; }
+.pa-pr { font-size: 12.5px; color: #475569; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-eq { font-size: 12px; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 2px 8px; flex: none; }
+.pa-when { font-size: 12px; font-weight: 700; flex: none; white-space: nowrap; }
+.pa-when-ret { color: #b91c1c; }
+.pa-when-ris { color: #9a3412; }
+@media (max-width: 640px) { .pa-pr { flex-basis: 100%; order: 3; } .pa-row { flex-wrap: wrap; } }
 .pe-kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; display: flex; flex-direction: column; }
 .pe-kpi-l { font-size: 11.5px; color: #64748b; font-weight: 600; }
 .pe-kpi-v { font-size: 24px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
