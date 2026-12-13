@@ -706,7 +706,11 @@
               <input type="datetime-local" v-model="lotEditItem.dateDebut" @change="editSauver()" class="le-date" />
               <button v-if="lotEditItem.dateDebut" class="le-btn" @click="editAutoStart" title="Repasser en automatique">auto</button>
             </div>
-            <span class="le-hint">Heure imposée de démarrage (au prochain poste ouvré). Ne peut pas précéder la fin de la phase amont ni une machine déjà occupée.</span>
+            <label v-if="lotEditItem.dateDebut" class="le-anchor" :class="{ on: lotEditItem.ancre }">
+              <input type="checkbox" :checked="!!lotEditItem.ancre" @change="editAncre" />
+              <span><b>⚓ Ancrage ferme</b> — place ce lot en premier à cette heure ; les autres lots de la machine se recalent derrière.</span>
+            </label>
+            <span class="le-hint">Heure imposée de démarrage (au prochain poste ouvré). Elle ne peut pas précéder la fin de la phase amont (ex. pesée) — dans ce cas le lot démarre dès que l'amont est prêt.</span>
           </div>
 
           <div class="le-field">
@@ -886,7 +890,7 @@ async function chargerDonnees() {
       else if (pr && typeof pr === 'object') { lotsArr = Array.isArray(pr.lots) ? pr.lots : []; reg = pr.regime; req = pr.requis; if (typeof pr.we === 'boolean') weekendEquip[row.equipement_id] = pr.we; if (Array.isArray(pr.maint)) maintEquip[row.equipement_id] = pr.maint; if (typeof pr.om === 'boolean') ordreManuel[row.equipement_id] = pr.om }
       const flat = []
       for (const x of lotsArr) {
-        if (x && typeof x === 'object' && x.ordreId) flat.push({ ordreId: x.ordreId, lot: x.lot, pid: x.pid, decalage: Number(x.decalage) || 0, dateDebut: x.dateDebut || '', auto: (x.auto === undefined || x.auto === null) ? null : !!x.auto, epingle: !!x.epingle, exclu: !!x.exclu })
+        if (x && typeof x === 'object' && x.ordreId) flat.push({ ordreId: x.ordreId, lot: x.lot, pid: x.pid, decalage: Number(x.decalage) || 0, dateDebut: x.dateDebut || '', ancre: !!x.ancre, auto: (x.auto === undefined || x.auto === null) ? null : !!x.auto, epingle: !!x.epingle, exclu: !!x.exclu })
       }
       panierEquip[row.equipement_id] = flat
       if (reg) regimeEquip[row.equipement_id] = reg
@@ -1085,7 +1089,7 @@ function synchroniserPaniers() {
     const avIds = new Set(ancien.map(x => x.ordreId)), apIds = new Set(nouveau.map(x => x.ordreId))
     for (const id of apIds) if (!avIds.has(id)) ajout++
     for (const id of avIds) if (!apIds.has(id)) retrait++
-    const sig = (arr) => JSON.stringify(arr.map(x => [x.ordreId, x.auto, x.epingle, x.exclu, x.dateDebut, x.decalage]))
+    const sig = (arr) => JSON.stringify(arr.map(x => [x.ordreId, x.auto, x.epingle, x.exclu, x.dateDebut, x.decalage, x.ancre]))
     if (sig(ancien) !== sig(nouveau)) { panierEquip[eq.id] = nouveau; sauverPanier(eq.id); modifies++ }
   }
   syncInfo.value = { quand: new Date(), lots: nbLots, ajout, retrait, nonAff, modifies }
@@ -1146,7 +1150,8 @@ function editPin() { const it = lotEditItem.value; if (it) { it.epingle = !it.ep
 function editExclu() { const it = lotEditItem.value; if (it) { it.exclu = !it.exclu; editSauver() } }
 function editDecal(delta) { const it = lotEditItem.value; if (it) { it.decalage = Math.max(0, Math.round(((Number(it.decalage) || 0) + delta) * 4) / 4); editSauver() } }
 function editResetDecal() { const it = lotEditItem.value; if (it && it.decalage) { it.decalage = 0; editSauver() } }
-function editAutoStart() { const it = lotEditItem.value; if (it) { it.dateDebut = ''; editSauver() } }
+function editAutoStart() { const it = lotEditItem.value; if (it) { it.dateDebut = ''; it.ancre = false; editSauver() } }
+function editAncre() { const it = lotEditItem.value; if (it) { it.ancre = !it.ancre; editSauver() } }
 function editRetirer() { const le = lotEdit.value; if (!le) return; const pan = panierEquip[le.eqId]; const i = pan ? pan.findIndex(x => x.ordreId === le.uid) : -1; if (i >= 0) { pan.splice(i, 1); sauverPanier(le.eqId); fermerEditLot() } }
 function editDeplacer(ev) { const le = lotEdit.value, it = lotEditItem.value; const cib = Number(ev.target.value); ev.target.value = ''; if (le && it && cib && deplacerLot(le.eqId, cib, it.ordreId, null)) fermerEditLot() }
 function editSuivre() { const le = lotEdit.value; if (le) lotSuivi.value = (lotSuivi.value === le.uid) ? null : le.uid }
@@ -1773,7 +1778,21 @@ const planCalc = computed(() => {
       const etats = {}
       for (const it of pan) etats[it.ordreId] = etatLot(eq, it.ordreId)
       const rang = { termine: 0, cours: 1, plan: 2 }
-      const panTri = pan.map((it, i) => ({ it, i })).sort((a, b) => (rang[etats[a.it.ordreId].etat] - rang[etats[b.it.ordreId].etat]) || (etats[a.it.ordreId].etat === 'termine' ? ((etats[a.it.ordreId].debut || 0) - (etats[b.it.ordreId].debut || 0)) : 0) || (a.i - b.i)).map(x => x.it)
+      // Ancrage ferme : un lot « ancré » (heure imposée) est placé en premier parmi les planifiés,
+      // dans l'ordre de ses heures ; les autres lots se recalent derrière lui.
+      const estAncre = (it) => !!(it.ancre && it.dateDebut)
+      const ancreT = (it) => { const d = new Date(it.dateDebut); return isNaN(d) ? Infinity : d.getTime() }
+      const panTri = pan.map((it, i) => ({ it, i })).sort((a, b) => {
+        const ra = rang[etats[a.it.ordreId].etat], rb = rang[etats[b.it.ordreId].etat]
+        if (ra !== rb) return ra - rb
+        if (ra === 0) return (etats[a.it.ordreId].debut || 0) - (etats[b.it.ordreId].debut || 0)
+        if (ra === 2) {
+          const aa = estAncre(a.it), ab = estAncre(b.it)
+          if (aa !== ab) return aa ? -1 : 1
+          if (aa && ab) { const d = ancreT(a.it) - ancreT(b.it); if (d) return d }
+        }
+        return a.i - b.i
+      }).map(x => x.it)
       // Choix du lot suivant : terminés / en cours d'abord (fixes), puis parmi les planifiés,
       // les lots PRÊTS quand l'équipement se libère, dans l'ordre de priorité du panier ;
       // si aucun n'est prêt, celui qui sera prêt le plus tôt.
@@ -2830,6 +2849,10 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .le-decal { font-size: 15px; font-weight: 800; min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
 .le-move { font-size: 13px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-weight: 600; color: #1b2733; max-width: 100%; }
 .le-hint { font-size: 11.5px; color: #94a3b8; line-height: 1.35; }
+.le-anchor { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; cursor: pointer; line-height: 1.35; }
+.le-anchor.on { background: #ecfeff; border-color: #a5f3fc; color: #155e75; }
+.le-anchor input { margin-top: 2px; flex: none; }
+.le-anchor b { font-weight: 800; }
 .le-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 13px 16px 2px; }
 .le-foot { padding: 13px 16px 16px; }
 .le-btn { font-size: 13px; font-weight: 700; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }
