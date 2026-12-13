@@ -1343,7 +1343,7 @@ onMounted(charger)
           <template v-else>
             <div class="pa-sub-h">Analyse par produit <span class="pa-sub-n">{{ produitsMoisPA.liste.length }}</span></div>
             <table class="pa-prodtbl">
-              <thead><tr><th>Produit</th><th class="r">Lots</th><th class="r">Boîtes</th><th class="r">Boîtes réelles</th><th class="r">CA</th><th class="r">Rdt fab.</th><th class="r">Rdt min</th><th class="r">Rdt max</th><th class="r">Part</th></tr></thead>
+              <thead><tr><th>Produit</th><th class="r">Lots réels</th><th class="r">Boîtes</th><th class="r">Boîtes réelles</th><th class="r">CA</th><th class="r">Rdt fab.</th><th class="r">Rdt min</th><th class="r">Rdt max</th><th class="r">Part</th></tr></thead>
               <tbody>
                 <tr v-for="(p, i) in produitsMoisPA.liste" :key="'pp' + i">
                   <td class="pp-prod"><b>{{ p.code || '—' }}</b><span class="pp-des">{{ p.desig }}</span></td>
