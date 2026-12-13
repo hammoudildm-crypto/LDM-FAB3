@@ -20,6 +20,10 @@
           <input type="time" v-model="heureDepart" class="dep-h" />
           <button type="button" class="pe-dm-now" @click="maintenantDepart" title="Caler le départ sur maintenant">⦿</button>
         </div>
+        <div class="pe-undo">
+          <button type="button" class="pe-pdf-btn pe-undo-b" :disabled="!peutAnnuler" @click="annulerModif" title="Annuler la dernière modification (Ctrl+Z)">↶</button>
+          <button type="button" class="pe-pdf-btn pe-undo-b" :disabled="!peutRetablir" @click="retablirModif" title="Rétablir (Ctrl+Y)">↷</button>
+        </div>
         <button type="button" class="pe-pdf-btn" :class="{ on: cadencesOuvert }" @click="cadencesOuvert = true" title="Comparer la cadence réelle des lots terminés à la cadence prévue">📈 Cadences</button>
         <button type="button" class="pe-pdf-btn" @click="exporterPDF" title="Exporter la vue affichée en PDF A3 paysage">🖨 PDF A3</button>
         <button type="button" class="pe-pres-btn" @click="basculerPleinEcran" :title="enPleinEcran ? 'Quitter le plein écran' : 'Afficher en plein écran'">{{ enPleinEcran ? '⛶ Quitter plein écran' : '⛶ Plein écran' }}</button>
@@ -882,7 +886,7 @@ async function fetchAllPaged(qb) {
   return { data: out }
 }
 
-onMounted(async () => { chargerLocal(); await chargerDonnees(); demarrerBoucleSiUrl(); if (presentation.value) { try { pxAvant = pxH.value; vuePres.value = 'semaine'; semaineIdx.value = semaineDe(maintenant.value); ajusterVueBientot() } catch (e) {} } })
+onMounted(async () => { chargerLocal(); await chargerDonnees(); demarrerBoucleSiUrl(); initHist(); if (presentation.value) { try { pxAvant = pxH.value; vuePres.value = 'semaine'; semaineIdx.value = semaineDe(maintenant.value); ajusterVueBientot() } catch (e) {} } })
 async function chargerDonnees() {
   try {
     const [rp, rc, re, rpr, rpan, rof, rsu, rtrs, rpdp, rcond, rhist, rhlots, rorg, rfoAct, rfoAll, rfoEnr, rfoReq, rfoPr] = await Promise.all([
@@ -1767,12 +1771,40 @@ function dropSur(eqId, uid) {
 }
 const panierErreur = ref('')
 async function sauverPanier(id) {
+  if (histPret && !histSuppr) enregistrerHist()
   try {
     const r = await supabase.from('planning_panier').upsert({ equipement_id: id, produits: { lots: panierEquip[id] || [], regime: regimeEquip[id] || '3x8', requis: requisEquip[id] || [], we: weOn(id), maint: maintEquip[id] || [], om: !!ordreManuel[id] }, updated_at: new Date().toISOString() }, { onConflict: 'equipement_id' })
     panierErreur.value = r.error ? ('Panier non sauvegardé : ' + r.error.message + ' — crée la table planning_panier (voir SQL).') : ''
   } catch (e) { panierErreur.value = 'Panier non sauvegardé : ' + String(e) }
   sauverLocal()
 }
+
+// ===== Annuler / Rétablir (historique des modifications du planning) =====
+let histArr = [], histIdx = -1, histPret = false, histSuppr = false
+const peutAnnuler = ref(false), peutRetablir = ref(false)
+function snapPanier() { return JSON.stringify(panierEquip) }
+function majHistFlags() { peutAnnuler.value = histIdx > 0; peutRetablir.value = histIdx >= 0 && histIdx < histArr.length - 1 }
+function initHist() { histArr = [snapPanier()]; histIdx = 0; histPret = true; majHistFlags() }
+function enregistrerHist() {
+  const s = snapPanier()
+  if (histIdx >= 0 && histArr[histIdx] === s) return
+  histArr = histArr.slice(0, histIdx + 1)
+  histArr.push(s)
+  if (histArr.length > 60) histArr.shift()
+  histIdx = histArr.length - 1
+  majHistFlags()
+}
+function restaurerHist(s) {
+  histSuppr = true
+  const obj = JSON.parse(s), keys = new Set([...Object.keys(panierEquip), ...Object.keys(obj)])
+  for (const k of Object.keys(panierEquip)) if (!(k in obj)) delete panierEquip[k]
+  for (const k in obj) panierEquip[k] = obj[k]
+  for (const k of keys) sauverPanier(Number(k))
+  histSuppr = false
+  fermerEditLot()
+}
+function annulerModif() { if (histIdx > 0) { histIdx--; restaurerHist(histArr[histIdx]); majHistFlags() } }
+function retablirModif() { if (histIdx < histArr.length - 1) { histIdx++; restaurerHist(histArr[histIdx]); majHistFlags() } }
 function sauverLocal() {
   try {
     localStorage.setItem('pe_state', JSON.stringify({
@@ -2270,9 +2302,15 @@ async function exporterPDF() {
   if (w.document.readyState === 'complete') setTimeout(lancer, 500); else w.addEventListener('load', () => setTimeout(lancer, 300))
 }
 function toucheClavier(e) {
-  if (e.key !== 'Escape') return
-  if (lotSuivi.value) { lotSuivi.value = null; return }
-  // Échap ne quitte plus la présentation (page verrouillée) ; le navigateur sort du plein écran nativement.
+  if (e.key === 'Escape') { if (lotSuivi.value) lotSuivi.value = null; return }
+  // Ctrl/Cmd+Z = annuler, Ctrl/Cmd+Y ou Ctrl/Cmd+Shift+Z = rétablir — sauf dans un champ de saisie
+  const tag = (e.target && e.target.tagName) || ''
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = (e.key || '').toLowerCase()
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); annulerModif() }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); retablirModif() }
+  }
 }
 function finPleinEcran() { enPleinEcran.value = !!document.fullscreenElement; ajusterVueBientot() }
 onMounted(() => { window.addEventListener('keydown', toucheClavier); document.addEventListener('fullscreenchange', finPleinEcran) })
@@ -3096,6 +3134,9 @@ const totalAU = computed(() => synthEquip.value.reduce((s, e) => s + e.au, 0))
 .pe-wk-nav:disabled { opacity: .35; cursor: default; }
 .pe-wk-lbl { font-size: 12px; font-weight: 800; color: #0f172a; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .pe-pdf-btn { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; font-weight: 700; padding: 6px 12px; cursor: pointer; }
+.pe-pdf-btn:disabled { opacity: .38; cursor: default; }
+.pe-undo { display: inline-flex; gap: 4px; }
+.pe-undo-b { padding: 6px 10px; font-size: 15px; line-height: 1; }
 .pe-pdf-btn.on { background: #4338ca; color: #fff; border-color: #4338ca; }
 /* Panneau Bilan Plan vs Réalisé */
 .pe-bilan { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(16,24,40,.05); }
