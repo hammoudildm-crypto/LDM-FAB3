@@ -161,6 +161,86 @@ async function supprimer() {
   enreg.value = false
 }
 
+// ---------- détail d'un réactif + journal des mouvements ----------
+const detailOuvert = ref(false)
+const detailR = ref(null)
+const mouvements = ref([])
+const mvtChargement = ref(false)
+const mvtManquante = ref(false)
+const mvType = ref('')          // '' = aucun formulaire ouvert ; sinon entree|sortie|ajustement|rebut|ouverture
+const mvEnreg = ref(false)
+const mvForm = reactive({})
+const MV_VIDE = () => ({ quantite: null, date_mouvement: new Date().toISOString().slice(0, 10), operateur: '', motif: '', lot: '', fournisseur: '', coa: '', date_peremption: '', commentaire: '' })
+const MV_TYPES = [['entree', '＋ Entrée'], ['sortie', '－ Sortie'], ['ajustement', '± Ajustement'], ['rebut', '🗑 Rebut'], ['ouverture', '🔓 Ouverture']]
+const MV_LABEL = { entree: 'Entrée', sortie: 'Sortie', ajustement: 'Ajustement', rebut: 'Rebut', ouverture: 'Ouverture' }
+
+async function ouvrirDetail(r) {
+  detailR.value = r; detailOuvert.value = true; mvType.value = ''
+  mouvements.value = []; mvtManquante.value = false; mvtChargement.value = true
+  try {
+    const { data, error } = await supabase.from('reactifs_mouvements').select('*').eq('reactif_id', r.id).order('date_mouvement', { ascending: false }).order('id', { ascending: false })
+    if (error) { if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) mvtManquante.value = true; else erreur.value = error.message }
+    else mouvements.value = data || []
+  } catch (e) { erreur.value = String(e) }
+  mvtChargement.value = false
+}
+function fermerDetail() { detailOuvert.value = false; detailR.value = null; mvType.value = '' }
+function ouvrirMvt(t) { mvType.value = t; Object.assign(mvForm, MV_VIDE()); if (t === 'ajustement') mvForm.quantite = Number(detailR.value && detailR.value.quantite) || 0 }
+function annulerMvt() { mvType.value = '' }
+function editerFiche() { const r = detailR.value; fermerDetail(); if (r) ouvrirEdit(r) }
+
+const mvStockApres = computed(() => {
+  const r = detailR.value; if (!r) return 0
+  const old = Number(r.quantite) || 0, q = Number(mvForm.quantite) || 0
+  if (mvType.value === 'entree') return old + q
+  if (mvType.value === 'sortie' || mvType.value === 'rebut') return old - q
+  if (mvType.value === 'ajustement') return q
+  return old
+})
+function mvtQteTxt(m) {
+  if (m.type === 'ouverture') return '—'
+  const q = Number(m.quantite) || 0
+  return (q > 0 ? '+' : '') + fmt(q) + (detailR.value && detailR.value.unite ? ' ' + detailR.value.unite : '')
+}
+
+async function sauverMvt() {
+  const r = detailR.value; if (!r) return
+  const t = mvType.value, q = Number(mvForm.quantite) || 0
+  if (t !== 'ouverture' && t !== 'ajustement' && !(q > 0)) { erreur.value = 'Quantité invalide.'; return }
+  mvEnreg.value = true; erreur.value = ''
+  const old = Number(r.quantite) || 0
+  let delta = 0, stockApres = old
+  if (t === 'entree') { delta = q; stockApres = old + q }
+  else if (t === 'sortie' || t === 'rebut') { delta = -q; stockApres = old - q }
+  else if (t === 'ajustement') { stockApres = q; delta = q - old }
+  const mvt = {
+    reactif_id: r.id, type: t, quantite: delta, stock_apres: stockApres,
+    date_mouvement: mvForm.date_mouvement || new Date().toISOString().slice(0, 10),
+    motif: mvForm.motif || null, operateur: mvForm.operateur || null,
+    lot: t === 'entree' ? (mvForm.lot || null) : null,
+    fournisseur: t === 'entree' ? (mvForm.fournisseur || null) : null,
+    coa: t === 'entree' ? (mvForm.coa || null) : null,
+    date_peremption: t === 'entree' ? (mvForm.date_peremption || null) : null,
+    commentaire: mvForm.commentaire || null
+  }
+  try {
+    // 1) journaliser d'abord : si la table n'existe pas, on n'altère pas le stock
+    const ins = await supabase.from('reactifs_mouvements').insert(mvt).select('*').single()
+    if (ins.error) { if (/relation|does not exist|schema cache|not find/i.test(ins.error.message || '')) mvtManquante.value = true; throw ins.error }
+    // 2) répercuter sur la fiche réactif
+    const maj = { quantite: stockApres }
+    if (t === 'ouverture' && !r.date_ouverture) maj.date_ouverture = mvt.date_mouvement
+    if (t === 'entree') { if (mvForm.lot) maj.lot = mvForm.lot; if (mvForm.fournisseur) maj.fournisseur = mvForm.fournisseur; if (mvForm.coa) maj.coa = mvForm.coa; if (mvForm.date_peremption) maj.date_peremption = mvForm.date_peremption }
+    const up = await supabase.from('reactifs_cq').update(maj).eq('id', r.id).select('*').single()
+    if (up.error) throw up.error
+    const i = reactifs.value.findIndex(x => x.id === r.id); if (i >= 0) reactifs.value[i] = up.data
+    detailR.value = up.data
+    mouvements.value.unshift(ins.data)
+    mvType.value = ''
+  } catch (e) { erreur.value = (e && e.message) || String(e) }
+  mvEnreg.value = false
+}
+
 function exportCSV() {
   const cols = ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'quantite', 'unite', 'seuil_mini', 'conservation', 'emplacement', 'date_reception', 'date_peremption', 'date_ouverture', 'validite_ouv_jours', 'titre', 'facteur', 'date_preparation', 'prepare_par', 'date_retitrage', 'statut']
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
@@ -213,7 +293,7 @@ function exportCSV() {
           </div>
           <div class="rc-list">
             <p v-if="!liste.length" class="rc-vide">Aucun réactif pour ce filtre.</p>
-            <div v-for="r in liste" :key="r.id" class="rc-row" :class="{ exp: estPerime(r), low: sousSeuil(r) && !estPerime(r) }" @click="peutEditer && ouvrirEdit(r)" :title="peutEditer ? 'Modifier' : ''">
+            <div v-for="r in liste" :key="r.id" class="rc-row" :class="{ exp: estPerime(r), low: sousSeuil(r) && !estPerime(r) }" @click="ouvrirDetail(r)" title="Détail & mouvements">
               <div class="rc-per" :class="badgePerem(r).cls"><span class="d">{{ badgePerem(r).d }}</span><span class="j">{{ badgePerem(r).cls === 'bad' && joursEff(r) < 0 ? 'PÉRIMÉ' : badgePerem(r).s }}</span></div>
               <div class="rc-info">
                 <div class="nm">{{ r.designation }}</div>
@@ -269,7 +349,7 @@ function exportCSV() {
           <table class="rc-tbl">
             <thead><tr><th>Solution</th><th class="n">Titre / Facteur</th><th>Préparée le</th><th>Par</th><th>Validité</th><th>Retitrage</th><th>Statut</th></tr></thead>
             <tbody>
-              <tr v-for="s in solutionsAff" :key="s.id" @click="peutEditer && ouvrirEdit(s)" :class="{ clk: peutEditer }">
+              <tr v-for="s in solutionsAff" :key="s.id" @click="ouvrirDetail(s)" class="clk">
                 <td class="sol-nm">{{ s.designation }}</td>
                 <td class="n">{{ [s.titre, s.facteur != null ? 'F = ' + fmt(s.facteur) : ''].filter(Boolean).join(' · ') || '—' }}</td>
                 <td>{{ fmtDate(s.date_preparation) }}</td>
@@ -287,6 +367,76 @@ function exportCSV() {
         </div>
       </section>
     </template>
+
+    <!-- Panneau détail d'un réactif + mouvements -->
+    <div v-if="detailOuvert && detailR" class="rc-modal" @click.self="fermerDetail">
+      <div class="rc-detail">
+        <div class="rc-modal-h">
+          <div style="flex:1;min-width:0">
+            <h3>{{ detailR.designation }}</h3>
+            <div class="rc-dsub">{{ [detailR.reference, detailR.fournisseur, detailR.lot ? 'Lot ' + detailR.lot : ''].filter(Boolean).join(' · ') || '—' }}</div>
+          </div>
+          <button class="rc-x" @click="fermerDetail">×</button>
+        </div>
+
+        <div class="rc-dstock">
+          <div class="rc-dstock-box"><div class="l">Stock actuel</div><div class="v" :class="{ low: sousSeuil(detailR) }">{{ fmt(detailR.quantite) }} <span class="u">{{ detailR.unite }}</span></div><div v-if="Number(detailR.seuil_mini) > 0" class="s">seuil {{ fmt(detailR.seuil_mini) }}</div></div>
+          <div class="rc-dstock-box"><div class="l">Péremption</div><div class="v2">{{ fmtDate(expEff(detailR)) }}</div><div class="s">{{ joursEff(detailR) != null ? (joursEff(detailR) < 0 ? 'périmé' : 'J-' + joursEff(detailR)) : '—' }}</div></div>
+          <div class="rc-dstock-box"><div class="l">Statut</div><div class="v3"><span class="rc-stat" :class="'s-' + statutDe(detailR).k">{{ statutDe(detailR).label }}</span></div></div>
+        </div>
+
+        <div v-if="peutEditer" class="rc-dacts">
+          <button v-for="t in MV_TYPES" :key="t[0]" class="rc-mvbtn" :class="[t[0], { on: mvType === t[0] }]" @click="ouvrirMvt(t[0])" :disabled="t[0] === 'ouverture' && detailR.date_ouverture">{{ t[1] }}</button>
+          <span style="flex:1"></span>
+          <button class="rc-mvbtn fiche" @click="editerFiche">✎ Modifier la fiche</button>
+        </div>
+        <p v-else class="rc-dnote">Consultation seule — les mouvements nécessitent un droit d'édition.</p>
+
+        <!-- formulaire de mouvement -->
+        <div v-if="mvType" class="rc-mvform">
+          <div class="rc-mvform-t">{{ MV_LABEL[mvType] }}</div>
+          <div class="rc-mvgrid">
+            <label v-if="mvType !== 'ouverture'">{{ mvType === 'ajustement' ? 'Nouveau stock (comptage)' : 'Quantité' }}<input v-model="mvForm.quantite" type="number" step="any" min="0" /></label>
+            <label>Date<input v-model="mvForm.date_mouvement" type="date" /></label>
+            <label>Opérateur<input v-model="mvForm.operateur" /></label>
+            <label>Motif / référence<input v-model="mvForm.motif" placeholder="n° BL, analyse, lot…" /></label>
+            <template v-if="mvType === 'entree'">
+              <label>N° de lot reçu<input v-model="mvForm.lot" /></label>
+              <label>Fournisseur<input v-model="mvForm.fournisseur" /></label>
+              <label>N° de CoA<input v-model="mvForm.coa" /></label>
+              <label>Péremption du lot<input v-model="mvForm.date_peremption" type="date" /></label>
+            </template>
+          </div>
+          <div v-if="mvType !== 'ouverture'" class="rc-mvstock">Stock après : <b>{{ fmt(detailR.quantite) }} {{ detailR.unite }}</b> <span class="arw">→</span> <b class="apres">{{ fmt(mvStockApres) }} {{ detailR.unite }}</b></div>
+          <div class="rc-mvfoot">
+            <button class="rc-btn ghost" @click="annulerMvt" :disabled="mvEnreg">Annuler</button>
+            <span style="flex:1"></span>
+            <button class="rc-btn" @click="sauverMvt" :disabled="mvEnreg">{{ mvEnreg ? '…' : 'Enregistrer le mouvement' }}</button>
+          </div>
+        </div>
+
+        <!-- journal du réactif -->
+        <div class="rc-dh">Journal des mouvements <span v-if="mouvements.length" class="rc-cnt">{{ mouvements.length }}</span></div>
+        <div class="rc-mvlist">
+          <p v-if="mvtManquante" class="rc-err">Table <code>reactifs_mouvements</code> absente — exécute la migration <code>041_reactifs_mouvements.sql</code>.</p>
+          <p v-else-if="mvtChargement" class="muted" style="padding:8px 2px">Chargement…</p>
+          <p v-else-if="!mouvements.length" class="rc-vide">Aucun mouvement enregistré.</p>
+          <table v-else class="rc-tbl">
+            <thead><tr><th>Date</th><th>Type</th><th class="n">Quantité</th><th class="n">Stock après</th><th>Motif / réf.</th><th>Opérateur</th></tr></thead>
+            <tbody>
+              <tr v-for="m in mouvements" :key="m.id">
+                <td>{{ fmtDate(m.date_mouvement) }}</td>
+                <td><span class="tp" :class="m.type">{{ MV_LABEL[m.type] || m.type }}</span></td>
+                <td class="n" :class="Number(m.quantite) > 0 ? 'qpos' : (Number(m.quantite) < 0 ? 'qneg' : '')">{{ mvtQteTxt(m) }}</td>
+                <td class="n">{{ m.stock_apres != null ? fmt(m.stock_apres) + ' ' + (detailR.unite || '') : '—' }}</td>
+                <td>{{ [m.motif, m.lot ? 'lot ' + m.lot : ''].filter(Boolean).join(' · ') || '—' }}</td>
+                <td>{{ m.operateur || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal ajout / édition -->
     <div v-if="modalOuvert" class="rc-modal" @click.self="fermer">
@@ -451,6 +601,51 @@ function exportCSV() {
 .rc-form input,.rc-form select{font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font-weight:500;color:#0f172a}
 .f-sep{grid-column:1 / -1;font-size:11px;font-weight:800;color:var(--grn-ink);text-transform:uppercase;letter-spacing:.04em;border-top:1px solid var(--line2);padding-top:12px;margin-top:2px}
 .rc-modal-f{display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--line2)}
+
+/* ----- panneau détail + mouvements ----- */
+.rc-detail{background:#fff;border-radius:16px;width:780px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.rc-detail .rc-modal-h h3{margin:0;font-size:16px;font-weight:850}
+.rc-dsub{font-size:12px;color:var(--muted);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-dstock{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 20px 4px}
+.rc-dstock-box{border:1px solid var(--line);border-radius:11px;padding:10px 13px}
+.rc-dstock-box .l{font-size:10.5px;font-weight:700;color:var(--muted)}
+.rc-dstock-box .v{font-size:22px;font-weight:850;letter-spacing:-.03em;margin-top:2px;font-variant-numeric:tabular-nums}
+.rc-dstock-box .v.low{color:var(--red)}
+.rc-dstock-box .v .u{font-size:12px;color:var(--faint);font-weight:800}
+.rc-dstock-box .v2{font-size:15px;font-weight:800;margin-top:4px}
+.rc-dstock-box .v3{margin-top:5px}
+.rc-dstock-box .s{font-size:10px;color:var(--faint);font-weight:650;margin-top:3px}
+.rc-dacts{display:flex;flex-wrap:wrap;gap:7px;padding:14px 20px 6px;align-items:center}
+.rc-mvbtn{font-size:12px;font-weight:750;border-radius:9px;padding:7px 12px;cursor:pointer;border:1px solid var(--line);background:#fff;color:#475569}
+.rc-mvbtn:disabled{opacity:.4;cursor:default}
+.rc-mvbtn.entree{border-color:#a7e3c8;background:var(--grn-soft);color:var(--grn-ink)}
+.rc-mvbtn.sortie{border-color:#f3b3b3;background:var(--red-soft);color:#991b1b}
+.rc-mvbtn.ajustement{border-color:#bcd2fb;background:var(--blue-soft);color:#1e40af}
+.rc-mvbtn.rebut{border-color:var(--line);background:#f1f5f9;color:#475569}
+.rc-mvbtn.ouverture{border-color:#f0cd86;background:var(--amber-soft);color:#92400e}
+.rc-mvbtn.on{outline:2px solid currentColor;outline-offset:1px}
+.rc-mvbtn.fiche{color:var(--grn-ink);border-color:#bfe6d4}
+.rc-dnote{font-size:12px;color:var(--muted);padding:10px 20px;font-weight:600}
+.rc-mvform{margin:8px 20px 4px;padding:14px;background:#f6faf8;border:1px solid var(--line);border-radius:12px}
+.rc-mvform-t{font-size:12px;font-weight:800;color:var(--grn-ink);text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px}
+.rc-mvgrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.rc-mvgrid label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:#475569}
+.rc-mvgrid input{font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
+.rc-mvstock{margin-top:11px;font-size:12.5px;font-weight:650;color:#334155;background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 12px}
+.rc-mvstock b{font-weight:850}.rc-mvstock .arw{color:var(--grn);font-weight:850;margin:0 4px}.rc-mvstock .apres{color:var(--grn-ink)}
+.rc-mvfoot{display:flex;align-items:center;gap:10px;margin-top:12px}
+.rc-dh{font-size:12.5px;font-weight:800;color:#334155;padding:14px 20px 0;display:flex;align-items:center;gap:8px}
+.rc-mvlist{padding:8px 20px 18px}
+.rc-mvlist .rc-tbl thead th{background:#fff;padding:7px 10px}
+.rc-mvlist .rc-tbl tbody td{padding:8px 10px}
+.rc-mvlist .tp{font-size:10px;font-weight:800;padding:3px 9px;border-radius:6px;white-space:nowrap}
+.rc-mvlist .tp.entree{background:var(--grn-soft);color:var(--grn-ink)}
+.rc-mvlist .tp.sortie{background:var(--red-soft);color:#991b1b}
+.rc-mvlist .tp.ajustement{background:var(--blue-soft);color:#1e40af}
+.rc-mvlist .tp.rebut{background:#f1f5f9;color:#475569}
+.rc-mvlist .tp.ouverture{background:var(--amber-soft);color:#92400e}
+.rc-mvlist .qpos{color:var(--grn-ink);font-weight:800}
+.rc-mvlist .qneg{color:var(--red);font-weight:800}
 
 @media (max-width:1100px){
   .rc-kpis{grid-template-columns:repeat(3,1fr)}
