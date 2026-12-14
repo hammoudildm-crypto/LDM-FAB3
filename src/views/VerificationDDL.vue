@@ -378,9 +378,11 @@ const verifiesFiltres = computed(() => {
     return true
   })
 })
-const verifiesAffiches = computed(() => [...verifiesFiltres.value]
-  .sort((a, b) => String(b.ddl_date_verification || '').localeCompare(String(a.ddl_date_verification || '')))
-  .slice(0, LIMITE))
+const HIST_BASE = 10
+const histTout = ref(false)
+const verifiesTriees = computed(() => [...verifiesFiltres.value]
+  .sort((a, b) => String(b.ddl_date_verification || '').localeCompare(String(a.ddl_date_verification || ''))))
+const verifiesAffiches = computed(() => verifiesTriees.value.slice(0, histTout.value ? LIMITE : HIST_BASE))
 
 function prodNom(l) { return l.produits?.designation || l.produits?.code_pf || '—' }
 function fmt(n) { return (n == null ? '—' : Number(n).toLocaleString('fr-FR')) }
@@ -609,7 +611,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
     <div class="ck-grid">
 
       <!-- À traiter par ancienneté -->
-      <section class="card ck-card">
+      <section class="card ck-card ck-left">
         <div class="ck-ch"><h2>À traiter — par ancienneté</h2><span class="ck-count">{{ nbAttente }}</span><span class="ck-sp"></span>
           <div class="ck-fchips">
             <button type="button" class="ck-fchip" :class="{ on: !filtreAttente }" @click="filtreAttente = null">Tous</button>
@@ -724,7 +726,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 <td class="mono">{{ l.numero_lot }}</td>
                 <td class="desig">{{ prodNom(l) }}</td>
                 <td class="nowrap">{{ zoneLabelLot(l) }}</td>
-                <td class="nowrap"><span class="ck-av xs" :style="{ background: avColor(l.ddl_verificateur) }">{{ initiales(l.ddl_verificateur) }}</span>{{ l.ddl_verificateur || '—' }}</td>
+                <td class="nowrap"><span class="vcell"><span class="ck-av xs" :style="{ background: avColor(l.ddl_verificateur) }">{{ initiales(l.ddl_verificateur) }}</span><span class="vnm">{{ l.ddl_verificateur || '—' }}</span></span></td>
                 <td>
                   <span v-if="enDeviationDdl(l)" class="ck-st st-dev">Déviation</span>
                   <span v-else-if="l.ddl_reserve" class="ck-st st-res">⚠ Avec réserve</span>
@@ -755,7 +757,13 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
           </tbody>
         </table>
       </div>
-      <p v-if="verifiesFiltres.length > verifiesAffiches.length" class="empty">
+      <div v-if="verifiesFiltres.length > HIST_BASE" class="ck-histmore">
+        <button class="ck-btn ghost" @click="histTout = !histTout">
+          {{ histTout ? '▲ Réduire' : '▼ Afficher les ' + fmt(Math.min(verifiesFiltres.length, LIMITE) - HIST_BASE) + ' autres' }}
+        </button>
+        <span class="ck-histmeta">{{ verifiesAffiches.length }} / {{ fmt(verifiesFiltres.length) }} affichés</span>
+      </div>
+      <p v-if="histTout && verifiesFiltres.length > verifiesAffiches.length" class="empty">
         … {{ fmt(verifiesFiltres.length - verifiesAffiches.length) }} autres (affichage limité à {{ LIMITE }} ; affine la recherche ou les dates).
       </p>
     </section>
@@ -837,8 +845,11 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-stage .arw{position:absolute;right:-8px;top:50%;transform:translateY(-50%);color:var(--ck-faint);font-size:16px;z-index:2;background:#fff}
 
 /* grid */
-.ck-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;align-items:start}
-.ck-side{display:flex;flex-direction:column;gap:14px}
+.ck-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;align-items:stretch}
+.ck-side{display:flex;flex-direction:column;gap:14px;min-height:0}
+/* « À traiter » épouse la hauteur de la colonne droite : la liste défile, même base en bas */
+.ck-left{display:flex;flex-direction:column;min-height:0}
+.ck-left .ck-plist{flex:1 1 auto;min-height:0;overflow-y:auto}
 .ck-ch{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--ck-line2);flex-wrap:wrap}
 .ck-ch h2{font-size:14.5px;font-weight:800;letter-spacing:-.01em}
 .ck-count{font-size:12px;font-weight:800;color:var(--ck-violet-ink);background:var(--ck-violet-soft);border-radius:999px;padding:2px 9px}
@@ -927,6 +938,12 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-st.st-res{background:var(--ck-amber-soft);color:#92400e}
 .ck-st.st-dev{background:var(--ck-red-soft);color:#991b1b}
 .vd-ck .mini td,.vd-ck .mini th{padding:9px 14px}
+/* nom vérificateur : avatar + nom sur une seule ligne */
+.vd-ck .vcell{display:inline-flex;align-items:center;white-space:nowrap;max-width:100%}
+.vd-ck .vnm{white-space:nowrap}
+/* bascule afficher 10 / voir le reste */
+.ck-histmore{display:flex;align-items:center;gap:12px;padding:12px 15px 2px}
+.ck-histmeta{font-size:11.5px;color:var(--ck-faint);font-weight:650}
 
 @media (max-width:1100px){
   .ck-kpis{grid-template-columns:repeat(3,1fr)}
