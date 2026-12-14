@@ -6,7 +6,11 @@
     <section class="card">
       <p v-if="erreur" class="gr-alert">⚠ {{ erreur }}</p>
       <p v-if="message" class="gr-ok">✓ {{ message }}</p>
-      <div class="gr-id">
+      <div v-if="analyseChargeeId != null && verrou" class="gr-lock">
+        <span>🔒 Analyse {{ analyseChargeeLot || 'chargée' }} — lecture seule</span>
+        <button class="btn sm gr-unlock" @click="deverrouiller">✏️ Modifier</button>
+      </div>
+      <div class="gr-id" :class="{ 'gr-ro': verrou }">
         <label class="gr-grow">Produit (référentiel PQR)
           <input v-model="rechercheProduit" class="gr-lbl" placeholder="🔍 filtrer un produit…" style="margin-bottom:5px" />
           <select v-model="produitSel" class="gr-lbl">
@@ -19,7 +23,7 @@
         <label>Observations<input v-model="lotLabel" class="gr-lbl" placeholder="ex. après lubrification" /></label>
       </div>
       <div class="gr-actions">
-        <button class="btn" @click="enregistrer">💾 Enregistrer l'analyse</button>
+        <button class="btn" @click="enregistrer" :disabled="verrou" :title="verrou ? 'Déverrouille l\'analyse (Modifier) pour enregistrer' : ''">💾 Enregistrer l'analyse</button>
         <div class="gr-charger">
           <input v-model="rechercheCharger" class="gr-lbl gr-charger-in" placeholder="📂 Charger une analyse… (N° lot, produit)" @focus="chargerOuvert = true" @click="chargerOuvert = true" @blur="chargerOuvert = false" />
           <ul v-if="chargerOuvert && historique.length" class="gr-charger-list">
@@ -40,7 +44,7 @@
     <section class="card">
       <h2 class="card-title">Analyse granulométrique (tamisage)</h2>
       <div class="gr-split">
-        <div class="gr-tblbox">
+        <div class="gr-tblbox" :class="{ 'gr-ro': verrou }">
           <table class="gr-tbl">
             <thead><tr><th>Tamis <span class="u">(µm)</span></th><th class="r">Brut (g)</th><th class="r">Net (g)</th><th class="r">Retenu (g)</th><th class="r">Retenu %</th><th class="r">Passant cumulé %</th><th class="r">Refus cumulé %</th><th></th></tr></thead>
             <tbody>
@@ -92,7 +96,7 @@
     <section class="card">
       <h2 class="card-title">Densité apparente / tassée — compressibilité</h2>
       <div class="gr-split">
-        <div class="gr-dens">
+        <div class="gr-dens" :class="{ 'gr-ro': verrou }">
           <label class="gr-f"><span>Masse de l'échantillon (g)</span><input v-model.number="masse" type="number" min="0" step="any" /></label>
           <div class="gr-taps">
             <div class="gr-taps-h">Volumes (mL) — tassement</div>
@@ -208,6 +212,26 @@
         </div>
       </template>
     </section>
+
+    <!-- Bulle de notification : analyse chargée modifiée -->
+    <div v-if="modifieChargee" class="gr-bubble">
+      <span class="gr-bubble-t">⚠ Analyse {{ analyseChargeeLot || 'chargée' }} modifiée — non enregistrée</span>
+      <button class="gr-bubble-b annul" @click="annulerModifs">↺ Annuler les modifications</button>
+      <button class="gr-bubble-b save" @click="enregistrer">💾 Enregistrer</button>
+    </div>
+
+    <!-- Choix d'enregistrement d'une analyse chargée modifiée -->
+    <div v-if="demandeSave" class="gr-ov" @click.self="demandeSave = false">
+      <div class="gr-dlg">
+        <h3>Enregistrer les modifications</h3>
+        <p>L'analyse <b>{{ analyseChargeeLot || 'chargée' }}</b> a été modifiée. Que veux-tu faire ?</p>
+        <div class="gr-dlg-act">
+          <button class="btn" @click="doSave('overwrite')">Écraser l'original</button>
+          <button class="btn ghost" @click="doSave('new')">＋ Créer une nouvelle analyse</button>
+          <button class="btn ghost" @click="demandeSave = false">Annuler</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -235,6 +259,7 @@ function reset() {
   erreur.value = ''; message.value = ''
   for (const s of sieves) { s.brut = null; s.net = null }
   for (const t of taps) t.v = null
+  analyseChargeeId.value = null; analyseChargeeLot.value = ''; verrou.value = false; snapCharge.value = ''; demandeSave.value = false
 }
 
 // ---- Granulométrie ----
@@ -368,6 +393,21 @@ const produits = ref([]), produitSel = ref(''), rechercheProduit = ref('')
 const numeroLot = ref(''), dateAnalyse = ref(new Date().toISOString().slice(0, 10))
 const historique = ref([]), histSel = ref('')
 
+// --- Protection d'une analyse chargée : lecture seule + bulle de modification ---
+const analyseChargeeId = ref(null)   // id de l'analyse chargée (null = analyse neuve)
+const analyseChargeeLot = ref('')
+const verrou = ref(false)            // true = lecture seule
+const snapCharge = ref('')           // empreinte de l'état au chargement / dernier enregistrement
+const demandeSave = ref(false)       // modal « écraser / nouvelle »
+const etatCourant = computed(() => JSON.stringify({
+  p: produitSel.value, l: numeroLot.value, lb: lotLabel.value, d: dateAnalyse.value, m: masse.value,
+  s: sieves.map(s => [s.taille, s.brut, s.net]), t: taps.map(t => [t.label, t.v])
+}))
+const modifieChargee = computed(() => analyseChargeeId.value != null && !verrou.value && etatCourant.value !== snapCharge.value)
+function snapshotCharge() { snapCharge.value = etatCourant.value }
+function deverrouiller() { verrou.value = false }
+async function annulerModifs() { if (analyseChargeeId.value != null) await chargerAnalyse(analyseChargeeId.value) }
+
 const tableAbsente = (m) => /relation|does not exist|schema cache|could not find the table|pgrst205/i.test(m || '')
 const normP = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 const produitsFiltres = computed(() => {
@@ -408,6 +448,13 @@ async function chargerHistorique() {
 }
 
 async function enregistrer() {
+  // Analyse chargée ET modifiée → demander : écraser l'original ou créer une nouvelle
+  if (analyseChargeeId.value != null && modifieChargee.value) { demandeSave.value = true; return }
+  await doSave('auto')
+}
+
+async function doSave(mode) {
+  demandeSave.value = false
   erreur.value = ''; message.value = ''
   const payload = {
     produit_id: produitSel.value ? Number(produitSel.value) : null,
@@ -420,23 +467,43 @@ async function enregistrer() {
     d10: d10.value, d50: d50.value, d90: d90.value,
     dens_app: densApp.value, dens_tass: densTass.value, hausner: hausner.value, carr: carr.value
   }
-  // Anti-doublon : si une analyse active existe déjà pour le même N° lot + libellé + produit, on la met à jour au lieu d'en créer une seconde.
-  let cibleId = null
-  if (payload.numero_lot) {
-    const rc = await supabase.from('granulo_analyses').select('id, libelle, produit_id').eq('actif', true).eq('numero_lot', payload.numero_lot)
-    if (rc.error) { erreur.value = tableAbsente(rc.error.message) ? 'Table absente — exécute la migration 008_granulometrie.sql dans Supabase.' : rc.error.message; return }
-    const m = (rc.data || []).find(a => (a.libelle || '') === (payload.libelle || '') && (a.produit_id || null) === (payload.produit_id || null))
-    if (m) cibleId = m.id
-  }
-  if (cibleId) {
-    const r = await supabase.from('granulo_analyses').update(payload).eq('id', cibleId)
+  let savedId = null
+  if (mode === 'overwrite' && analyseChargeeId.value != null) {
+    const r = await supabase.from('granulo_analyses').update(payload).eq('id', analyseChargeeId.value)
     if (r.error) { erreur.value = r.error.message; return }
-    message.value = 'Analyse mise à jour' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + ' — aucun doublon créé.'
-  } else {
+    savedId = analyseChargeeId.value
+    message.value = 'Analyse écrasée' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + '.'
+  } else if (mode === 'new') {
     const r = await supabase.from('granulo_analyses').insert(payload).select('id').single()
     if (r.error) { erreur.value = tableAbsente(r.error.message) ? 'Table absente — exécute la migration 008_granulometrie.sql dans Supabase.' : r.error.message; return }
-    message.value = 'Analyse enregistrée' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + '.'
+    savedId = r.data.id
+    message.value = 'Nouvelle analyse créée' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + '.'
+  } else {
+    // auto (analyse neuve) : anti-doublon update-or-insert
+    let cibleId = null
+    if (payload.numero_lot) {
+      const rc = await supabase.from('granulo_analyses').select('id, libelle, produit_id').eq('actif', true).eq('numero_lot', payload.numero_lot)
+      if (rc.error) { erreur.value = tableAbsente(rc.error.message) ? 'Table absente — exécute la migration 008_granulometrie.sql dans Supabase.' : rc.error.message; return }
+      const m = (rc.data || []).find(a => (a.libelle || '') === (payload.libelle || '') && (a.produit_id || null) === (payload.produit_id || null))
+      if (m) cibleId = m.id
+    }
+    if (cibleId) {
+      const r = await supabase.from('granulo_analyses').update(payload).eq('id', cibleId)
+      if (r.error) { erreur.value = r.error.message; return }
+      savedId = cibleId
+      message.value = 'Analyse mise à jour' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + ' — aucun doublon créé.'
+    } else {
+      const r = await supabase.from('granulo_analyses').insert(payload).select('id').single()
+      if (r.error) { erreur.value = tableAbsente(r.error.message) ? 'Table absente — exécute la migration 008_granulometrie.sql dans Supabase.' : r.error.message; return }
+      savedId = r.data.id
+      message.value = 'Analyse enregistrée' + (numeroLot.value ? ' (lot ' + numeroLot.value + ')' : '') + '.'
+    }
   }
+  // Après enregistrement : l'analyse devient « chargée », re-verrouillée et propre
+  analyseChargeeId.value = savedId
+  analyseChargeeLot.value = payload.numero_lot || ''
+  verrou.value = true
+  snapshotCharge()
   histSel.value = ''
   await chargerHistorique()
 }
@@ -459,7 +526,11 @@ async function chargerAnalyse(id) {
       : { taille: s.taille, brut: (s.retenu != null ? s.retenu : null), net: null }
   }))
   if (Array.isArray(a.taps) && a.taps.length) taps.splice(0, taps.length, ...a.taps.map(t => ({ label: t.label, v: t.v })))
-  message.value = 'Analyse du lot ' + (a.numero_lot || '—') + ' chargée.'
+  message.value = 'Analyse du lot ' + (a.numero_lot || '—') + ' chargée (lecture seule).'
+  analyseChargeeId.value = a.id
+  analyseChargeeLot.value = a.numero_lot || ''
+  verrou.value = true
+  snapshotCharge()
 }
 
 async function reporterPQR() {
@@ -997,6 +1068,23 @@ const interpCompar = computed(() => {
 .gr-interp li b { font-size: 12.5px; color: #0f172a; }
 .gr-interp li span { font-size: 12.5px; color: #475569; line-height: 1.45; }
 .gr-interp-foot { font-size: 11px; color: #94a3b8; margin: 12px 0 0; font-style: italic; }
+
+/* Protection d'une analyse chargée (lecture seule + bulle + choix d'enregistrement) */
+.gr-lock { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; border-radius: 9px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+.gr-lock span { flex: 1; min-width: 180px; }
+.gr-ro input, .gr-ro select, .gr-ro button { pointer-events: none; opacity: .65; }
+.btn:disabled { opacity: .5; cursor: default; }
+.gr-bubble { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: calc(100vw - 36px); background: #fffbeb; border: 1px solid #fde68a; box-shadow: 0 10px 30px rgba(146,64,14,.18); border-radius: 12px; padding: 11px 14px; }
+.gr-bubble-t { font-size: 13px; font-weight: 700; color: #92400e; }
+.gr-bubble-b { border: 0; border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.gr-bubble-b.annul { background: #fff; color: #92400e; border: 1px solid #fcd34d; }
+.gr-bubble-b.save { background: #d97706; color: #fff; }
+.gr-ov { position: fixed; inset: 0; background: rgba(15,23,42,.42); display: flex; align-items: center; justify-content: center; z-index: 70; padding: 20px; }
+.gr-dlg { background: #fff; border-radius: 14px; padding: 20px 22px; max-width: 460px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.gr-dlg h3 { margin: 0 0 8px; font-size: 16px; }
+.gr-dlg p { margin: 0 0 16px; font-size: 13.5px; color: #475569; }
+.gr-dlg-act { display: flex; flex-direction: column; gap: 8px; }
+.gr-dlg-act .btn { width: 100%; }
 
 /* ===================== Mobile iPhone ===================== */
 @media (max-width: 480px) {
