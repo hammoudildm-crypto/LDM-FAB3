@@ -268,10 +268,16 @@ const repartitionParVerif = computed(() => {
     const v = (l.ddl_verificateur || '').trim()
     if (v) totCnt[v] = (totCnt[v] || 0) + 1
   }
+  // Nombre global de dossiers déjà VÉRIFIÉS par chaque vérificateur
+  const verifCnt = {}
+  for (const l of verifies.value) {
+    const v = (l.ddl_verificateur || '').trim()
+    if (v) verifCnt[v] = (verifCnt[v] || 0) + 1
+  }
   const groupes = {}
   for (const v of Object.keys(cnt)) {
     const p = (supPerim.value[v] || '').trim() || 'Sans périmètre'
-    ;(groupes[p] = groupes[p] || []).push({ nom: v, n: cnt[v], tot: totCnt[v] || 0, dispo: supDispo.value.includes(v) })
+    ;(groupes[p] = groupes[p] || []).push({ nom: v, n: cnt[v], tot: totCnt[v] || 0, verifTot: verifCnt[v] || 0, dispo: supDispo.value.includes(v) })
   }
   const out = Object.entries(groupes).map(([perimetre, vs]) => {
     // « au moins chargé » : vérificateurs triés par charge (Attente) croissante — les disponibles
@@ -694,15 +700,15 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
         </section>
 
         <section v-if="repartitionParVerif.nbVerif" class="card ck-card">
-          <div class="ck-ch"><h2>Charge par vérificateur</h2><span class="ck-sp"></span><span class="ck-tool">au moins chargé</span></div>
+          <div class="ck-ch"><h2>Charge par vérificateur</h2><span class="ck-sp"></span><span class="ck-tool">en attente · vérifiés ✓</span></div>
           <div class="ck-wl">
             <div v-for="g in repartitionParVerif.groupes" :key="g.perimetre" class="ck-wgrp">
               <div class="ck-wgrp-h"><span class="p">{{ g.perimetre }}</span><span class="ck-bal" :class="g.equilibre ? 'ok' : 'warn'">{{ g.equilibre ? '✓ équilibré' : '⚠ écart' }}</span></div>
-              <div v-for="v in g.vs" :key="v.nom" class="ck-wrow" :class="{ off: !v.dispo }" :title="v.tot + ' dossiers attribués au total' + (v.dispo ? '' : ' · indisponible')">
+              <div v-for="v in g.vs" :key="v.nom" class="ck-wrow" :class="{ off: !v.dispo }" :title="v.tot + ' attribués · ' + v.verifTot + ' vérifiés au total' + (v.dispo ? '' : ' · indisponible')">
                 <span class="ck-av sm" :style="{ background: v.dispo ? avColor(v.nom) : '#94a3b8' }">{{ initiales(v.nom) }}</span>
                 <span class="ck-wnm">{{ v.nom }}</span>
                 <span class="ck-bar"><span :style="{ width: (g.max ? v.n / g.max * 100 : 0) + '%' }"></span></span>
-                <b class="ck-wn">{{ v.n }}</b>
+                <span class="ck-wnums"><b class="ck-wn" title="En attente">{{ v.n }}</b><span class="ck-wv" title="Dossiers vérifiés au total">{{ v.verifTot }} ✓</span></span>
               </div>
             </div>
             <p v-if="repartitionParVerif.nonAttribue" class="ck-na-note">⚠ {{ repartitionParVerif.nonAttribue }} non attribué(s) — clique « ↻ Répartir ».</p>
@@ -912,8 +918,10 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-wgrp-h .p{font-size:12px;font-weight:800;color:#0f172a}
 .ck-bal{font-size:10px;font-weight:750;padding:2px 7px;border-radius:999px}
 .ck-bal.ok{background:var(--ck-teal-soft);color:#0f766e} .ck-bal.warn{background:var(--ck-amber-soft);color:#92400e}
-.ck-wrow{display:grid;grid-template-columns:26px 1fr 26px;gap:9px;align-items:center;padding:4px 0}
+.ck-wrow{display:grid;grid-template-columns:26px minmax(0,1fr) 40px auto;gap:8px;align-items:center;padding:4px 0}
 .ck-wrow.off{opacity:.5}
+.ck-wnums{display:flex;align-items:baseline;gap:7px;justify-content:flex-end;white-space:nowrap}
+.ck-wv{font-size:11px;font-weight:750;color:#0f766e;font-variant-numeric:tabular-nums}
 .ck-wnm{font-size:12px;font-weight:600;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ck-bar{height:9px;border-radius:6px;background:#eef1f8;overflow:hidden}
 .ck-bar>span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#8b5cf6,#6d28d9)}
