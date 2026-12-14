@@ -533,6 +533,8 @@ function avColor(nom) { let h = 0; const s = String(nom || ''); for (let i = 0; 
 // Suivi mensuel : barres vérifiés / en attente
 const verifParMoisMax = computed(() => Math.max(1, ...verifParMois.value))
 const attenteParMoisMax = computed(() => Math.max(1, ...attenteParMois.value))
+const verifTotalAnnee = computed(() => verifParMois.value.reduce((a, b) => a + (Number(b) || 0), 0))
+const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a + (Number(b) || 0), 0))
 </script>
 
 <template>
@@ -678,16 +680,18 @@ const attenteParMoisMax = computed(() => Math.max(1, ...attenteParMois.value))
         <section class="card ck-card">
           <div class="ck-ch"><h2>Suivi mensuel<span v-if="anneeSel"> — {{ anneeSel }}</span></h2></div>
           <div class="ck-plan">
-            <div class="ck-plan-t">Vérifiés / mois</div>
+            <div class="ck-plan-t">Vérifiés / mois <span class="ck-plan-h">({{ verifTotalAnnee }} au total)</span></div>
             <div class="ck-bars">
               <div class="ck-bcol" v-for="(v, i) in verifParMois" :key="'v' + i">
+                <span class="ck-bv" :class="{ z: !v }">{{ v || '' }}</span>
                 <div class="ck-btrack"><div class="ck-bfill teal" :style="{ height: (v / verifParMoisMax * 100) + '%' }" :title="v + ' vérifiés en ' + MOIS[i]"></div></div>
                 <span class="ck-bl" :class="{ cur: i === moisCourant - 1 }">{{ MOIS[i][0] }}</span>
               </div>
             </div>
-            <div class="ck-plan-t">En attente / mois <span class="ck-plan-h">(clic = détail)</span></div>
+            <div class="ck-plan-t">En attente / mois <span class="ck-plan-h">({{ attenteTotalAnnee }} au total · clic = détail)</span></div>
             <div class="ck-bars">
               <div class="ck-bcol" v-for="(v, i) in attenteParMois" :key="'a' + i" @click="v && ouvrirMois(i)" :class="{ clk: v }">
+                <span class="ck-bv amb" :class="{ z: !v }">{{ v || '' }}</span>
                 <div class="ck-btrack"><div class="ck-bfill amber" :style="{ height: (v / attenteParMoisMax * 100) + '%' }" :title="v + ' en attente en ' + MOIS[i]"></div></div>
                 <span class="ck-bl">{{ MOIS[i][0] }}</span>
               </div>
@@ -891,9 +895,11 @@ const attenteParMoisMax = computed(() => Math.max(1, ...attenteParMois.value))
 .ck-plan{padding:10px 14px 14px}
 .ck-plan-t{font-size:11.5px;font-weight:750;color:var(--ck-muted);margin:6px 0 4px}
 .ck-plan-h{font-weight:600;color:var(--ck-faint)}
-.ck-bars{display:flex;align-items:flex-end;gap:5px;height:66px}
-.ck-bcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%}
+.ck-bars{display:flex;align-items:flex-end;gap:5px;height:82px}
+.ck-bcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%}
 .ck-bcol.clk{cursor:pointer} .ck-bcol.clk:hover .ck-bfill{filter:brightness(1.08)}
+.ck-bv{font-size:10.5px;font-weight:800;color:var(--ck-teal);font-variant-numeric:tabular-nums;line-height:1;min-height:11px}
+.ck-bv.amb{color:var(--ck-amber)} .ck-bv.z{color:transparent}
 .ck-btrack{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
 .ck-bfill{width:70%;max-width:16px;min-height:2px;border-radius:4px 4px 0 0}
 .ck-bfill.teal{background:var(--ck-teal)} .ck-bfill.amber{background:var(--ck-amber)}
