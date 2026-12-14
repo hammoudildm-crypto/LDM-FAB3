@@ -139,6 +139,8 @@ function statutCond(l) {
 function condRank(l) { const cls = statutCond(l).cls; return cls === 'sc-ok' ? 0 : cls === 'sc-run' ? 1 : 2 }
 // Alarme : lot conditionné/libéré ou en cours de conditionnement alors que le DDL n'est pas vérifié → à traiter en priorité.
 function alarmeCond(l) { return statutCond(l).cls !== 'sc-none' }
+// Type d'alarme signalétique : 'fini' (conditionnement finalisé : libération bloquée par le DDL) ou 'cours' (conditionnement en cours).
+function alarmeCondType(l) { const cls = statutCond(l).cls; return cls === 'sc-ok' ? 'fini' : cls === 'sc-run' ? 'cours' : null }
 // Date de fin de fabrication : la date renseignée, sinon la date de la DERNIÈRE phase de gamme si Terminé
 function dateFinFab(l) {
   const pl = phasesParLot.value[l.id] || {}
@@ -626,7 +628,8 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 <div class="ck-prod">{{ prodNom(l) }}</div>
                 <div class="ck-tags">
                   <span class="ck-tag t-perim">{{ zoneLabelLot(l) }}</span>
-                  <span v-if="alarmeCond(l)" class="ck-tag t-cond" :title="'Lot ' + statutCond(l).label.toLowerCase() + ' — DDL non vérifié : prioritaire'">{{ statutCond(l).label }}</span>
+                  <span v-if="alarmeCondType(l) === 'fini'" class="ck-alarm al-fini" :title="statutCond(l).label + ' — DDL non vérifié : libération bloquée, priorité maximale'"><span class="al-dot"></span>⚠ {{ statutCond(l).label }} · DDL en attente</span>
+                  <span v-else-if="alarmeCondType(l) === 'cours'" class="ck-alarm al-cours" :title="'Conditionnement en cours — DDL à vérifier en parallèle'"><span class="al-dot"></span>Cond. en cours</span>
                   <span v-if="enTriageDdl(l)" class="ck-tag t-tri">Triage</span>
                   <span v-if="enDeviationDdl(l)" class="ck-tag t-dev">Déviation</span>
                 </div>
@@ -866,6 +869,16 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-tag.t-cond{background:var(--ck-teal-soft);color:#0f766e}
 .ck-tag.t-tri{background:var(--ck-amber-soft);color:#92400e}
 .ck-tag.t-dev{background:var(--ck-red-soft);color:#991b1b}
+/* Alarme signalétique conditionnement */
+.ck-alarm{display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:850;padding:2px 9px 2px 7px;border-radius:6px;letter-spacing:.01em;white-space:nowrap}
+.ck-alarm .al-dot{width:7px;height:7px;border-radius:50%;flex:none;position:relative}
+.ck-alarm .al-dot::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:2px solid currentColor;animation:al-pulse 1.5s ease-out infinite}
+.al-fini{background:var(--ck-red-soft);color:#991b1b;box-shadow:inset 0 0 0 1px #f3b3b3}
+.al-fini .al-dot{background:var(--ck-red);color:var(--ck-red)}
+.al-cours{background:var(--ck-amber-soft);color:#92400e;box-shadow:inset 0 0 0 1px #f0cd86}
+.al-cours .al-dot{background:var(--ck-amber);color:var(--ck-amber)}
+@keyframes al-pulse{0%{transform:scale(.55);opacity:.75}100%{transform:scale(1.55);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ck-alarm .al-dot::after{animation:none;opacity:0}}
 .ck-pverif{display:flex;align-items:center;gap:8px;min-width:0}
 .ck-av{width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex:none}
 .ck-av.sm{width:26px;height:26px;font-size:10px} .ck-av.xs{width:22px;height:22px;font-size:9px;margin-right:7px}
