@@ -532,7 +532,8 @@ async function devalider(l) {
       <button v-if="perimSel.length" type="button" class="zpf-reset" @click="perimSel = []">Tous</button>
     </div>
 
-    <section v-if="attente.length && repartitionParVerif.nbVerif" class="card verif-rep-card">
+    <div class="vd-split">
+    <section v-if="attente.length && repartitionParVerif.nbVerif" class="card verif-rep-card vd-aside">
       <div class="vr-head">
         <span class="vr-title">Répartition par vérificateur <span class="vr-count">· {{ repartitionParVerif.total }} en attente</span></span>
         <span class="vr-sub">au moins chargé, dans l'ordre alphabétique de chaque périmètre</span>
@@ -560,6 +561,7 @@ async function devalider(l) {
       <p v-if="repartitionParVerif.nonAttribue" class="vr-na">⚠ {{ repartitionParVerif.nonAttribue }} dossier(s) non encore attribué(s) — clique « ↻ Répartir ».</p>
     </section>
 
+    <div class="vd-main">
     <section class="card plan-ddl plan-ddl-top">
       <h3 class="card-title">Plan de vérification DDL<span v-if="anneeSel"> — {{ anneeSel }}</span> <span class="pddl-src">· basé sur le PDP</span></h3>
       <div class="pddl-top-row">
@@ -704,6 +706,8 @@ async function devalider(l) {
         … {{ fmt(verifiesFiltres.length - verifiesAffiches.length) }} autres (affichage limité à {{ LIMITE }} ; affine la recherche ou les dates).
       </p>
     </section>
+      </div><!-- /.vd-main -->
+    </div><!-- /.vd-split -->
 
     <datalist id="superv-list">
       <option v-for="s in superviseurs" :key="s" :value="s"></option>
@@ -1027,6 +1031,16 @@ table.mini th { font-size: 8px; padding: 2px 4px; }
 
 /* Répartition par vérificateur (confirmation de l'équilibre) — carte en haut de page */
 .verif-rep-card { border-left: 4px solid #0f766e; }
+/* Disposition : contenu principal à gauche, panneau « Répartition » en colonne à droite */
+.vd-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+.vd-main { grid-column: 1; grid-row: 1; min-width: 0; }
+.vd-aside { grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 8px; margin: 0; max-height: calc(100vh - 20px); overflow-y: auto; }
+.vd-aside .vr-groups { grid-template-columns: 1fr; }
+@media (max-width: 1200px) {
+  .vd-split { display: block; }
+  .vd-aside { position: static; max-height: none; overflow: visible; margin-bottom: 8px; }
+  .vd-aside .vr-groups { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+}
 .vr-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .vr-title { font-size: 14px; font-weight: 800; color: #0f172a; }
 .vr-count { font-size: 11px; font-weight: 700; color: #94a3b8; }
