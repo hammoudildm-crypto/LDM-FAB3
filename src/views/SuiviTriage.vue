@@ -956,6 +956,10 @@ const triagesClos = computed(() => {
 // Population : les OF dont la fabrication s'est terminée dans l'année (hors Rejeté),
 // qu'ils aient été triés ou non. C'est le dénominateur qui donne un sens au taux.
 const vueSynthese = ref(false)
+// Historique « par lot » : 10 lignes par défaut, le reste masqué derrière une bascule.
+const HIST_BASE_TRI = 10
+const histTriTout = ref(false)
+const triagesClosAffiches = computed(() => histTriTout.value ? triagesClos.value : triagesClos.value.slice(0, HIST_BASE_TRI))
 const anneeSynth = ref(anneeCourante)
 const anneesTriage = computed(() => {
   const set = new Set([anneeCourante])
@@ -1476,7 +1480,7 @@ onMounted(async () => {
           <table v-else class="histo-tbl">
             <thead><tr><th>N° lot</th><th>Produit</th><th>Étape</th><th>Début</th><th>Fin</th><th class="tnum">Durée</th><th class="tnum" title="Durée attendue d'après les triages passés">Estimée</th><th class="tnum">À trier</th><th class="tnum">Triée</th><th class="tnum">Sacs</th><th></th></tr></thead>
             <tbody>
-              <template v-for="h in triagesClos" :key="h.id">
+              <template v-for="h in triagesClosAffiches" :key="h.id">
                 <tr class="histo-row" :class="{ ouvert: histOuvert === h.id }" @click="toggleHist(h.id)">
                   <td class="strong">{{ h.lot }}</td>
                   <td>{{ h.code }}<span v-if="h.desig" class="hdesig"> — {{ h.desig }}</span></td>
@@ -1511,6 +1515,10 @@ onMounted(async () => {
               </template>
             </tbody>
           </table>
+          <div v-if="!vueSynthese && triagesClos.length > HIST_BASE_TRI" class="tk-histmore">
+            <button type="button" class="tk-morebtn" @click="histTriTout = !histTriTout">{{ histTriTout ? '▲ Réduire' : '▼ Afficher les ' + fmt(triagesClos.length - HIST_BASE_TRI) + ' autres' }}</button>
+            <span class="tk-moremeta">{{ triagesClosAffiches.length }} / {{ fmt(triagesClos.length) }} triages affichés</span>
+          </div>
         </section>
     </template>
   </div>
@@ -1610,6 +1618,12 @@ onMounted(async () => {
 .tk-al.n{background:#f1f5f9;color:#64748b}
 .tk-al .dot{width:8px;height:8px;border-radius:50%;flex:none}
 .tk-al.r .dot{background:var(--tk-red)}.tk-al.g .dot{background:var(--tk-teal)}.tk-al.n .dot{background:#94a3b8}
+
+/* bascule historique : 10 lignes / voir le reste */
+.tk-histmore{display:flex;align-items:center;gap:12px;padding:12px 15px 2px}
+.tk-morebtn{font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:9px;border:1px solid #cfe6ed;background:#f3fbfd;color:var(--tk-cyan-ink);cursor:pointer}
+.tk-morebtn:hover{background:#e6f6fa}
+.tk-moremeta{font-size:11.5px;color:var(--tk-faint);font-weight:650}
 
 @media (max-width:1100px){
   .tk-kpis{grid-template-columns:repeat(3,1fr)}
