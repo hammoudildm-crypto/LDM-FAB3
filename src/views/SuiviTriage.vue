@@ -1288,120 +1288,133 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="de-page">
+  <div class="de-page tk">
     <PageHeader title="Suivi triage" tone="cyan" />
 
     <p v-if="erreur" class="err">{{ erreur }}</p>
     <p v-if="chargement" class="muted">Chargement…</p>
 
     <template v-if="!chargement">
-        <section class="triage-box">
-          <div class="triage-head">
-            <h3 class="triage-h">🔍 Lots en cours de triage ({{ lotsTriage.length }})</h3>
-            <label class="sac-poids" title="Utilisé pour les produits dont le poids de sac n'est pas renseigné">Poids de sac par défaut<input type="number" min="0.1" step="any" v-model.number="poidsSac" /> Kg</label>
+        <!-- ===== Cockpit : barre KPI ===== -->
+        <div class="tk-kpis">
+          <div class="tk-kpi"><div class="tk-edge" :class="lotsTriage.length ? 'e-amber' : 'e-slate'"></div>
+            <div class="tk-lab">En triage · Fabrication</div>
+            <div class="tk-val" :class="{ amber: lotsTriage.length }">{{ lotsTriage.length }}</div>
+            <div class="tk-meta"><b v-if="resumeTriage.vieux">{{ resumeTriage.vieux }} ouvert(s) &gt; 14 j</b><span v-else>aucun en retard</span></div></div>
+          <div class="tk-kpi"><div class="tk-edge" :class="triageCondIds.size ? 'e-amber' : 'e-slate'"></div>
+            <div class="tk-lab">En triage · Conditionnement</div>
+            <div class="tk-val" :class="{ amber: triageCondIds.size }">{{ triageCondIds.size }}</div>
+            <div class="tk-meta">lots en cours</div></div>
+          <div class="tk-kpi"><div class="tk-edge e-cyan"></div>
+            <svg class="tk-ring" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#e8eef2" stroke-width="5"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--tk-cyan)" stroke-width="5" stroke-linecap="round" :stroke-dasharray="94.2" :stroke-dashoffset="94.2 * (1 - resumeTriage.pct / 100)" transform="rotate(-90 18 18)"/></svg>
+            <div class="tk-lab">Avancement global</div>
+            <div class="tk-val">{{ resumeTriage.pct }}<span class="u">%</span></div>
+            <div class="tk-meta">{{ fmt(resumeTriage.triee) }} / {{ fmt(resumeTriage.aTrier) }} Kg</div></div>
+          <div class="tk-kpi"><div class="tk-edge e-teal"></div>
+            <div class="tk-lab">Trié aujourd'hui</div>
+            <div class="tk-val teal">{{ fmt(triageAujourdhui.kg) }}<span class="u">Kg</span></div>
+            <div class="tk-meta">{{ triageAujourdhui.sacs }} sac(s) · hier {{ fmt(triageHier.kg) }} Kg</div></div>
+          <div class="tk-kpi"><div class="tk-edge e-blue"></div>
+            <div class="tk-lab">Cadence estimée</div>
+            <div class="tk-val">{{ cadenceTriage.globale ? fmt(Math.round(cadenceTriage.globale)) : '—' }}<span class="u" v-if="cadenceTriage.globale">Kg/j</span></div>
+            <div class="tk-meta">{{ cadenceTriage.n }} triage(s) mesuré(s)</div></div>
+          <div class="tk-kpi"><div class="tk-edge" :class="syntheseTotaux.tauxLots >= 25 ? 'e-red' : 'e-cyan'"></div>
+            <div class="tk-lab">Taux de triage · lots {{ anneeSynth }}</div>
+            <div class="tk-val" :class="{ bad: syntheseTotaux.tauxLots >= 25 }">{{ syntheseTotaux.tauxLots }}<span class="u">%</span></div>
+            <div class="tk-meta">{{ fmt(syntheseTotaux.lotsTri) }} / {{ fmt(syntheseTotaux.lots) }} lots triés</div></div>
+        </div>
+
+        <!-- ===== Grille : file active (gauche) + rythme (droite) ===== -->
+        <div class="tk-grid">
+        <section class="card tk-card tk-left">
+          <div class="tk-ch"><h2>🔍 File de triage active</h2><span class="tk-cnt">{{ lotsTriage.length }}</span><span class="tk-sp"></span>
+            <label class="sac-poids" title="Utilisé pour les produits dont le poids de sac n'est pas renseigné">Poids de sac défaut<input type="number" min="0.1" step="any" v-model.number="poidsSac" /> Kg</label>
           </div>
           <p v-if="majSac" class="sac-err">{{ majSac }}</p>
           <p v-if="colTurbineManquante" class="sac-err">⚠ Les quantités sont enregistrées, mais la sélection des turbines n'a pas pu être sauvegardée : la colonne <code>turbines_a_trier</code> n'existe pas encore. Exécute une fois dans Supabase : <code>alter table ordres_fabrication add column turbines_a_trier jsonb;</code></p>
-          <div v-if="lotsTriage.length" class="tr-resume">
-            <span class="trr"><b>{{ fmt(resumeTriage.aTrier) }}</b> Kg à trier</span>
-            <span class="trr"><b>{{ fmt(resumeTriage.triee) }}</b> Kg triés</span>
-            <span class="trr trr-bar"><span class="trrb"><span class="trrf" :style="{ width: resumeTriage.pct + '%' }"></span></span><b>{{ resumeTriage.pct }} %</b></span>
-            <span v-if="resumeTriage.prets" class="trr ok">{{ resumeTriage.prets }} lot(s) à 100 % — à clore</span>
-            <span v-if="resumeTriage.vieux" class="trr ko">{{ resumeTriage.vieux }} lot(s) ouverts depuis plus de 14 j</span>
-          </div>
-          <div v-if="lotsTriage.length" class="triage-scroll">
-          <table class="triage-tbl">
-            <thead><tr><th>N° lot</th><th>Produit</th><th>Étape</th><th class="tnum">Ouvert</th><th class="tnum">À trier (Kg)</th><th class="tnum">Triée (Kg)</th><th class="tnum">Sacs conformes</th><th>Avancement</th><th></th></tr></thead>
-            <tbody>
-              <template v-for="l in lotsTriage" :key="l.id">
-              <tr class="triage-row" :class="{ pret: pctTriage(l.id) >= 100, vieux: l.jours != null && l.jours > 14 }">
-                <td class="t-lot" @click="ouvrirTriageFin(l.id)" title="Ouvrir l'étape en triage pour saisir la date de fin">{{ l.lot }}</td>
-                <td class="t-prod" @click="ouvrirTriageFin(l.id)"><span class="t-code">{{ l.code }}</span><span v-if="l.desig" class="t-desig">{{ l.desig }}</span></td>
-                <td class="t-etape">{{ l.equip }}<span v-if="l.phase"> · {{ l.phase }}</span></td>
-                <td class="tnum t-age" :class="l.jours == null ? '' : (l.jours > 14 ? 'ko' : (l.jours > 7 ? 'warn' : ''))" :title="l.debut ? 'Triage ouvert le ' + l.debut : 'Date de début non renseignée'">{{ l.jours == null ? "—" : l.jours + " j" }}</td>
-                <td class="tnum">
-                  <div class="tq-line">
-                    <input type="number" min="0" step="any" v-model.number="qteEdit[l.id].aTrier" class="tq" @click.stop />
-                    <div v-if="l.nbTurbines > 1" class="turb-sel" @click.stop>
-                      <span v-for="n in turbinesSelListe(l)" :key="n" class="turb-chip on" title="Turbine à trier — cliquer × pour retirer">T{{ n }}<button type="button" class="turb-x" @click="basculerTurbine(l, n)" title="Retirer du triage">×</button></span>
-                      <select v-if="turbinesDispo(l).length" class="turb-add" @change="ajouterTurbine(l, $event)">
-                        <option value="">+ Turbine</option>
-                        <option v-for="n in turbinesDispo(l)" :key="n" :value="n">T{{ n }}</option>
-                      </select>
-                      <span v-if="!turbinesSelListe(l).length" class="turb-empty">Aucune</span>
-                      <span class="turb-info">{{ nbTurbinesATrier(l) }} à trier · {{ l.nbTurbines - nbTurbinesATrier(l) }} conf. · {{ fmt(perTurbine(l)) }} Kg/turb.</span>
-                    </div>
+          <div v-if="lotsTriage.length" class="tk-flist">
+            <template v-for="l in lotsTriage" :key="l.id">
+              <div class="tk-row" :class="{ over: l.jours != null && l.jours > 14, done: pctTriage(l.id) >= 100 }">
+                <div class="tk-age" :class="l.jours == null ? '' : (l.jours > 14 ? 'bad' : (l.jours > 7 ? 'warn' : ''))" :title="l.debut ? 'Triage ouvert le ' + l.debut : 'Date de début non renseignée'">
+                  <span class="d">{{ l.jours == null ? '—' : l.jours }}</span><span class="j">{{ l.jours === 0 ? 'auj.' : 'jours' }}</span>
+                </div>
+                <div class="tk-info">
+                  <div class="tk-lot" @click="ouvrirTriageFin(l.id)" title="Ouvrir l'étape en triage pour saisir la date de fin">{{ l.lot }}</div>
+                  <div class="tk-prod" @click="ouvrirTriageFin(l.id)"><b>{{ l.code }}</b><span v-if="l.desig"> · {{ l.desig }}</span></div>
+                  <div class="tk-step">{{ l.equip }}<span v-if="l.phase"> · {{ l.phase }}</span></div>
+                  <div v-if="l.nbTurbines > 1" class="turb-sel" @click.stop>
+                    <span v-for="n in turbinesSelListe(l)" :key="n" class="turb-chip on" title="Turbine à trier — cliquer × pour retirer">T{{ n }}<button type="button" class="turb-x" @click="basculerTurbine(l, n)" title="Retirer du triage">×</button></span>
+                    <select v-if="turbinesDispo(l).length" class="turb-add" @change="ajouterTurbine(l, $event)">
+                      <option value="">+ Turbine</option>
+                      <option v-for="n in turbinesDispo(l)" :key="n" :value="n">T{{ n }}</option>
+                    </select>
+                    <span v-if="!turbinesSelListe(l).length" class="turb-empty">Aucune</span>
+                    <span class="turb-info">{{ nbTurbinesATrier(l) }} à trier · {{ l.nbTurbines - nbTurbinesATrier(l) }} conf. · {{ fmt(perTurbine(l)) }} Kg/turb.</span>
                   </div>
-                </td>
-                <td class="tnum"><input type="number" min="0" step="any" v-model.number="qteEdit[l.id].triee" class="tq" @click.stop /></td>
-                <td class="tnum">
-                  <button type="button" class="sac-btn" :class="{ ok: nbSacs(l) > 0 && nbSacsCoches(l) >= nbSacs(l) }" :disabled="!nbSacs(l)" @click.stop="toggleSacs(l)" :title="nbSacs(l) ? 'Détail des sacs' : 'Renseigne les Kg à trier et le poids du sac'">
-                    {{ nbSacsCoches(l) }} / {{ nbSacs(l) || '—' }}<span v-if="nbSacs(l)" class="sac-caret">{{ sacsOuvert === l.id ? '▾' : '▸' }}</span>
-                  </button>
-                </td>
-                <td class="t-prog">
-                  <div class="tp-bar"><div class="tp-fill" :class="{ full: pctTriage(l.id) >= 100 }" :style="{ width: pctTriage(l.id) + '%' }"></div></div>
-                  <span class="tp-pct" :class="{ full: pctTriage(l.id) >= 100 }">{{ pctTriage(l.id) }}%</span>
-                </td>
-                <td class="t-act">
-                  <button v-if="estModifie(l)" class="tq-save dirty" @click.stop="sauverTriage(l)" title="Modifications non enregistrées — cliquer pour enregistrer">Enregistrer</button>
-                  <button v-else-if="pctTriage(l.id) >= 100" class="tq-clore" @click.stop="ouvrirTriageFin(l.id)" title="Saisir la date de fin de triage dans Suivi des phases">Clore ▸</button>
-                  <span v-else class="tq-ok" title="À jour">✓</span>
-                </td>
-              </tr>
-              <tr v-if="sacsOuvert === l.id && nbSacs(l)" class="sac-detail">
-                <td colspan="9">
-                  <div class="sac-bar">
-                    <span class="sac-tit">{{ nbSacs(l) }} sacs — coche un sac quand son triage est terminé et conforme</span>
-                    <label class="sac-pp">Poids du sac · {{ l.code }}<input type="number" min="0" step="any" :value="poidsSacDe(l)" @change="sauverPoidsSac(l, $event.target.value)" title="Enregistré sur le produit, donc valable pour tous ses lots" /> Kg</label>
-                    <button type="button" class="sac-act" @click="cocherTousSacs(l)">Tout cocher</button>
-                    <button type="button" class="sac-act" @click="decocherTousSacs(l)">Tout décocher</button>
+                </div>
+                <div class="tk-prog">
+                  <div class="tk-ptop">
+                    <span class="tk-pct" :class="{ full: pctTriage(l.id) >= 100 }">{{ pctTriage(l.id) }} %</span>
+                    <span class="tk-kg" @click.stop><input type="number" min="0" step="any" v-model.number="qteEdit[l.id].triee" class="tq" title="Kg triés" /> / <input type="number" min="0" step="any" v-model.number="qteEdit[l.id].aTrier" class="tq" title="Kg à trier" /> Kg</span>
                   </div>
-                  <div class="sac-grid">
-                    <button v-for="n in nbSacs(l)" :key="n" type="button" class="sac-chip" :class="{ on: sacCoche(l, n) }" @click="basculerSac(l, n)" :title="'Sac ' + n + (sacCoche(l, n) ? ' — conforme' : ' — à trier')">
-                      <span class="sac-tick">{{ sacCoche(l, n) ? '✓' : '' }}</span>{{ n }}
+                  <div class="tk-bar"><div class="tk-fill" :class="{ full: pctTriage(l.id) >= 100 }" :style="{ width: pctTriage(l.id) + '%' }"></div></div>
+                  <div class="tk-foot">
+                    <button type="button" class="tk-sacbtn" :class="{ ok: nbSacs(l) > 0 && nbSacsCoches(l) >= nbSacs(l) }" :disabled="!nbSacs(l)" @click.stop="toggleSacs(l)" :title="nbSacs(l) ? 'Détail des sacs' : 'Renseigne les Kg à trier et le poids du sac'">
+                      {{ nbSacsCoches(l) }} / {{ nbSacs(l) || '—' }} sacs<span v-if="nbSacs(l)" class="sac-caret">{{ sacsOuvert === l.id ? ' ▾' : ' ▸' }}</span>
                     </button>
+                    <button v-if="estModifie(l)" class="tk-btn save" @click.stop="sauverTriage(l)" title="Modifications non enregistrées — cliquer pour enregistrer">Enregistrer</button>
+                    <button v-else-if="pctTriage(l.id) >= 100" class="tk-btn clore" @click.stop="ouvrirTriageFin(l.id)" title="Saisir la date de fin de triage dans Suivi des phases">Clore ▸</button>
+                    <span v-else class="tk-btn ok2" title="À jour">✓</span>
                   </div>
-                  <div class="sac-pied">{{ nbSacsCoches(l) }} / {{ nbSacs(l) }} sacs conformes · {{ pctSacs(l) }} % · {{ fmt(kgSacs(l)) }} Kg reportés automatiquement dans « Triée (Kg) »<span v-if="nbSacs(l) > 1"> · dernier sac : {{ fmt(Math.round((((qteEdit[l.id] || {}).aTrier || 0) - (nbSacs(l) - 1) * poidsSacDe(l)) * 100) / 100) }} Kg</span></div>
-                </td>
-              </tr>
-              </template>
-            </tbody>
-          </table>
+                </div>
+              </div>
+              <div v-if="sacsOuvert === l.id && nbSacs(l)" class="tk-sacdetail">
+                <div class="sac-bar">
+                  <span class="sac-tit">{{ nbSacs(l) }} sacs — coche un sac quand son triage est terminé et conforme</span>
+                  <label class="sac-pp">Poids du sac · {{ l.code }}<input type="number" min="0" step="any" :value="poidsSacDe(l)" @change="sauverPoidsSac(l, $event.target.value)" title="Enregistré sur le produit, donc valable pour tous ses lots" /> Kg</label>
+                  <button type="button" class="sac-act" @click="cocherTousSacs(l)">Tout cocher</button>
+                  <button type="button" class="sac-act" @click="decocherTousSacs(l)">Tout décocher</button>
+                </div>
+                <div class="sac-grid">
+                  <button v-for="n in nbSacs(l)" :key="n" type="button" class="sac-chip" :class="{ on: sacCoche(l, n) }" @click="basculerSac(l, n)" :title="'Sac ' + n + (sacCoche(l, n) ? ' — conforme' : ' — à trier')">
+                    <span class="sac-tick">{{ sacCoche(l, n) ? '✓' : '' }}</span>{{ n }}
+                  </button>
+                </div>
+                <div class="sac-pied">{{ nbSacsCoches(l) }} / {{ nbSacs(l) }} sacs conformes · {{ pctSacs(l) }} % · {{ fmt(kgSacs(l)) }} Kg reportés automatiquement dans « Triée (Kg) »<span v-if="nbSacs(l) > 1"> · dernier sac : {{ fmt(Math.round((((qteEdit[l.id] || {}).aTrier || 0) - (nbSacs(l) - 1) * poidsSacDe(l)) * 100) / 100) }} Kg</span></div>
+              </div>
+            </template>
           </div>
           <p v-else class="triage-vide">Aucun lot coché « En triage fabrication » pour l'instant (case à cocher sur la page Ordres de fabrication).</p>
         </section>
+
+        <div class="tk-side">
+          <section class="card tk-card">
+            <div class="tk-ch"><h2>📈 Rythme de triage</h2></div>
+            <div class="tk-today">
+              <div class="tk-tile now"><div class="tl">Aujourd'hui · {{ fmtDate(triageAujourdhui.date) }}</div><div class="tk2">{{ fmt(triageAujourdhui.kg) }} <span class="u">Kg</span></div><div class="ts">{{ triageAujourdhui.sacs }} sac(s)</div></div>
+              <div class="tk-tile"><div class="tl">Hier · {{ fmtDate(triageHier.date) }}</div><div class="tk2">{{ fmt(triageHier.kg) }} <span class="u">Kg</span></div><div class="ts">{{ triageHier.sacs }} sac(s)</div></div>
+            </div>
+            <div v-if="triageEvo.length" class="tk-evo">
+              <div class="tk-evo-top"><span class="h">Évolution · 30 jours</span><span class="t">{{ fmt(triageEvo30Total) }} Kg · max {{ fmt(triageEvoMax) }}/j</span></div>
+              <div class="tk-evo-bars">
+                <div v-for="d in triageEvo" :key="d.date" class="tk-evo-c" :title="fmtDate(d.date) + ' · ' + fmt(d.kg) + ' Kg'"><div class="tk-evo-b" :class="{ z: d.kg === 0 }" :style="{ height: Math.max(2, d.kg / triageEvoMax * 56) + 'px' }"></div></div>
+              </div>
+              <div class="tk-evo-ax"><span>{{ moisAnCourt(triageEvo[0].date) }}</span><span>{{ moisAnCourt(triageEvo[triageEvo.length - 1].date) }}</span></div>
+            </div>
+            <div class="tk-alz">
+              <div v-if="resumeTriage.vieux" class="tk-al r"><span class="dot"></span>{{ resumeTriage.vieux }} lot(s) ouverts depuis plus de 14 jours</div>
+              <div v-if="resumeTriage.prets" class="tk-al g"><span class="dot"></span>{{ resumeTriage.prets }} lot(s) à 100 % — prêt(s) à clore</div>
+              <div v-if="!resumeTriage.vieux && !resumeTriage.prets" class="tk-al n"><span class="dot"></span>Aucune alerte — file à jour</div>
+            </div>
+          </section>
+        </div>
+        </div>
         <section v-if="triageJournalier.length" class="histo-box">
           <div class="triage-head">
             <h3 class="histo-h">📅 Quantité triée journalière</h3>
             <span class="histo-res">{{ fmt(triageJourTotal.kg) }} Kg · {{ triageJourTotal.sacs }} sac(s) au total</span>
           </div>
-          <div class="tj-today">
-            <div class="tj-tile today">
-              <div class="tj-tile-lbl">Aujourd'hui · {{ fmtDate(triageAujourdhui.date) }}</div>
-              <div class="tj-tile-kg">{{ fmt(triageAujourdhui.kg) }} <span class="tj-u">Kg</span></div>
-              <div class="tj-tile-sacs">{{ triageAujourdhui.sacs }} sac(s)</div>
-            </div>
-            <div class="tj-tile hier">
-              <div class="tj-tile-lbl">Hier · {{ fmtDate(triageHier.date) }}</div>
-              <div class="tj-tile-kg">{{ fmt(triageHier.kg) }} <span class="tj-u">Kg</span></div>
-              <div class="tj-tile-sacs">{{ triageHier.sacs }} sac(s)</div>
-            </div>
-          </div>
-          <div class="tj-evo">
-            <div class="tj-evo-top"><span class="tj-evo-h">Évolution du triage · 30 jours</span><span class="tj-evo-tot">{{ fmt(triageEvo30Total) }} Kg sur la période · max {{ fmt(triageEvoMax) }} Kg/j</span></div>
-            <div class="tj-evo-bars">
-              <div v-for="d in triageEvo" :key="d.date" class="tj-evo-col" :title="fmtDate(d.date) + ' · ' + fmt(d.kg) + ' Kg'">
-                <span v-if="d.kg" class="tj-evo-v">{{ fmt(d.kg) }}</span>
-                <div class="tj-evo-bar" :class="{ z: d.kg === 0 }" :style="{ height: Math.max(2, d.kg / triageEvoMax * 80) + 'px' }"></div>
-              </div>
-            </div>
-            <div class="tj-evo-days">
-              <div v-for="d in triageEvo" :key="d.date" class="tj-evo-day" :title="fmtDate(d.date)">{{ d.jour }}</div>
-            </div>
-            <div class="tj-evo-axis"><span>{{ moisAnCourt(triageEvo[0].date) }}</span><span>{{ moisAnCourt(triageEvo[triageEvo.length - 1].date) }}</span></div>
-          </div>
-          <p class="hint-tj">Somme des sacs cochés conformes chaque jour × poids du sac du produit (triage par sac).</p>
+          <p class="hint-tj">Détail par jour — somme des sacs cochés conformes × poids du sac du produit (triage par sac). L'évolution 30 jours est dans « Rythme de triage ».</p>
           <div class="table-scroll tj-scroll">
             <table class="triage-tbl tj-tbl">
               <thead><tr><th>Jour</th><th>Produit</th><th class="tnum">Sacs triés</th><th class="tnum">Quantité (Kg)</th><th>Volume</th></tr></thead>
@@ -1505,6 +1518,108 @@ onMounted(async () => {
 
 <style scoped>
 .de-page { color: #1b2733; }
+
+/* ====================== Cockpit Suivi triage ====================== */
+.tk{
+  --tk-ink:#0f172a;--tk-muted:#64748b;--tk-faint:#94a3b8;--tk-line:#e3e9ef;--tk-line2:#eef2f6;
+  --tk-cyan:#0891b2;--tk-cyan-soft:#d7f0f6;--tk-cyan-ink:#0e7490;
+  --tk-teal:#0d9488;--tk-teal-soft:#d4f5ef;
+  --tk-amber:#d97706;--tk-amber-soft:#fdeecb;
+  --tk-red:#dc2626;--tk-red-soft:#fde3e3;
+  --tk-blue:#2563eb;--tk-blue-soft:#e3ebfe;
+}
+.tk .card{background:#fff;border:1px solid var(--tk-line);border-radius:14px;overflow:hidden}
+
+/* KPI */
+.tk-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin:4px 0 12px}
+.tk-kpi{background:#fff;border:1px solid var(--tk-line);border-radius:13px;padding:12px 14px;position:relative;overflow:hidden}
+.tk-edge{position:absolute;left:0;top:0;bottom:0;width:4px}
+.e-cyan{background:var(--tk-cyan)}.e-amber{background:var(--tk-amber)}.e-teal{background:var(--tk-teal)}.e-blue{background:var(--tk-blue)}.e-red{background:var(--tk-red)}.e-slate{background:#cbd5e1}
+.tk-lab{font-size:11px;font-weight:700;color:var(--tk-muted);margin-bottom:6px;line-height:1.2}
+.tk-val{font-size:26px;font-weight:850;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.tk-val .u{font-size:14px;font-weight:800;color:var(--tk-faint);margin-left:1px}
+.tk-val.amber{color:var(--tk-amber)}.tk-val.teal{color:var(--tk-teal)}.tk-val.bad{color:var(--tk-red)}
+.tk-meta{font-size:10.5px;color:var(--tk-faint);margin-top:6px;font-weight:650}
+.tk-meta b{color:var(--tk-red)}
+.tk-ring{position:absolute;right:10px;top:10px}
+
+/* grid */
+.tk-grid{display:grid;grid-template-columns:1.62fr 1fr;gap:12px;align-items:stretch;margin-bottom:12px}
+.tk-side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.tk-left{display:flex;flex-direction:column;min-height:0}
+.tk-ch{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--tk-line2);flex-wrap:wrap}
+.tk-ch h2{font-size:14.5px;font-weight:800;letter-spacing:-.01em;margin:0}
+.tk-cnt{font-size:12px;font-weight:800;color:var(--tk-cyan-ink);background:var(--tk-cyan-soft);border-radius:999px;padding:2px 9px}
+.tk-sp{flex:1}
+
+/* file active */
+.tk-flist{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:3px}
+.tk-row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
+.tk-row:hover{background:#f6fafb}
+.tk-row.over{background:#fef4f4}.tk-row.done{background:#f1faf6}
+.tk-age{display:flex;flex-direction:column;align-items:center;justify-content:center;width:48px;height:46px;border-radius:10px;font-weight:850;line-height:1;flex:none;background:#eef2f7;color:#64748b}
+.tk-age .d{font-size:17px}.tk-age .j{font-size:9px;opacity:.8;margin-top:2px}
+.tk-age.warn{background:var(--tk-amber-soft);color:var(--tk-amber)}
+.tk-age.bad{background:var(--tk-red-soft);color:var(--tk-red)}
+.tk-info{min-width:0}
+.tk-lot{font-weight:800;font-size:14px;cursor:pointer;display:inline-block}
+.tk-lot:hover{color:var(--tk-cyan-ink);text-decoration:underline}
+.tk-prod{font-size:12px;color:var(--tk-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.tk-prod b{color:#334155;font-weight:750}
+.tk-step{font-size:10.5px;color:var(--tk-faint);font-weight:650;margin-top:1px}
+.tk-prog{display:flex;flex-direction:column;gap:5px;width:220px;flex:none}
+.tk-ptop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tk-pct{font-size:12px;font-weight:800;color:#475569}
+.tk-pct.full{color:var(--tk-teal)}
+.tk-kg{font-size:11px;color:var(--tk-muted);font-weight:600;white-space:nowrap}
+.tk-kg .tq{width:48px;padding:3px 5px;font-size:11px;border:1px solid var(--tk-line);border-radius:6px;text-align:right}
+.tk-bar{height:8px;border-radius:5px;background:#eef1f6;overflow:hidden}
+.tk-fill{height:100%;border-radius:5px;background:linear-gradient(90deg,#22b8cf,#0891b2);transition:width .2s}
+.tk-fill.full{background:linear-gradient(90deg,#34d399,#0d9488)}
+.tk-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tk-sacbtn{font-size:10.5px;font-weight:700;color:#475569;background:#eef2f7;border:1px solid var(--tk-line);border-radius:7px;padding:4px 9px;cursor:pointer}
+.tk-sacbtn.ok{background:var(--tk-teal-soft);color:#0f766e;border-color:#a7e3d8}
+.tk-sacbtn:disabled{opacity:.5;cursor:default}
+.tk-btn{font-size:11.5px;font-weight:750;border:none;border-radius:8px;padding:6px 12px;cursor:pointer}
+.tk-btn.save{background:var(--tk-amber);color:#fff}
+.tk-btn.clore{background:var(--tk-teal);color:#fff}
+.tk-btn.ok2{background:transparent;color:#16a34a;cursor:default;font-size:14px;padding:4px 8px}
+.tk-sacdetail{margin:0 8px 8px;padding:10px 12px;background:#f7fafc;border:1px solid var(--tk-line);border-radius:11px}
+
+/* rythme */
+.tk-today{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px 6px}
+.tk-tile{border-radius:12px;padding:11px 13px;border:1px solid var(--tk-line)}
+.tk-tile.now{background:linear-gradient(160deg,#ecfdff,#fff);border-color:#b6e8f2}
+.tk-tile .tl{font-size:10.5px;font-weight:750;color:var(--tk-muted)}
+.tk-tile .tk2{font-size:22px;font-weight:850;letter-spacing:-.03em;margin-top:3px;font-variant-numeric:tabular-nums}
+.tk-tile .tk2 .u{font-size:12px;color:var(--tk-faint);font-weight:800}
+.tk-tile .ts{font-size:10.5px;color:var(--tk-faint);font-weight:650;margin-top:2px}
+.tk-evo{padding:4px 14px 12px}
+.tk-evo-top{display:flex;justify-content:space-between;align-items:baseline;margin:6px 0 6px}
+.tk-evo-top .h{font-size:11.5px;font-weight:750;color:var(--tk-muted)}
+.tk-evo-top .t{font-size:10px;color:var(--tk-faint);font-weight:650}
+.tk-evo-bars{display:flex;align-items:flex-end;gap:2px;height:60px}
+.tk-evo-c{flex:1;display:flex;align-items:flex-end;justify-content:center}
+.tk-evo-b{width:72%;border-radius:3px 3px 0 0;background:linear-gradient(180deg,#22b8cf,#0891b2);min-height:2px}
+.tk-evo-b.z{background:#e2e8f0}
+.tk-evo-ax{display:flex;justify-content:space-between;font-size:9.5px;color:var(--tk-faint);font-weight:650;margin-top:5px}
+.tk-alz{border-top:1px solid var(--tk-line2);padding:10px 14px;display:flex;flex-direction:column;gap:7px}
+.tk-al{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;padding:7px 10px;border-radius:9px}
+.tk-al.r{background:var(--tk-red-soft);color:#991b1b}
+.tk-al.g{background:var(--tk-teal-soft);color:#0f766e}
+.tk-al.n{background:#f1f5f9;color:#64748b}
+.tk-al .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.tk-al.r .dot{background:var(--tk-red)}.tk-al.g .dot{background:var(--tk-teal)}.tk-al.n .dot{background:#94a3b8}
+
+@media (max-width:1100px){
+  .tk-kpis{grid-template-columns:repeat(3,1fr)}
+  .tk-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .tk-kpis{grid-template-columns:repeat(2,1fr)}
+  .tk-row{grid-template-columns:auto 1fr}
+  .tk-prog{grid-column:1 / -1;width:auto}
+}
 .de-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin: 4px 0 18px; }
 .de-head h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
 .sub { margin: 4px 0 0; color: #64748b; font-size: 14px; }
