@@ -894,4 +894,36 @@ const comparTable = computed(() => lotsCompares.value.map((L, i) => ({
 .gr-interp li b { font-size: 12.5px; color: #0f172a; }
 .gr-interp li span { font-size: 12.5px; color: #475569; line-height: 1.45; }
 .gr-interp-foot { font-size: 11px; color: #94a3b8; margin: 12px 0 0; font-style: italic; }
+
+/* ===================== Mobile iPhone ===================== */
+@media (max-width: 480px) {
+  .gr-page { zoom: 0.82; }
+  .card { padding: 13px; margin-bottom: 14px; border-radius: 11px; }
+  .card-title { font-size: 15px; }
+
+  /* Identification + actions : pleine largeur, empilées */
+  .gr-id { gap: 10px; }
+  .gr-id label, .gr-grow { min-width: 100% !important; flex: 1 1 100% !important; }
+  .gr-actions { gap: 8px; }
+  .gr-actions .btn, .gr-charger, .gr-hist { width: 100%; }
+  .gr-actions .btn { text-align: center; }
+  .gr-charger-in { min-width: 0; width: 100%; }
+  .gr-charger-list { min-width: 0; width: 100%; max-width: 86vw; }
+
+  /* Tableau granulo (8 colonnes de saisie) : défilement horizontal */
+  .gr-tblbox { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .gr-tbl { min-width: 530px; }
+  .gr-in { width: 52px; }
+
+  /* Cartes D10/D50/D90/Span sur 2 colonnes */
+  .gr-d { grid-template-columns: 1fr 1fr; gap: 7px; }
+
+  /* Densité */
+  .gr-f input { max-width: 100%; }
+  .gr-tap-v { flex: 1; width: auto; min-width: 0; }
+
+  /* Comparaison entre lots */
+  .gr-cmp-search { flex-wrap: wrap; }
+  .gr-cmp-search .gr-lbl { max-width: 100%; flex: 1 1 100%; }
+}
 </style>
