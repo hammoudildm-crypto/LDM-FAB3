@@ -121,9 +121,15 @@ const modalOuvert = ref(false)
 const enreg = ref(false)
 const form = reactive({})
 const FORM_VIDE = () => ({ id: null, designation: '', type: 'reactif', reference: '', fournisseur: '', lot: '', coa: '', quantite: 0, unite: '', seuil_mini: 0, conservation: 'ambiant', emplacement: '', date_reception: '', date_peremption: '', date_ouverture: '', validite_ouv_jours: null, titre: '', facteur: null, date_preparation: '', prepare_par: '', date_retitrage: '', statut: '', commentaire: '' })
-function ouvrirAjout() { Object.assign(form, FORM_VIDE()); modalOuvert.value = true }
-function ouvrirEdit(r) { Object.assign(form, FORM_VIDE(), r); modalOuvert.value = true }
-function fermer() { modalOuvert.value = false }
+// Protection : la consultation se fait dans le panneau détail (lecture seule) ;
+// le modal d'édition suit les modifications (indicateur « Modifié » + garde à la fermeture).
+const ficheSnap = ref('')
+const ficheEtat = computed(() => JSON.stringify(form))
+const ficheModifiee = computed(() => modalOuvert.value && ficheEtat.value !== ficheSnap.value)
+function snapFiche() { ficheSnap.value = JSON.stringify(form) }
+function ouvrirAjout() { Object.assign(form, FORM_VIDE()); modalOuvert.value = true; snapFiche() }
+function ouvrirEdit(r) { Object.assign(form, FORM_VIDE(), r); modalOuvert.value = true; snapFiche() }
+function fermer() { if (ficheModifiee.value && !confirm('Modifications non enregistrées. Fermer sans enregistrer ?')) return; modalOuvert.value = false }
 function payload() {
   const p = {}
   for (const k of ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'unite', 'conservation', 'emplacement', 'titre', 'prepare_par', 'statut', 'commentaire']) p[k] = form[k] || null
@@ -441,7 +447,11 @@ function exportCSV() {
     <!-- Modal ajout / édition -->
     <div v-if="modalOuvert" class="rc-modal" @click.self="fermer">
       <div class="rc-modal-in">
-        <div class="rc-modal-h"><h3>{{ form.id ? 'Modifier le réactif' : 'Nouveau réactif' }}</h3><button class="rc-x" @click="fermer">×</button></div>
+        <div class="rc-modal-h">
+          <h3>{{ form.id ? 'Modifier le réactif' : 'Nouveau réactif' }}</h3>
+          <span v-if="ficheModifiee && form.id" class="rc-badge mod">⚠ Modifié — non enregistré</span>
+          <button class="rc-x" @click="fermer">×</button>
+        </div>
         <div class="rc-form">
           <label class="f2">Désignation *<input v-model="form.designation" placeholder="ex. Acétonitrile gradient HPLC" /></label>
           <label>Type<select v-model="form.type"><option v-for="t in TYPES" :key="t[0]" :value="t[0]">{{ t[1] }}</option></select></label>
@@ -473,7 +483,7 @@ function exportCSV() {
           <button v-if="form.id" class="rc-btn danger" @click="supprimer" :disabled="enreg">Supprimer</button>
           <span class="rc-sp"></span>
           <button class="rc-btn ghost" @click="fermer" :disabled="enreg">Annuler</button>
-          <button class="rc-btn" @click="sauver" :disabled="enreg">{{ enreg ? '…' : 'Enregistrer' }}</button>
+          <button class="rc-btn" @click="sauver" :disabled="enreg || !ficheModifiee">{{ enreg ? '…' : 'Enregistrer' }}</button>
         </div>
       </div>
     </div>
@@ -592,7 +602,10 @@ function exportCSV() {
 /* modal */
 .rc-modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:60;overflow:auto}
 .rc-modal-in{background:#fff;border-radius:16px;width:720px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
-.rc-modal-h{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line2)}
+.rc-modal-h{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line2)}
+.rc-badge{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.rc-badge.mod{background:#fdeecb;color:#92400e}
+.rc-btn:disabled{opacity:.5;cursor:default}
 .rc-modal-h h3{margin:0;font-size:16px;font-weight:800;flex:1}
 .rc-x{border:none;background:none;font-size:24px;line-height:1;color:#94a3b8;cursor:pointer}
 .rc-form{padding:16px 20px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
