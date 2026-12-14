@@ -752,6 +752,14 @@ function exporterComparaisonPDF() {
     + '<td class="r">' + (L.hausner != null ? L.hausner.toFixed(3) : '—') + '</td>'
     + '<td class="r">' + (L.carr != null ? L.carr.toFixed(1) + ' %' : '—') + '</td>'
     + '<td style="color:' + L.flow.c + ';font-weight:700">' + esc(L.flow.t) + '</td></tr>').join('')
+  const interpC = interpCompar.value
+  const interpHtml = interpC.items.length
+    ? '<h2>Interprétation de la comparaison</h2>'
+      + (interpC.concl ? '<p style="font-weight:600;margin:0 0 8px">' + esc(interpC.concl) + '</p>' : '')
+      + '<ul style="margin:0;padding:0;list-style:none">'
+      + interpC.items.map(it => '<li style="border-left:3px solid ' + NIV[it.level] + ';padding:2px 0 2px 10px;margin:0 0 6px"><b>' + esc(it.titre) + '</b> — ' + esc(it.texte) + '</li>').join('')
+      + '</ul>'
+    : ''
   const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Comparaison granulométrique</title>'
     + '<style>*{box-sizing:border-box}body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1b2733;margin:24px;font-size:12px}'
     + 'h1{font-size:18px;margin:0 0 2px}h2{font-size:13px;color:#7c3aed;border-bottom:2px solid #eee;padding-bottom:4px;margin:16px 0 8px}'
@@ -766,6 +774,7 @@ function exporterComparaisonPDF() {
     + '<div class="leg">' + legend + '<span style="font-size:11px;color:#64748b">— trait plein : passant cumulé · pointillé : refus cumulé · barres : % retenu</span></div>'
     + '<h2>Indices comparés</h2>'
     + '<table><thead><tr><th>Lot</th><th class="r">D10</th><th class="r">D50</th><th class="r">D90</th><th class="r">Span</th><th class="r">D. app.</th><th class="r">D. tassée</th><th class="r">Hausner</th><th class="r">Carr</th><th>Écoulement</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    + interpHtml
     + '<p class="foot">ProdTrack — LDM Groupe · Généré le ' + esc(new Date().toLocaleDateString('fr-FR')) + '</p>'
     + '</body></html>'
   const w = window.open('', '_blank')
