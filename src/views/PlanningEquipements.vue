@@ -24,6 +24,7 @@
           <button type="button" class="pe-pdf-btn pe-undo-b" :disabled="!peutAnnuler" @click="annulerModif" title="Annuler la dernière modification (Ctrl+Z)">↶</button>
           <button type="button" class="pe-pdf-btn pe-undo-b" :disabled="!peutRetablir" @click="retablirModif" title="Rétablir (Ctrl+Y)">↷</button>
         </div>
+        <button type="button" class="pe-pdf-btn" :class="{ on: bilanOuvert }" @click="bilanOuvert = !bilanOuvert" title="Bilan Plan vs Réalisé — annuel & mensuel, global & par atelier">📊 Bilan</button>
         <button type="button" class="pe-pdf-btn" :class="{ on: cadencesOuvert }" @click="cadencesOuvert = true" title="Comparer la cadence réelle des lots terminés à la cadence prévue">📈 Cadences</button>
         <button type="button" class="pe-pdf-btn" @click="exporterPDF" title="Exporter la vue affichée en PDF A3 paysage">🖨 PDF A3</button>
         <button type="button" class="pe-pres-btn" @click="basculerPleinEcran" :title="enPleinEcran ? 'Quitter le plein écran' : 'Afficher en plein écran'">{{ enPleinEcran ? '⛶ Quitter plein écran' : '⛶ Plein écran' }}</button>
@@ -31,7 +32,7 @@
     </div>
 
     <!-- Bilan Plan vs Réalisé (annuel & mensuel, global & par atelier) -->
-    <div v-if="bilanOuvert && !presentation" class="pe-bilan">
+    <div v-if="bilanOuvert" class="pe-bilan">
       <div class="bil-head">
         <h2>Plan vs Réalisé</h2>
         <select class="bil-annee" v-model.number="bilanAnnee" title="Année du bilan"><option v-for="y in bilanAnnees" :key="y" :value="y">{{ y }}</option></select>
@@ -137,23 +138,13 @@
     </div>
 
     <!-- Panneau « Lots en retard / à risque » -->
-    <div v-if="planning.length && (lotsAlerte.retard.length || lotsAlerte.risque.length || lotsAlerte.livraison.length)" class="pe-alertes">
+    <div v-if="planning.length && (lotsAlerte.risque.length || lotsAlerte.livraison.length)" class="pe-alertes">
       <button type="button" class="pa-tgl" @click="alertesOuvertes = !alertesOuvertes">
-        <span v-if="lotsAlerte.retard.length" class="pa-badge pa-ret">⏰ {{ lotsAlerte.retard.length }} en retard</span>
         <span v-if="lotsAlerte.livraison.length" class="pa-badge pa-liv">📦 {{ lotsAlerte.livraison.length }} livraison en retard</span>
         <span v-if="lotsAlerte.risque.length" class="pa-badge pa-ris">⚠ {{ lotsAlerte.risque.length }} à risque péremption OF</span>
         <span class="pa-tgl-x">{{ alertesOuvertes ? '▲ masquer' : '▾ voir' }}</span>
       </button>
       <div v-if="alertesOuvertes" class="pa-body">
-        <div v-if="lotsAlerte.retard.length" class="pa-sec">
-          <div class="pa-sec-t pa-sec-ret">⏰ En retard — devaient être terminés</div>
-          <button v-for="a in lotsAlerte.retard" :key="'r' + a.uid" type="button" class="pa-row" @click="ouvrirEditLot(a.eqId, a.uid)" title="Ouvrir ce lot">
-            <i class="pa-dot" :style="{ background: couleurProd(a.prod.code_pf).bg }"></i>
-            <b class="pa-lot">{{ a.lot }}</b><span class="pa-pr">{{ a.prod.code_pf }} — {{ a.prod.designation }}</span>
-            <span class="pa-eq">{{ a.eq.code }}</span>
-            <span class="pa-when pa-when-ret">fin prévue {{ fmtJH(a.end) }}</span>
-          </button>
-        </div>
         <div v-if="lotsAlerte.livraison.length" class="pa-sec">
           <div class="pa-sec-t pa-sec-liv">📦 Livraison en retard — fin planifiée après la date souhaitée</div>
           <button v-for="a in lotsAlerte.livraison" :key="'l' + a.uid" type="button" class="pa-row" @click="ouvrirEditLot(a.eqId, a.uid)" title="Ouvrir ce lot">
