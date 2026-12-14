@@ -1,0 +1,465 @@
+<script setup>
+import { ref, reactive, computed, onMounted, inject } from 'vue'
+import { supabase } from '../supabase'
+import PageHeader from '../components/PageHeader.vue'
+
+const peutEditer = inject('peutEditer', ref(false))
+
+const reactifs = ref([])
+const chargement = ref(true)
+const erreur = ref('')
+const tableManquante = ref(false)
+const filtre = ref('tous')
+const rech = ref('')
+const solTout = ref(false)
+
+const TYPES = [['reactif', 'Réactif'], ['solvant', 'Solvant'], ['etalon', 'Étalon / référence'], ['solution', 'Solution titrée'], ['indicateur', 'Indicateur / autre']]
+const CONS = [['ambiant', 'Ambiant'], ['frigo', '2–8 °C (réfrigéré)'], ['congelateur', 'Congélateur']]
+const typeLabel = (t) => (TYPES.find(x => x[0] === t) || [, t])[1]
+
+onMounted(async () => {
+  try {
+    const { data, error } = await supabase.from('reactifs_cq').select('*').eq('actif', true).order('date_peremption', { ascending: true })
+    if (error) {
+      if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) tableManquante.value = true
+      else erreur.value = error.message
+    } else reactifs.value = data || []
+  } catch (e) { erreur.value = String(e) }
+  chargement.value = false
+})
+
+// ---------- helpers dates / péremption ----------
+const auj = new Date(); auj.setHours(0, 0, 0, 0)
+function jours(d) { if (!d) return null; const x = new Date(d); if (isNaN(x)) return null; x.setHours(0, 0, 0, 0); return Math.round((x - auj) / 86400000) }
+function expOuv(r) { if (!r.date_ouverture || !r.validite_ouv_jours) return null; const x = new Date(r.date_ouverture); if (isNaN(x)) return null; x.setDate(x.getDate() + Number(r.validite_ouv_jours)); return x }
+// péremption effective = la plus proche entre péremption fabricant et validité après ouverture
+function expEff(r) {
+  const dates = []
+  if (r.date_peremption) { const a = new Date(r.date_peremption); if (!isNaN(a)) dates.push(a) }
+  const o = expOuv(r); if (o) dates.push(o)
+  if (!dates.length) return null
+  return new Date(Math.min(...dates.map(d => d.getTime())))
+}
+function joursEff(r) { const e = expEff(r); if (!e) return null; e.setHours(0, 0, 0, 0); return Math.round((e - auj) / 86400000) }
+const estPerime = (r) => { const j = joursEff(r); return j != null && j < 0 }
+const aPerimer = (r) => { const j = joursEff(r); return j != null && j >= 0 && j < 30 }
+const sousSeuil = (r) => Number(r.seuil_mini) > 0 && Number(r.quantite) < Number(r.seuil_mini)
+const estOuvert = (r) => !!r.date_ouverture
+const ouvertDepasse = (r) => { const o = expOuv(r); if (!o) return false; o.setHours(0, 0, 0, 0); return o < auj }
+const ouvertSurveiller = (r) => { if (!estOuvert(r)) return false; const o = expOuv(r); if (!o) return false; o.setHours(0, 0, 0, 0); return Math.round((o - auj) / 86400000) <= 15 }
+const estSolution = (r) => r.type === 'solution'
+const aRetitrer = (r) => { if (!estSolution(r) || !r.date_retitrage) return false; const j = jours(r.date_retitrage); return j != null && j <= 0 }
+const retitrageBientot = (r) => { if (!estSolution(r) || !r.date_retitrage) return false; const j = jours(r.date_retitrage); return j != null && j > 0 && j <= 15 }
+const coaManquant = (r) => !r.coa && r.type !== 'solution'
+
+function statutDe(r) {
+  if (estPerime(r)) return { k: 'exp', label: 'Périmé' }
+  if (r.statut === 'quarantaine') return { k: 'quar', label: 'Quarantaine' }
+  if (estOuvert(r)) return { k: 'open', label: 'Ouvert' }
+  return { k: 'ok', label: r.type === 'solution' ? 'En stock' : 'Scellé' }
+}
+
+// ---------- KPI ----------
+const kEnStock = computed(() => reactifs.value.length)
+const kAPerimer = computed(() => reactifs.value.filter(aPerimer).length)
+const kAPerimer15 = computed(() => reactifs.value.filter(r => { const j = joursEff(r); return j != null && j >= 0 && j < 15 }).length)
+const kPerimes = computed(() => reactifs.value.filter(estPerime).length)
+const kSousSeuil = computed(() => reactifs.value.filter(sousSeuil).length)
+const kOuvertsSurv = computed(() => reactifs.value.filter(ouvertSurveiller).length)
+const kARetitrer = computed(() => reactifs.value.filter(aRetitrer).length)
+const kCoaManq = computed(() => reactifs.value.filter(coaManquant).length)
+const kOuvertDepasse = computed(() => reactifs.value.filter(r => estOuvert(r) && ouvertDepasse(r)).length)
+
+// ---------- liste filtrée ----------
+const aUneAlerte = (r) => estPerime(r) || aPerimer(r) || sousSeuil(r) || ouvertSurveiller(r) || aRetitrer(r)
+const reactifsTries = computed(() => [...reactifs.value].sort((a, b) => {
+  const ja = joursEff(a), jb = joursEff(b)
+  if (ja == null && jb == null) return String(a.designation).localeCompare(String(b.designation))
+  if (ja == null) return 1
+  if (jb == null) return -1
+  return ja - jb
+}))
+const liste = computed(() => {
+  const q = rech.value.trim().toLowerCase()
+  return reactifsTries.value.filter(r => {
+    if (filtre.value === 'alertes' && !aUneAlerte(r)) return false
+    if (['ambiant', 'frigo', 'congelateur'].includes(filtre.value) && r.conservation !== filtre.value) return false
+    if (q && !((r.designation || '') + ' ' + (r.reference || '') + ' ' + (r.lot || '') + ' ' + (r.fournisseur || '') + ' ' + (r.emplacement || '')).toLowerCase().includes(q)) return false
+    return true
+  })
+})
+const solutions = computed(() => reactifsTries.value.filter(estSolution))
+const solutionsAff = computed(() => solTout.value ? solutions.value : solutions.value.slice(0, 10))
+
+// conservation
+const consRepart = computed(() => {
+  const m = { frigo: 0, ambiant: 0, congelateur: 0 }
+  for (const r of reactifs.value) m[r.conservation] = (m[r.conservation] || 0) + 1
+  const max = Math.max(1, m.frigo, m.ambiant, m.congelateur)
+  return { ...m, max }
+})
+
+// ---------- format ----------
+function fmt(n) { const v = Number(n); if (!isFinite(v)) return '0'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) }
+function fmtDate(d) { if (!d) return '—'; const x = new Date(d); return isNaN(x) ? '—' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }
+function fmtJMcourt(d) { if (!d) return ''; const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) }
+function badgePerem(r) {
+  const j = joursEff(r)
+  if (j == null) return { cls: '', d: '—', s: '' }
+  if (j < 0) return { cls: 'bad', d: j, s: 'PÉRIMÉ' }
+  return { cls: j < 30 ? (j < 15 ? 'bad' : 'warn') : '', d: 'J-' + j, s: fmtJMcourt(expEff(r)) }
+}
+function fillStock(r) {
+  const s = Number(r.seuil_mini) || 0, q = Number(r.quantite) || 0
+  if (s <= 0) return Math.min(100, q > 0 ? 80 : 0)
+  return Math.max(4, Math.min(100, (q / (s * 2)) * 100))
+}
+const consTag = { frigo: ['t-frigo', '❄ 2–8 °C'], ambiant: ['t-amb', '🌡 Ambiant'], congelateur: ['t-cong', '🧊 Congélateur'] }
+
+// ---------- CRUD ----------
+const modalOuvert = ref(false)
+const enreg = ref(false)
+const form = reactive({})
+const FORM_VIDE = () => ({ id: null, designation: '', type: 'reactif', reference: '', fournisseur: '', lot: '', coa: '', quantite: 0, unite: '', seuil_mini: 0, conservation: 'ambiant', emplacement: '', date_reception: '', date_peremption: '', date_ouverture: '', validite_ouv_jours: null, titre: '', facteur: null, date_preparation: '', prepare_par: '', date_retitrage: '', statut: '', commentaire: '' })
+function ouvrirAjout() { Object.assign(form, FORM_VIDE()); modalOuvert.value = true }
+function ouvrirEdit(r) { Object.assign(form, FORM_VIDE(), r); modalOuvert.value = true }
+function fermer() { modalOuvert.value = false }
+function payload() {
+  const p = {}
+  for (const k of ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'unite', 'conservation', 'emplacement', 'titre', 'prepare_par', 'statut', 'commentaire']) p[k] = form[k] || null
+  for (const k of ['quantite', 'seuil_mini', 'facteur', 'validite_ouv_jours']) p[k] = (form[k] === '' || form[k] == null) ? null : Number(form[k])
+  for (const k of ['date_reception', 'date_peremption', 'date_ouverture', 'date_preparation', 'date_retitrage']) p[k] = form[k] || null
+  p.quantite = p.quantite || 0; p.seuil_mini = p.seuil_mini || 0
+  return p
+}
+async function sauver() {
+  if (!form.designation) { erreur.value = 'La désignation est obligatoire.'; return }
+  enreg.value = true; erreur.value = ''
+  try {
+    if (form.id) {
+      const r = await supabase.from('reactifs_cq').update(payload()).eq('id', form.id).select('*').single()
+      if (r.error) throw r.error
+      const i = reactifs.value.findIndex(x => x.id === form.id); if (i >= 0) reactifs.value[i] = r.data
+    } else {
+      const r = await supabase.from('reactifs_cq').insert(payload()).select('*').single()
+      if (r.error) throw r.error
+      reactifs.value.push(r.data)
+    }
+    modalOuvert.value = false
+  } catch (e) { erreur.value = (e && e.message) || String(e) }
+  enreg.value = false
+}
+async function supprimer() {
+  if (!form.id || !confirm('Supprimer ce réactif de l\'inventaire ?')) return
+  enreg.value = true
+  try {
+    const r = await supabase.from('reactifs_cq').update({ actif: false }).eq('id', form.id)
+    if (r.error) throw r.error
+    reactifs.value = reactifs.value.filter(x => x.id !== form.id)
+    modalOuvert.value = false
+  } catch (e) { erreur.value = (e && e.message) || String(e) }
+  enreg.value = false
+}
+
+function exportCSV() {
+  const cols = ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'quantite', 'unite', 'seuil_mini', 'conservation', 'emplacement', 'date_reception', 'date_peremption', 'date_ouverture', 'validite_ouv_jours', 'titre', 'facteur', 'date_preparation', 'prepare_par', 'date_retitrage', 'statut']
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
+  const lignes = [cols.join(';')]
+  for (const r of reactifsTries.value) lignes.push(cols.map(c => esc(r[c])).join(';'))
+  const blob = new Blob(['﻿' + lignes.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'reactifs_cq.csv'; a.click()
+}
+</script>
+
+<template>
+  <div class="de-page rc">
+    <PageHeader title="Réactifs — Contrôle qualité" tone="green" />
+
+    <p v-if="erreur" class="rc-err">{{ erreur }}</p>
+    <p v-if="chargement" class="muted">Chargement…</p>
+
+    <div v-else-if="tableManquante" class="rc-empty">
+      <h3>Volet prêt — table à créer</h3>
+      <p>La table <code>reactifs_cq</code> n'existe pas encore dans Supabase. Exécute la migration <code>040_reactifs_cq.sql</code> (fournie), puis recharge la page.</p>
+    </div>
+
+    <template v-else>
+      <!-- Barre d'actions -->
+      <div class="rc-top">
+        <span class="rc-sp"></span>
+        <button class="rc-btn ghost" @click="exportCSV">↧ Export</button>
+        <button v-if="peutEditer" class="rc-btn" @click="ouvrirAjout">+ Réactif</button>
+      </div>
+
+      <!-- KPI -->
+      <div class="rc-kpis">
+        <div class="rc-kpi"><div class="rc-edge e-grn"></div><div class="rc-lab">Réactifs en stock</div><div class="rc-val">{{ kEnStock }}</div><div class="rc-meta">références actives</div></div>
+        <div class="rc-kpi"><div class="rc-edge" :class="kAPerimer ? 'e-amber' : 'e-slate'"></div><div class="rc-lab">À périmer &lt; 30 j</div><div class="rc-val" :class="{ amber: kAPerimer }">{{ kAPerimer }}</div><div class="rc-meta">dont {{ kAPerimer15 }} &lt; 15 j</div></div>
+        <div class="rc-kpi"><div class="rc-edge" :class="kPerimes ? 'e-red' : 'e-slate'"></div><div class="rc-lab">Périmés</div><div class="rc-val" :class="{ bad: kPerimes }">{{ kPerimes }}</div><div class="rc-meta">à écarter / détruire</div></div>
+        <div class="rc-kpi"><div class="rc-edge" :class="kSousSeuil ? 'e-red' : 'e-slate'"></div><div class="rc-lab">Sous le seuil mini</div><div class="rc-val" :class="{ bad: kSousSeuil }">{{ kSousSeuil }}</div><div class="rc-meta">à recommander</div></div>
+        <div class="rc-kpi"><div class="rc-edge" :class="kOuvertsSurv ? 'e-amber' : 'e-slate'"></div><div class="rc-lab">Flacons ouverts à surveiller</div><div class="rc-val" :class="{ amber: kOuvertsSurv }">{{ kOuvertsSurv }}</div><div class="rc-meta">validité après ouverture</div></div>
+        <div class="rc-kpi"><div class="rc-edge" :class="kARetitrer ? 'e-teal' : 'e-slate'"></div><div class="rc-lab">Solutions à retitrer</div><div class="rc-val">{{ kARetitrer }}</div><div class="rc-meta">titrage &gt; validité</div></div>
+      </div>
+
+      <!-- Grille -->
+      <div class="rc-grid">
+        <!-- inventaire -->
+        <section class="card rc-card rc-left">
+          <div class="rc-ch"><h2>Inventaire des réactifs</h2><span class="rc-cnt">{{ liste.length }}</span><span class="rc-sp"></span>
+            <input v-model="rech" class="rc-search" placeholder="Rechercher (nom, réf, lot, fournisseur…)" />
+          </div>
+          <div class="rc-chips">
+            <span v-for="f in [['tous','Tous'],['frigo','Réfrigéré'],['ambiant','Ambiant'],['congelateur','Congélateur'],['alertes','⚠ Alertes']]" :key="f[0]" class="rc-chip" :class="{ on: filtre === f[0] }" @click="filtre = f[0]">{{ f[1] }}</span>
+          </div>
+          <div class="rc-list">
+            <p v-if="!liste.length" class="rc-vide">Aucun réactif pour ce filtre.</p>
+            <div v-for="r in liste" :key="r.id" class="rc-row" :class="{ exp: estPerime(r), low: sousSeuil(r) && !estPerime(r) }" @click="peutEditer && ouvrirEdit(r)" :title="peutEditer ? 'Modifier' : ''">
+              <div class="rc-per" :class="badgePerem(r).cls"><span class="d">{{ badgePerem(r).d }}</span><span class="j">{{ badgePerem(r).cls === 'bad' && joursEff(r) < 0 ? 'PÉRIMÉ' : badgePerem(r).s }}</span></div>
+              <div class="rc-info">
+                <div class="nm">{{ r.designation }}</div>
+                <div class="rf">{{ [r.reference, r.fournisseur].filter(Boolean).join(' · ') || '—' }}</div>
+                <div class="lo">{{ [r.lot ? 'Lot ' + r.lot : '', r.emplacement].filter(Boolean).join(' · ') }}</div>
+                <div class="rc-tags">
+                  <span class="rc-tag" :class="consTag[r.conservation] ? consTag[r.conservation][0] : 't-amb'">{{ consTag[r.conservation] ? consTag[r.conservation][1] : r.conservation }}</span>
+                  <span v-if="r.type !== 'reactif'" class="rc-tag t-type">{{ typeLabel(r.type) }}</span>
+                  <span v-if="estOuvert(r)" class="rc-tag t-open">Ouvert {{ fmtJMcourt(r.date_ouverture) }}</span>
+                  <span v-if="aRetitrer(r)" class="rc-tag t-ret">Retitrage dû</span>
+                </div>
+              </div>
+              <div class="rc-stock">
+                <div class="q" :class="{ low: sousSeuil(r) }">{{ fmt(r.quantite) }}</div>
+                <div class="u">{{ r.unite }}</div>
+                <div class="bar"><span :class="{ low: sousSeuil(r) }" :style="{ width: fillStock(r) + '%' }"></span></div>
+                <div class="seuil" v-if="Number(r.seuil_mini) > 0">seuil {{ fmt(r.seuil_mini) }}</div>
+              </div>
+              <div class="rc-stat" :class="'s-' + statutDe(r).k">{{ statutDe(r).label }}</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- droite -->
+        <div class="rc-side">
+          <section class="card rc-card">
+            <div class="rc-ch"><h2>Alertes</h2></div>
+            <div class="rc-alz">
+              <div class="rc-al r"><span class="dot"></span>Réactifs périmés<span class="n">{{ kPerimes }}</span></div>
+              <div class="rc-al a"><span class="dot"></span>À périmer sous 30 jours<span class="n">{{ kAPerimer }}</span></div>
+              <div class="rc-al r"><span class="dot"></span>Sous le seuil mini<span class="n">{{ kSousSeuil }}</span></div>
+              <div class="rc-al a"><span class="dot"></span>Flacons ouverts — validité dépassée<span class="n">{{ kOuvertDepasse }}</span></div>
+              <div class="rc-al t"><span class="dot"></span>Solutions à retitrer<span class="n">{{ kARetitrer }}</span></div>
+              <div class="rc-al b"><span class="dot"></span>Certificats d'analyse manquants<span class="n">{{ kCoaManq }}</span></div>
+            </div>
+          </section>
+          <section class="card rc-card">
+            <div class="rc-ch"><h2>Conservation</h2></div>
+            <div class="rc-cons">
+              <div class="rc-cons-t">Répartition du stock par condition</div>
+              <div class="rc-cons-row"><span class="cl">❄ 2–8 °C</span><div class="rc-cons-bar"><span class="cb-frigo" :style="{ width: (consRepart.frigo / consRepart.max * 100) + '%' }"></span></div><span class="cn">{{ consRepart.frigo }}</span></div>
+              <div class="rc-cons-row"><span class="cl">🌡 Ambiant</span><div class="rc-cons-bar"><span class="cb-amb" :style="{ width: (consRepart.ambiant / consRepart.max * 100) + '%' }"></span></div><span class="cn">{{ consRepart.ambiant }}</span></div>
+              <div class="rc-cons-row"><span class="cl">🧊 Congélateur</span><div class="rc-cons-bar"><span class="cb-cong" :style="{ width: (consRepart.congelateur / consRepart.max * 100) + '%' }"></span></div><span class="cn">{{ consRepart.congelateur }}</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- solutions titrées -->
+      <section v-if="solutions.length" class="card rc-sec">
+        <div class="rc-ch"><h2>Solutions préparées &amp; titrées</h2><span class="rc-cnt">{{ solutions.length }}</span><span class="rc-sp"></span><span class="rc-note">retitrage suivi automatiquement</span></div>
+        <div class="rc-tbl-wrap">
+          <table class="rc-tbl">
+            <thead><tr><th>Solution</th><th class="n">Titre / Facteur</th><th>Préparée le</th><th>Par</th><th>Validité</th><th>Retitrage</th><th>Statut</th></tr></thead>
+            <tbody>
+              <tr v-for="s in solutionsAff" :key="s.id" @click="peutEditer && ouvrirEdit(s)" :class="{ clk: peutEditer }">
+                <td class="sol-nm">{{ s.designation }}</td>
+                <td class="n">{{ [s.titre, s.facteur != null ? 'F = ' + fmt(s.facteur) : ''].filter(Boolean).join(' · ') || '—' }}</td>
+                <td>{{ fmtDate(s.date_preparation) }}</td>
+                <td>{{ s.prepare_par || '—' }}</td>
+                <td>{{ fmtDate(s.date_peremption) }}</td>
+                <td><span v-if="aRetitrer(s)" class="ret-bad">dû{{ jours(s.date_retitrage) != null ? ' (J' + jours(s.date_retitrage) + ')' : '' }}</span><span v-else-if="retitrageBientot(s)" class="ret-warn">bientôt</span><span v-else>{{ fmtDate(s.date_retitrage) }}</span></td>
+                <td><span class="mini-b" :class="'s-' + statutDe(s).k">{{ statutDe(s).label }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="solutions.length > 10" class="rc-more">
+          <button class="rc-morebtn" @click="solTout = !solTout">{{ solTout ? '▲ Réduire' : '▼ Afficher les ' + (solutions.length - 10) + ' autres' }}</button>
+          <span class="rc-moremeta">{{ solutionsAff.length }} / {{ solutions.length }} affichées</span>
+        </div>
+      </section>
+    </template>
+
+    <!-- Modal ajout / édition -->
+    <div v-if="modalOuvert" class="rc-modal" @click.self="fermer">
+      <div class="rc-modal-in">
+        <div class="rc-modal-h"><h3>{{ form.id ? 'Modifier le réactif' : 'Nouveau réactif' }}</h3><button class="rc-x" @click="fermer">×</button></div>
+        <div class="rc-form">
+          <label class="f2">Désignation *<input v-model="form.designation" placeholder="ex. Acétonitrile gradient HPLC" /></label>
+          <label>Type<select v-model="form.type"><option v-for="t in TYPES" :key="t[0]" :value="t[0]">{{ t[1] }}</option></select></label>
+          <label>Conservation<select v-model="form.conservation"><option v-for="c in CONS" :key="c[0]" :value="c[0]">{{ c[1] }}</option></select></label>
+          <label>Référence<input v-model="form.reference" /></label>
+          <label>Fournisseur<input v-model="form.fournisseur" /></label>
+          <label>N° de lot<input v-model="form.lot" /></label>
+          <label>N° de CoA<input v-model="form.coa" /></label>
+          <label>Quantité<input v-model="form.quantite" type="number" step="any" min="0" /></label>
+          <label>Unité<input v-model="form.unite" placeholder="L, mL, flacon, g…" /></label>
+          <label>Seuil mini<input v-model="form.seuil_mini" type="number" step="any" min="0" /></label>
+          <label>Emplacement<input v-model="form.emplacement" placeholder="Armoire, réfrigérateur…" /></label>
+          <label>Date de réception<input v-model="form.date_reception" type="date" /></label>
+          <label>Péremption<input v-model="form.date_peremption" type="date" /></label>
+          <label>Date d'ouverture<input v-model="form.date_ouverture" type="date" /></label>
+          <label>Validité après ouverture (j)<input v-model="form.validite_ouv_jours" type="number" min="0" step="1" /></label>
+          <label>Statut (manuel)<select v-model="form.statut"><option value="">Auto</option><option value="quarantaine">Quarantaine</option></select></label>
+          <template v-if="form.type === 'solution'">
+            <div class="f-sep">Solution titrée</div>
+            <label>Titre<input v-model="form.titre" placeholder="ex. 0,1 N" /></label>
+            <label>Facteur<input v-model="form.facteur" type="number" step="any" /></label>
+            <label>Préparée le<input v-model="form.date_preparation" type="date" /></label>
+            <label>Préparée par<input v-model="form.prepare_par" /></label>
+            <label>Prochain retitrage<input v-model="form.date_retitrage" type="date" /></label>
+          </template>
+          <label class="f2">Commentaire<input v-model="form.commentaire" /></label>
+        </div>
+        <div class="rc-modal-f">
+          <button v-if="form.id" class="rc-btn danger" @click="supprimer" :disabled="enreg">Supprimer</button>
+          <span class="rc-sp"></span>
+          <button class="rc-btn ghost" @click="fermer" :disabled="enreg">Annuler</button>
+          <button class="rc-btn" @click="sauver" :disabled="enreg">{{ enreg ? '…' : 'Enregistrer' }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.de-page { color: #1b2733; }
+.muted { color: #64748b; font-size: 14px; }
+.rc-err { background: #fde3e3; color: #991b1b; padding: 9px 13px; border-radius: 9px; font-size: 13px; font-weight: 600; margin: 4px 0; }
+.rc-empty { background: #fff; border: 1px solid #e3e9e6; border-radius: 14px; padding: 26px; text-align: center; color: #475569; }
+.rc-empty h3 { font-size: 16px; margin: 0 0 6px; color: #0f172a; }
+.rc-empty code { background: #eef2f0; padding: 1px 6px; border-radius: 5px; font-size: 12.5px; }
+
+.rc{
+  --muted:#64748b;--faint:#94a3b8;--line:#e3e9e6;--line2:#eef2f0;
+  --grn:#059669;--grn-soft:#d6f3e7;--grn-ink:#047857;
+  --teal:#0d9488;--teal-soft:#d4f5ef;--amber:#d97706;--amber-soft:#fdeecb;
+  --red:#dc2626;--red-soft:#fde3e3;--blue:#2563eb;--blue-soft:#e3ebfe;
+}
+.rc .card{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.rc-sp{flex:1}
+
+.rc-top{display:flex;align-items:center;gap:10px;margin:2px 0 12px}
+.rc-btn{font-size:12.5px;font-weight:750;border:none;border-radius:10px;padding:9px 15px;cursor:pointer;background:var(--grn);color:#fff}
+.rc-btn.ghost{background:#fff;color:var(--grn-ink);border:1px solid #bfe6d4}
+.rc-btn.danger{background:#fff;color:var(--red);border:1px solid #f3b3b3}
+.rc-btn:disabled{opacity:.5;cursor:default}
+
+/* KPI */
+.rc-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin-bottom:12px}
+.rc-kpi{background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px 14px;position:relative;overflow:hidden}
+.rc-edge{position:absolute;left:0;top:0;bottom:0;width:4px}
+.e-grn{background:var(--grn)}.e-amber{background:var(--amber)}.e-red{background:var(--red)}.e-blue{background:var(--blue)}.e-teal{background:var(--teal)}.e-slate{background:#cbd5e1}
+.rc-lab{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;line-height:1.2}
+.rc-val{font-size:26px;font-weight:850;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.rc-val.amber{color:var(--amber)}.rc-val.bad{color:var(--red)}.rc-val.grn{color:var(--grn)}
+.rc-meta{font-size:10.5px;color:var(--faint);margin-top:6px;font-weight:650}
+
+/* grid */
+.rc-grid{display:grid;grid-template-columns:1.62fr 1fr;gap:12px;align-items:stretch;margin-bottom:12px}
+.rc-side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.rc-left{display:flex;flex-direction:column;min-height:0}
+.rc-ch{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.rc-ch h2{font-size:14.5px;font-weight:800;letter-spacing:-.01em;margin:0}
+.rc-cnt{font-size:12px;font-weight:800;color:var(--grn-ink);background:var(--grn-soft);border-radius:999px;padding:2px 9px}
+.rc-note{font-size:11px;color:var(--muted);font-weight:650}
+.rc-search{font-size:12.5px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;min-width:230px;flex:1}
+.rc-chips{display:flex;gap:5px;flex-wrap:wrap;padding:10px 12px 2px}
+.rc-chip{font-size:11px;font-weight:700;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;color:#475569;cursor:pointer}
+.rc-chip.on{background:var(--grn);border-color:var(--grn);color:#fff}
+
+/* liste */
+.rc-list{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:3px}
+.rc-vide{color:var(--faint);font-size:13px;padding:16px;text-align:center}
+.rc-row{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px;cursor:pointer}
+.rc-row:hover{background:#f6faf8}
+.rc-row.exp{background:#fef4f4}.rc-row.low{background:#fffaf0}
+.rc-per{display:flex;flex-direction:column;align-items:center;justify-content:center;width:54px;height:46px;border-radius:10px;font-weight:850;line-height:1;flex:none;background:#eef2f1;color:#64748b}
+.rc-per .d{font-size:15px}.rc-per .j{font-size:8.5px;opacity:.85;margin-top:2px;font-weight:750}
+.rc-per.warn{background:var(--amber-soft);color:var(--amber)}.rc-per.bad{background:var(--red-soft);color:var(--red)}
+.rc-info{min-width:0}
+.rc-info .nm{font-weight:800;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-info .rf{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-info .lo{font-size:10.5px;color:var(--faint);font-weight:650;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.rc-tag{font-size:9.5px;font-weight:750;padding:1px 7px;border-radius:5px}
+.t-frigo{background:#e0f2fe;color:#075985}.t-amb{background:#f1f5f9;color:#475569}.t-cong{background:#ede9fe;color:#5b21b6}.t-open{background:var(--amber-soft);color:#92400e}.t-ret{background:var(--red-soft);color:#991b1b}.t-type{background:var(--teal-soft);color:#0f766e}
+.rc-stock{width:116px;flex:none;text-align:right}
+.rc-stock .q{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.rc-stock .q.low{color:var(--red)}
+.rc-stock .u{font-size:10px;color:var(--faint);font-weight:700}
+.rc-stock .bar{height:6px;border-radius:4px;background:#eef1f0;overflow:hidden;margin-top:4px}
+.rc-stock .bar>span{display:block;height:100%;border-radius:4px;background:var(--grn)}
+.rc-stock .bar>span.low{background:var(--red)}
+.rc-stock .seuil{font-size:9px;color:var(--faint);font-weight:650;margin-top:2px}
+.rc-stat{font-size:10.5px;font-weight:800;padding:4px 9px;border-radius:7px;white-space:nowrap}
+.s-ok{background:var(--grn-soft);color:var(--grn-ink)}.s-open{background:var(--amber-soft);color:#92400e}.s-exp{background:var(--red-soft);color:#991b1b}.s-quar{background:#fef9c3;color:#854d0e}
+
+/* alertes */
+.rc-alz{padding:8px 12px 12px;display:flex;flex-direction:column;gap:7px}
+.rc-al{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700;padding:9px 11px;border-radius:10px}
+.rc-al .n{margin-left:auto;font-weight:850;font-variant-numeric:tabular-nums}
+.rc-al .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.rc-al.r{background:var(--red-soft);color:#991b1b}.rc-al.r .dot{background:var(--red)}
+.rc-al.a{background:var(--amber-soft);color:#92400e}.rc-al.a .dot{background:var(--amber)}
+.rc-al.b{background:var(--blue-soft);color:#1e40af}.rc-al.b .dot{background:var(--blue)}
+.rc-al.t{background:var(--teal-soft);color:#0f766e}.rc-al.t .dot{background:var(--teal)}
+
+/* conservation */
+.rc-cons{padding:10px 14px 14px}
+.rc-cons-t{font-size:11.5px;font-weight:750;color:var(--muted);margin-bottom:8px}
+.rc-cons-row{display:grid;grid-template-columns:90px 1fr 30px;gap:9px;align-items:center;padding:4px 0}
+.rc-cons-row .cl{font-size:11.5px;font-weight:650;color:#334155}
+.rc-cons-bar{height:9px;border-radius:5px;background:#eef1f0;overflow:hidden}.rc-cons-bar>span{display:block;height:100%;border-radius:5px}
+.cb-frigo{background:#0ea5e9}.cb-amb{background:#94a3b8}.cb-cong{background:#8b5cf6}
+.rc-cons-row .cn{font-size:12px;font-weight:800;text-align:right}
+
+/* solutions */
+.rc-sec{margin-top:4px}
+.rc-tbl-wrap{overflow-x:auto}
+.rc-tbl{width:100%;border-collapse:collapse}
+.rc-tbl thead th{font-size:10.5px;font-weight:750;color:var(--muted);text-align:left;padding:9px 14px;border-bottom:1px solid var(--line2);background:#fafcfb;white-space:nowrap}
+.rc-tbl thead th.n{text-align:right}
+.rc-tbl tbody td{font-size:12.5px;padding:10px 14px;border-bottom:1px solid var(--line2)}
+.rc-tbl tbody td.n{text-align:right;font-variant-numeric:tabular-nums}
+.rc-tbl tbody tr:last-child td{border-bottom:none}
+.rc-tbl tbody tr.clk{cursor:pointer}.rc-tbl tbody tr.clk:hover{background:#f6faf8}
+.sol-nm{font-weight:750}
+.ret-bad{color:var(--red);font-weight:800}.ret-warn{color:var(--amber);font-weight:800}
+.mini-b{font-size:10px;font-weight:800;padding:2px 8px;border-radius:6px}
+.rc-more{display:flex;align-items:center;gap:12px;padding:12px 15px}
+.rc-morebtn{font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:9px;border:1px solid #bfe6d4;background:#f3fbf7;color:var(--grn-ink);cursor:pointer}
+.rc-moremeta{font-size:11.5px;color:var(--faint);font-weight:650}
+
+/* modal */
+.rc-modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:60;overflow:auto}
+.rc-modal-in{background:#fff;border-radius:16px;width:720px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.rc-modal-h{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line2)}
+.rc-modal-h h3{margin:0;font-size:16px;font-weight:800;flex:1}
+.rc-x{border:none;background:none;font-size:24px;line-height:1;color:#94a3b8;cursor:pointer}
+.rc-form{padding:16px 20px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rc-form label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:#475569}
+.rc-form label.f2{grid-column:1 / -1}
+.rc-form input,.rc-form select{font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font-weight:500;color:#0f172a}
+.f-sep{grid-column:1 / -1;font-size:11px;font-weight:800;color:var(--grn-ink);text-transform:uppercase;letter-spacing:.04em;border-top:1px solid var(--line2);padding-top:12px;margin-top:2px}
+.rc-modal-f{display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--line2)}
+
+@media (max-width:1100px){
+  .rc-kpis{grid-template-columns:repeat(3,1fr)}
+  .rc-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .rc-kpis{grid-template-columns:repeat(2,1fr)}
+  .rc-row{grid-template-columns:auto 1fr auto}
+  .rc-stat{grid-column:2 / -1;justify-self:start}
+  .rc-form{grid-template-columns:1fr}
+}
+</style>
