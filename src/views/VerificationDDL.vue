@@ -511,10 +511,32 @@ async function devalider(l) {
   if (r.error) { msg.value = r.error.message; return }
   await charger()
 }
+
+// ===== Cockpit : helpers d'affichage =====
+// Répartition des DDL en attente par ancienneté (pour la tuile KPI « En attente »)
+const attenteAges = computed(() => {
+  let bad = 0, warn = 0, ok = 0
+  for (const l of attente.value) { const c = clsAttente(l); if (c === 'att-bad') bad++; else if (c === 'att-warn') warn++; else ok++ }
+  return { bad, warn, ok }
+})
+// Liste « à traiter » triée du plus ancien au plus récent (respecte le filtre triage/déviation)
+const attenteTriee = computed(() => [...attenteFiltree.value].sort((a, b) => (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)))
+// Pipeline de vérification
+const pipeline = computed(() => {
+  const na = repartitionParVerif.value.nonAttribue
+  return { aAttribuer: na, enAttente: Math.max(0, nbAttente.value - na), verifies: nbVerifies.value }
+})
+// Avatars : initiales + couleur stable par nom
+function initiales(nom) { const p = String(nom || '').trim().split(/\s+/); if (!p.length || !p[0]) return '?'; return (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() }
+const AV_COLORS = ['#6d28d9', '#0d9488', '#b45309', '#2563eb', '#db2777', '#0891b2', '#7c3aed', '#15803d']
+function avColor(nom) { let h = 0; const s = String(nom || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return AV_COLORS[h % AV_COLORS.length] }
+// Suivi mensuel : barres vérifiés / en attente
+const verifParMoisMax = computed(() => Math.max(1, ...verifParMois.value))
+const attenteParMoisMax = computed(() => Math.max(1, ...attenteParMois.value))
 </script>
 
 <template>
-  <div class="vd-page">
+  <div class="vd-page vd-ck">
     <PageHeader title="Vérification des dossiers de lot" tone="violet">
       <label class="annee-sel" title="Année">
         <select v-model.number="anneeSel" aria-label="Année">
@@ -526,113 +548,186 @@ async function devalider(l) {
 
     <p v-if="msg" class="alert">{{ msg }}</p>
 
-    <div v-if="zonesDispo.length" class="zperim-filter zperim-filter-top" title="Filtrer les dossiers par périmètre (plusieurs choix possibles)">
-      <span class="zpf-lbl">Périmètre :</span>
-      <label v-for="z in zonesDispo" :key="z.key" class="zpf-chip" :class="{ on: zoneSel(z.key) }"><input type="checkbox" :checked="zoneSel(z.key)" @change="toggleZone(z.key)" />{{ z.label }}</label>
-      <button v-if="perimSel.length" type="button" class="zpf-reset" @click="perimSel = []">Tous</button>
+    <!-- Barre d'outils : filtres périmètre + répartir -->
+    <div class="ck-tools">
+      <div v-if="zonesDispo.length" class="ck-chips" title="Filtrer par périmètre (plusieurs choix possibles)">
+        <button type="button" class="ck-chip" :class="{ on: !perimSel.length }" @click="perimSel = []">Tous</button>
+        <button type="button" v-for="z in zonesDispo" :key="z.key" class="ck-chip" :class="{ on: zoneSel(z.key) }" @click="toggleZone(z.key)">{{ z.label }}</button>
+      </div>
+      <span class="ck-sp"></span>
+      <button v-if="peutEditer" type="button" class="ck-btn ghost" @click="repartir(false)" title="Attribuer automatiquement les dossiers en attente au vérificateur le moins chargé de chaque périmètre">↻ Répartir</button>
     </div>
 
-    <div class="vd-split">
-    <section v-if="attente.length && repartitionParVerif.nbVerif" class="card verif-rep-card vd-aside">
-      <div class="vr-head">
-        <span class="vr-title">Répartition par vérificateur <span class="vr-count">· {{ repartitionParVerif.total }} en attente</span></span>
-        <span class="vr-sub">au moins chargé, dans l'ordre alphabétique de chaque périmètre</span>
-        <button v-if="peutEditer" type="button" class="vr-btn" @click="repartir(false)" title="Relancer l'attribution automatique équilibrée">↻ Répartir</button>
+    <!-- KPI hero -->
+    <div class="ck-kpis">
+      <div class="ck-kpi accent"><span class="ck-edge e-violet"></span>
+        <div class="ck-lab">En attente</div>
+        <div class="ck-val">{{ fmt(nbAttente) }}</div>
+        <div class="ck-split"><span class="seg" :style="{ flex: attenteAges.bad, background: 'var(--ck-red)' }"></span><span class="seg" :style="{ flex: attenteAges.warn, background: 'var(--ck-amber)' }"></span><span class="seg" :style="{ flex: Math.max(0.2, attenteAges.ok), background: '#dbe2ec' }"></span></div>
+        <div class="ck-meta">{{ attenteAges.bad }} &gt;14 j · {{ attenteAges.warn }} en 8-14 j · {{ attenteAges.ok }} récents</div>
       </div>
-      <div class="vr-groups">
-        <div v-for="g in repartitionParVerif.groupes" :key="g.perimetre" class="vr-grp">
-          <div class="vr-grp-h"><span class="vr-perim">{{ g.perimetre }}</span><span class="vr-bal" :class="g.equilibre ? 'ok' : 'warn'">{{ g.equilibre ? '✓ équilibré' : '⚠ écart' }}</span></div>
-          <ul class="vr-list">
-            <li class="vr-hd">
-              <span>Vérificateur</span>
-              <span class="vr-bar-hd"></span>
-              <span class="vr-col" title="Dossiers en attente de vérification">Attente</span>
-              <span class="vr-col" title="Total des dossiers attribués (toutes situations)">Total</span>
-            </li>
-            <li v-for="v in g.vs" :key="v.nom" :class="{ 'vr-off': !v.dispo }">
-              <span class="vr-nom">{{ v.nom }}<span v-if="!v.dispo" class="vr-indispo"> (indispo.)</span></span>
-              <span class="vr-bar"><span :style="{ width: (g.max ? v.n / g.max * 100 : 0) + '%' }"></span></span>
-              <b class="vr-n">{{ v.n }}</b>
-              <b class="vr-tot">{{ v.tot }}</b>
-            </li>
-          </ul>
-        </div>
+      <div class="ck-kpi"><span class="ck-edge e-teal"></span>
+        <div class="ck-lab">Vérifiés<span v-if="anneeSel"> ({{ anneeSel }})</span></div>
+        <div class="ck-val ok">{{ fmt(nbVerifies) }}</div>
+        <div class="ck-meta">{{ fmt(verifMois) }} ce mois-ci</div>
       </div>
-      <p v-if="repartitionParVerif.nonAttribue" class="vr-na">⚠ {{ repartitionParVerif.nonAttribue }} dossier(s) non encore attribué(s) — clique « ↻ Répartir ».</p>
-    </section>
+      <div class="ck-kpi"><span class="ck-edge e-blue"></span>
+        <div class="ck-lab">Avancement / plan</div>
+        <div class="ck-val">{{ tauxPlanDDL != null ? tauxPlanDDL : '—' }}<span v-if="tauxPlanDDL != null" class="pc">%</span></div>
+        <svg v-if="tauxPlanDDL != null" class="ck-ring" width="38" height="38" viewBox="0 0 38 38"><circle cx="19" cy="19" r="15" fill="none" stroke="#e8ecf5" stroke-width="5"/><circle cx="19" cy="19" r="15" fill="none" stroke="var(--ck-blue)" stroke-width="5" stroke-linecap="round" :stroke-dasharray="94.2" :stroke-dashoffset="94.2 * (1 - Math.min(100, tauxPlanDDL) / 100)" transform="rotate(-90 19 19)"/></svg>
+        <div class="ck-meta">{{ fmt(nbVerifies) }} / {{ fmt(planDDL) }} prévus</div>
+      </div>
+      <div class="ck-kpi"><span class="ck-edge" :class="'e-' + clsKpi(kpiQualite.brft)"></span>
+        <div class="ck-lab" title="Batch Right First Time : lots sans triage, sans rejet et sans déviation ÷ total lots">BRFT</div>
+        <div class="ck-val" :class="clsKpi(kpiQualite.brft)">{{ kpiQualite.brft != null ? kpiQualite.brft : '—' }}<span v-if="kpiQualite.brft != null" class="pc">%</span></div>
+        <div class="ck-meta">{{ kpiQualite.brftOk }} / {{ kpiQualite.total }} lots propres</div>
+      </div>
+      <div class="ck-kpi"><span class="ck-edge" :class="'e-' + clsKpi(kpiQualite.brrft)"></span>
+        <div class="ck-lab" title="Batch Record Right First Time : dossiers vérifiés SANS réserve ÷ dossiers vérifiés">BRRFT</div>
+        <div class="ck-val" :class="clsKpi(kpiQualite.brrft)">{{ kpiQualite.brrft != null ? kpiQualite.brrft : '—' }}<span v-if="kpiQualite.brrft != null" class="pc">%</span></div>
+        <div class="ck-meta">{{ kpiQualite.brrftOk }} / {{ kpiQualite.nbVerif }} sans réserve</div>
+      </div>
+      <div class="ck-kpi"><span class="ck-edge" :class="kpiQualite.nbDeviations > 0 ? 'e-red' : 'e-teal'"></span>
+        <div class="ck-lab">Déviations</div>
+        <div class="ck-val" :class="kpiQualite.nbDeviations > 0 ? 'bad' : 'ok'">{{ kpiQualite.nbDeviations }}</div>
+        <div class="ck-meta">{{ kpiQualite.nbTriage }} triage · {{ kpiQualite.nbRejet }} rejet</div>
+      </div>
+    </div>
 
-    <div class="vd-main">
-    <section class="card plan-ddl plan-ddl-top">
-      <h3 class="card-title">Plan de vérification DDL<span v-if="anneeSel"> — {{ anneeSel }}</span> <span class="pddl-src">· basé sur le PDP</span></h3>
-      <div class="pddl-top-row">
-        <div class="pddl-top-item"><span class="pddl-lbl">DDL à vérifier (an)</span><span class="pddl-val">{{ fmt(planDDL) }}</span></div>
-        <div class="pddl-top-item"><span class="pddl-lbl">Vérifiés</span><span class="pddl-val ok">{{ fmt(nbVerifies) }}</span></div>
-        <div class="pddl-top-item"><span class="pddl-lbl">En attente</span><span class="pddl-val warn">{{ fmt(nbAttente) }}</span></div>
-        <div class="pddl-top-item" title="Batch Right First Time : lots sans triage, sans rejet et sans déviation ÷ total lots"><span class="pddl-lbl">BRFT</span><span class="pddl-val" :class="'k-' + clsKpi(kpiQualite.brft)">{{ kpiQualite.brft != null ? kpiQualite.brft + '%' : '—' }}</span><span class="pddl-mini">{{ kpiQualite.brftOk }}/{{ kpiQualite.total }}</span></div>
-        <div class="pddl-top-item" title="Batch Record Right First Time : dossiers de lot vérifiés SANS réserve ÷ dossiers vérifiés"><span class="pddl-lbl">BRRFT</span><span class="pddl-val" :class="'k-' + clsKpi(kpiQualite.brrft)">{{ kpiQualite.brrft != null ? kpiQualite.brrft + '%' : '—' }}</span><span class="pddl-mini">{{ kpiQualite.brrftOk }}/{{ kpiQualite.nbVerif }}</span></div>
-        <div class="pddl-top-item" title="Nombre de lots avec déviation fabrication (déviations · triage · rejets)"><span class="pddl-lbl">Déviations</span><span class="pddl-val" :class="kpiQualite.nbDeviations > 0 ? 'k-bad' : 'k-ok'">{{ kpiQualite.nbDeviations }}</span><span class="pddl-mini">{{ kpiQualite.nbTriage }} triage · {{ kpiQualite.nbRejet }} rejet</span></div>
-        <div class="pddl-top-bar" v-if="tauxPlanDDL != null">
-          <div class="pddl-bar-head"><span>Avancement / plan</span><span>{{ tauxPlanDDL }}%</span></div>
-          <div class="bar-track"><div class="bar-fill" :class="tauxPlanDDL >= 100 ? 'ok' : 'part'" :style="{ width: Math.min(100, tauxPlanDDL) + '%' }"></div></div>
-        </div>
-      </div>
-    </section>
+    <!-- Pipeline -->
+    <div class="ck-pipe">
+      <div class="ck-stage"><div class="n amber"><span class="dot" style="background:var(--ck-amber)"></span>{{ pipeline.aAttribuer }}</div><div class="t">À attribuer</div><span class="arw">›</span></div>
+      <div class="ck-stage"><div class="n blue"><span class="dot" style="background:var(--ck-blue)"></span>{{ pipeline.enAttente }}</div><div class="t">Attribués · en attente</div><span class="arw">›</span></div>
+      <div class="ck-stage"><div class="n teal"><span class="dot" style="background:var(--ck-teal)"></span>{{ pipeline.verifies }}</div><div class="t">Vérifiés</div></div>
+    </div>
 
-    <div class="verif-3col">
-      <div class="z-left">
-      <section class="card z-objtop">
-        <h3 class="card-title">Objectif du mois — {{ MOIS[moisCourant - 1] }} <span class="obj-strip-sub">(PDP)</span></h3>
-        <div class="obj-strip-top">
-          <span class="obj-strip-nums"><b class="ok">{{ fmt(verifMois) }}</b> / {{ fmt(objectifMois) }} vérifiés<span v-if="tauxMois != null" class="obj-strip-pct" :class="tauxMois >= 100 ? 'ok' : 'part'">{{ tauxMois }}%</span></span>
+    <!-- Corps : à traiter (gauche) + charge & suivi (droite) -->
+    <div class="ck-grid">
+
+      <!-- À traiter par ancienneté -->
+      <section class="card ck-card">
+        <div class="ck-ch"><h2>À traiter — par ancienneté</h2><span class="ck-count">{{ nbAttente }}</span><span class="ck-sp"></span>
+          <div class="ck-fchips">
+            <button type="button" class="ck-fchip" :class="{ on: !filtreAttente }" @click="filtreAttente = null">Tous</button>
+            <button type="button" class="ck-fchip t-tri" :class="{ on: filtreAttente === 'triage' }" @click="basculerFiltreAttente('triage')">Triage {{ repartitionAttente.triage }}</button>
+            <button type="button" class="ck-fchip t-dev" :class="{ on: filtreAttente === 'deviation' }" @click="basculerFiltreAttente('deviation')">Déviation {{ repartitionAttente.deviation }}</button>
+          </div>
         </div>
-        <div v-if="tauxMois != null" class="bar-track"><div class="bar-fill" :class="tauxMois >= 100 ? 'ok' : 'part'" :style="{ width: Math.min(100, tauxMois) + '%' }"></div></div>
+        <div class="ck-plist">
+          <div v-if="!attente.length" class="empty">Aucun DDL en attente. 🎉</div>
+          <div v-else-if="!attenteTriee.length" class="empty">Aucun DDL dans cette catégorie.</div>
+          <template v-for="l in attenteTriee" :key="l.id">
+            <div class="ck-prow" :class="{ 'is-open': verifEnCours === l.id }">
+              <div class="ck-age" :class="clsAttente(l)"><span class="d">{{ joursAttente(l) == null ? '—' : joursAttente(l) }}</span><span class="j">{{ joursAttente(l) === 0 ? 'auj.' : 'jours' }}</span></div>
+              <div class="ck-pinfo">
+                <div class="ck-lot">{{ l.numero_lot }}</div>
+                <div class="ck-prod">{{ prodNom(l) }}</div>
+                <div class="ck-tags">
+                  <span class="ck-tag t-perim">{{ zoneLabelLot(l) }}</span>
+                  <span v-if="alarmeCond(l)" class="ck-tag t-cond" :title="'Lot ' + statutCond(l).label.toLowerCase() + ' — DDL non vérifié : prioritaire'">{{ statutCond(l).label }}</span>
+                  <span v-if="enTriageDdl(l)" class="ck-tag t-tri">Triage</span>
+                  <span v-if="enDeviationDdl(l)" class="ck-tag t-dev">Déviation</span>
+                </div>
+              </div>
+              <div class="ck-pverif">
+                <template v-if="l.ddl_verificateur">
+                  <span class="ck-av" :style="{ background: avColor(l.ddl_verificateur) }">{{ initiales(l.ddl_verificateur) }}</span>
+                  <span class="ck-nm">{{ l.ddl_verificateur }}</span>
+                </template>
+                <select v-else-if="peutEditer" class="ck-resv" :value="''" @change="reserverVerif(l, $event.target.value)">
+                  <option value="">À attribuer…</option>
+                  <option v-for="sup in superviseurs" :key="sup" :value="sup">{{ sup }}</option>
+                </select>
+                <span v-else class="ck-na">À attribuer</span>
+              </div>
+              <button v-if="peutEditer" class="ck-go" @click="ouvrir(l)">Vérifier</button>
+            </div>
+            <div v-if="verifEnCours === l.id" class="ck-form">
+              <select v-model="superviseurChoix" class="sv-sel">
+                <option value="">— Choisir un vérificateur —</option>
+                <option v-for="s in superviseurs" :key="s" :value="s">{{ s }}</option>
+                <option value="__autre__">＋ Autre (saisir un nom)…</option>
+              </select>
+              <input v-if="superviseurChoix === '__autre__'" list="superv-list" v-model="nouveauSuperviseur" placeholder="Nom du vérificateur" />
+              <input type="date" v-model="vForm.date" /><label class="verif-chk"><input type="checkbox" v-model="vForm.avec_reserve" /> Avec réserve</label>
+              <button class="btn sm" @click="valider(l)">Valider</button>
+              <button class="link" @click="verifEnCours = null">Annuler</button>
+            </div>
+          </template>
+        </div>
       </section>
-      <section class="card z-graph1">
-        <h3 class="card-title">Dossiers vérifiés par mois<span v-if="anneeSel"> — {{ anneeSel }}</span></h3>
-        <MiniChart pref-key="ddl-verifies-mois" :labels="MOIS" :format="v => v" :value-format="v => v || ''" show-values :series="[{ label: 'DDL vérifiés', color: '#0f766e', data: verifParMois }]" />
-        <p v-if="!verifParMois.some(v => v)" class="empty">Aucun DDL vérifié<span v-if="anneeSel"> en {{ anneeSel }}</span>.</p>
-      </section>
-      <section class="card z-graph2">
-        <h3 class="card-title">Dossiers en attente de vérification par mois<span v-if="anneeSel"> — {{ anneeSel }}</span></h3>
-        <MiniChart pref-key="ddl-attente-mois" :labels="MOIS" :format="v => v" :value-format="v => v || ''" show-values :clickable="true" @pick="ouvrirMois" :series="[{ label: 'En attente', color: '#d97706', data: attenteParMois }]" />
-        <p class="chart-hint-vd">Clique sur une barre pour voir les dossiers en attente ce mois-là.</p>
-        <p v-if="!attenteParMois.some(v => v)" class="empty">Aucun DDL en attente<span v-if="anneeSel"> en {{ anneeSel }}</span>.</p>
-      </section>
+
+      <!-- Colonne droite : charge + suivi mensuel -->
+      <div class="ck-side">
+        <section v-if="repartitionParVerif.nbVerif" class="card ck-card">
+          <div class="ck-ch"><h2>Charge par vérificateur</h2><span class="ck-sp"></span><span class="ck-tool">au moins chargé</span></div>
+          <div class="ck-wl">
+            <div v-for="g in repartitionParVerif.groupes" :key="g.perimetre" class="ck-wgrp">
+              <div class="ck-wgrp-h"><span class="p">{{ g.perimetre }}</span><span class="ck-bal" :class="g.equilibre ? 'ok' : 'warn'">{{ g.equilibre ? '✓ équilibré' : '⚠ écart' }}</span></div>
+              <div v-for="v in g.vs" :key="v.nom" class="ck-wrow" :class="{ off: !v.dispo }" :title="v.tot + ' dossiers attribués au total' + (v.dispo ? '' : ' · indisponible')">
+                <span class="ck-av sm" :style="{ background: v.dispo ? avColor(v.nom) : '#94a3b8' }">{{ initiales(v.nom) }}</span>
+                <span class="ck-wnm">{{ v.nom }}</span>
+                <span class="ck-bar"><span :style="{ width: (g.max ? v.n / g.max * 100 : 0) + '%' }"></span></span>
+                <b class="ck-wn">{{ v.n }}</b>
+              </div>
+            </div>
+            <p v-if="repartitionParVerif.nonAttribue" class="ck-na-note">⚠ {{ repartitionParVerif.nonAttribue }} non attribué(s) — clique « ↻ Répartir ».</p>
+          </div>
+        </section>
+
+        <section class="card ck-card">
+          <div class="ck-ch"><h2>Suivi mensuel<span v-if="anneeSel"> — {{ anneeSel }}</span></h2></div>
+          <div class="ck-plan">
+            <div class="ck-plan-t">Vérifiés / mois</div>
+            <div class="ck-bars">
+              <div class="ck-bcol" v-for="(v, i) in verifParMois" :key="'v' + i">
+                <div class="ck-btrack"><div class="ck-bfill teal" :style="{ height: (v / verifParMoisMax * 100) + '%' }" :title="v + ' vérifiés en ' + MOIS[i]"></div></div>
+                <span class="ck-bl" :class="{ cur: i === moisCourant - 1 }">{{ MOIS[i][0] }}</span>
+              </div>
+            </div>
+            <div class="ck-plan-t">En attente / mois <span class="ck-plan-h">(clic = détail)</span></div>
+            <div class="ck-bars">
+              <div class="ck-bcol" v-for="(v, i) in attenteParMois" :key="'a' + i" @click="v && ouvrirMois(i)" :class="{ clk: v }">
+                <div class="ck-btrack"><div class="ck-bfill amber" :style="{ height: (v / attenteParMoisMax * 100) + '%' }" :title="v + ' en attente en ' + MOIS[i]"></div></div>
+                <span class="ck-bl">{{ MOIS[i][0] }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
+    </div>
 
-
-      <section class="card v3-mid z-attente">
-        <h3 class="card-title">DDL en attente de vérification ({{ nbAttente }}) <span class="z-auto-note">· attribution par périmètre automatique</span></h3>
-        <div class="att-rep">
-          <button type="button" class="ar-chip ar-ok" :class="{ on: filtreAttente === 'propres' }" @click="basculerFiltreAttente('propres')" title="Ni triage en cours, ni déviation — cliquer pour filtrer">
-            <b>{{ repartitionAttente.propres }}</b> sans triage ni déviation</button>
-          <button type="button" class="ar-chip ar-tri" :class="{ on: filtreAttente === 'triage' }" @click="basculerFiltreAttente('triage')" title="Triage en cours (en_triage sans date de fin) — cliquer pour filtrer">
-            <b>{{ repartitionAttente.triage }}</b> avec triage</button>
-          <button type="button" class="ar-chip ar-dev" :class="{ on: filtreAttente === 'deviation' }" @click="basculerFiltreAttente('deviation')" title="Déviation fabrication déclarée — cliquer pour filtrer">
-            <b>{{ repartitionAttente.deviation }}</b> avec déviation</button>
-          <span v-if="repartitionAttente.deux" class="ar-note">dont {{ repartitionAttente.deux }} cumulant les deux</span>
+    <!-- Historique -->
+    <section class="card ck-card ck-hist">
+      <div class="ck-ch"><h2>DDL vérifiés</h2><span class="ck-count">{{ verifiesFiltres.length }}</span><span class="ck-sp"></span>
+        <div class="hist-tools">
+          <input v-model="histRecherche" type="search" class="hist-search" placeholder="Rechercher (lot, produit, vérificateur)…" />
+          <label class="dlab">Du <input type="date" v-model="histDu" /></label>
+          <label class="dlab">Au <input type="date" v-model="histAu" /></label>
+          <button class="ck-btn ghost" @click="exporterHistoriqueCSV" :disabled="!verifiesFiltres.length">Exporter CSV</button>
         </div>
-        <div class="v3-mid-scroll">
-        <div v-if="!attente.length" class="empty">Aucun DDL en attente. 🎉</div>
-        <div v-else-if="!attenteFiltree.length" class="empty">Aucun DDL dans cette catégorie.</div>
-        <table v-else class="mini">
-          <thead><tr><th class="th-verif" style="width:62px"></th><th style="width:58px">Lot</th><th>Produit</th><th style="width:104px">Statut</th><th style="width:90px">Réserver</th><th class="right" style="width:74px">Fin fab.</th><th class="right" style="width:50px">Attente</th></tr></thead>
+      </div>
+      <div v-if="!verifiesFiltres.length" class="empty">Aucun DDL vérifié pour ces critères.</div>
+      <div v-else class="ck-htbl">
+        <table class="mini">
+          <thead><tr><th>Lot</th><th>Produit</th><th>Périmètre</th><th>Vérificateur</th><th>Statut</th><th class="right">Date d'envoi</th><th></th></tr></thead>
           <tbody>
-            <template v-for="l in attenteFiltree" :key="l.id">
-              <tr :class="{ 'ddl-triage': triageIds.has(l.id), 'ddl-deviation': enDeviationDdl(l) }">
-                <td class="cell-verif"><button v-if="peutEditer" class="btn-verif" @click="ouvrir(l)">Vérifier</button></td>
+            <template v-for="l in verifiesAffiches" :key="l.id">
+              <tr>
                 <td class="mono">{{ l.numero_lot }}</td>
-                <td class="desig">{{ prodNom(l) }}<span class="zperim" :class="'z-' + zoneLot(l)" :title="'Périmètre détecté : ' + zoneLabelLot(l)">{{ zoneLabelLot(l) }}</span></td>
-                <td><span v-if="alarmeCond(l)" class="alarme-rouge" title="⚠ Lot conditionné ou en cours — DDL non vérifié : à traiter en priorité"></span><span class="scond" :class="statutCond(l).cls">{{ statutCond(l).label }}</span></td>
+                <td class="desig">{{ prodNom(l) }}</td>
+                <td class="nowrap">{{ zoneLabelLot(l) }}</td>
+                <td class="nowrap"><span class="ck-av xs" :style="{ background: avColor(l.ddl_verificateur) }">{{ initiales(l.ddl_verificateur) }}</span>{{ l.ddl_verificateur || '—' }}</td>
                 <td>
-                  <select v-if="peutEditer" class="resv-sel" :value="l.ddl_verificateur || ''" @change="reserverVerif(l, $event.target.value)">
-                    <option value="">— Réserver —</option>
-                    <option v-for="sup in superviseurs" :key="sup" :value="sup">{{ sup }}</option>
-                  </select>
-                  <span v-else>{{ l.ddl_verificateur || '—' }}</span>
+                  <span v-if="enDeviationDdl(l)" class="ck-st st-dev">Déviation</span>
+                  <span v-else-if="l.ddl_reserve" class="ck-st st-res">⚠ Avec réserve</span>
+                  <span v-else class="ck-st st-ok">✓ Sans réserve</span>
                 </td>
-                <td class="right nowrap">{{ fmtDate(dateDDL(l)) }}</td>
-                <td class="right nowrap" :class="clsAttente(l)" style="font-weight:800">{{ dureeAttente(l) }}</td>
+                <td class="right nowrap">{{ fmtDate(l.ddl_date_verification) }}</td>
+                <td class="right nowrap">
+                  <button v-if="estAdmin" class="link" @click="ouvrir(l)">Modifier</button>
+                  <button v-if="peutEditer" class="link danger" @click="devalider(l)">Annuler</button>
+                </td>
               </tr>
               <tr v-if="verifEnCours === l.id">
                 <td colspan="7">
@@ -644,7 +739,7 @@ async function devalider(l) {
                     </select>
                     <input v-if="superviseurChoix === '__autre__'" list="superv-list" v-model="nouveauSuperviseur" placeholder="Nom du vérificateur" />
                     <input type="date" v-model="vForm.date" /><label class="verif-chk"><input type="checkbox" v-model="vForm.avec_reserve" /> Avec réserve</label>
-                    <button class="btn sm" @click="valider(l)">Valider</button>
+                    <button class="btn sm" @click="valider(l)">Enregistrer</button>
                     <button class="link" @click="verifEnCours = null">Annuler</button>
                   </div>
                 </td>
@@ -652,62 +747,11 @@ async function devalider(l) {
             </template>
           </tbody>
         </table>
-        </div>
-      </section>
-    </div>
-
-    <section class="card span2 z-verifies" style="margin-top: 12px">
-      <div class="hist-head">
-        <h3 class="card-title">DDL vérifiés</h3>
-        <span class="hist-count">{{ verifiesFiltres.length }}</span>
-        <div class="hist-tools">
-          <input v-model="histRecherche" type="search" class="hist-search" placeholder="Rechercher (lot, produit, vérificateur)…" />
-          <label class="dlab">Du <input type="date" v-model="histDu" /></label>
-          <label class="dlab">Au <input type="date" v-model="histAu" /></label>
-          <button class="hist-exp" @click="exporterHistoriqueCSV" :disabled="!verifiesFiltres.length">Exporter CSV</button>
-        </div>
-      </div>
-      <div v-if="!verifiesFiltres.length" class="empty">Aucun DDL vérifié pour ces critères.</div>
-      <div v-else class="z-verifies-scroll">
-      <table class="mini">
-        <thead><tr><th>Lot</th><th>Produit</th><th>Vérificateur</th><th class="right">Date d'envoi</th><th></th></tr></thead>
-        <tbody>
-          <template v-for="l in verifiesAffiches" :key="l.id">
-            <tr :class="{ 'ddl-triage': enTriageDdl(l), 'ddl-deviation': enDeviationDdl(l) }">
-              <td class="mono">{{ l.numero_lot }}</td>
-              <td class="desig">{{ prodNom(l) }}</td>
-              <td>{{ l.ddl_verificateur || '—' }}</td>
-              <td class="right nowrap">{{ fmtDate(l.ddl_date_verification) }}</td>
-              <td class="right nowrap">
-                <button v-if="estAdmin" class="link" @click="ouvrir(l)">Modifier</button>
-                <button v-if="peutEditer" class="link danger" @click="devalider(l)">Annuler</button>
-              </td>
-            </tr>
-            <tr v-if="verifEnCours === l.id">
-              <td colspan="5">
-                <div class="verif-form">
-                  <select v-model="superviseurChoix" class="sv-sel">
-                    <option value="">— Choisir un vérificateur —</option>
-                    <option v-for="s in superviseurs" :key="s" :value="s">{{ s }}</option>
-                    <option value="__autre__">＋ Autre (saisir un nom)…</option>
-                  </select>
-                  <input v-if="superviseurChoix === '__autre__'" list="superv-list" v-model="nouveauSuperviseur" placeholder="Nom du vérificateur" />
-                  <input type="date" v-model="vForm.date" /><label class="verif-chk"><input type="checkbox" v-model="vForm.avec_reserve" /> Avec réserve</label>
-                  <button class="btn sm" @click="valider(l)">Enregistrer</button>
-                  <button class="link" @click="verifEnCours = null">Annuler</button>
-                </div>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
       </div>
       <p v-if="verifiesFiltres.length > verifiesAffiches.length" class="empty">
         … {{ fmt(verifiesFiltres.length - verifiesAffiches.length) }} autres (affichage limité à {{ LIMITE }} ; affine la recherche ou les dates).
       </p>
     </section>
-      </div><!-- /.vd-main -->
-    </div><!-- /.vd-split -->
 
     <datalist id="superv-list">
       <option v-for="s in superviseurs" :key="s" :value="s"></option>
@@ -738,6 +782,143 @@ async function devalider(l) {
 
 <style scoped>
 .vd-page { color: #1b2733; }
+
+/* ====================== Cockpit QA ====================== */
+.vd-ck{
+  --ck-bg:#f2f4fb; --ck-ink:#0f172a; --ck-muted:#64748b; --ck-faint:#94a3b8;
+  --ck-line:#e7eaf3; --ck-line2:#eef1f8;
+  --ck-violet:#6d28d9; --ck-violet-soft:#efe9fe; --ck-violet-ink:#5b21b6;
+  --ck-teal:#0d9488; --ck-teal-soft:#d4f5ef;
+  --ck-amber:#d97706; --ck-amber-soft:#fdeecb;
+  --ck-red:#dc2626; --ck-red-soft:#fde3e3;
+  --ck-blue:#2563eb; --ck-blue-soft:#e3ebfe;
+}
+.vd-ck .card{background:#fff;border:1px solid var(--ck-line);border-radius:14px;overflow:hidden}
+
+/* toolbar */
+.ck-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 12px}
+.ck-chips{display:flex;gap:6px;flex-wrap:wrap}
+.ck-chip{font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid var(--ck-line);color:#334155;cursor:pointer}
+.ck-chip.on{background:var(--ck-violet);border-color:var(--ck-violet);color:#fff}
+.ck-sp{flex:1}
+.ck-btn{font-size:13px;font-weight:700;padding:8px 14px;border-radius:10px;border:1px solid var(--ck-violet);background:var(--ck-violet);color:#fff;cursor:pointer}
+.ck-btn.ghost{background:#fff;color:var(--ck-violet-ink);border-color:#d8ccf6}
+.ck-btn:disabled{opacity:.45;cursor:default}
+
+/* KPI hero */
+.ck-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:12px}
+.ck-kpi{background:#fff;border:1px solid var(--ck-line);border-radius:14px;padding:13px 15px;position:relative;overflow:hidden}
+.ck-kpi.accent{background:linear-gradient(180deg,#fbfaff,#fff);border-color:#e4d9fb}
+.ck-edge{position:absolute;left:0;top:0;bottom:0;width:4px}
+.e-violet{background:var(--ck-violet)} .e-teal,.e-ok{background:var(--ck-teal)} .e-amber,.e-warn{background:var(--ck-amber)} .e-red,.e-bad{background:var(--ck-red)} .e-blue{background:var(--ck-blue)}
+.ck-lab{font-size:11.5px;font-weight:700;color:var(--ck-muted);margin-bottom:6px}
+.ck-val{font-size:28px;font-weight:820;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.ck-val .pc{font-size:16px}
+.ck-val.ok{color:var(--ck-teal)} .ck-val.warn{color:var(--ck-amber)} .ck-val.bad{color:var(--ck-red)}
+.ck-meta{font-size:11px;color:var(--ck-faint);margin-top:6px;font-weight:600}
+.ck-split{display:flex;gap:4px;margin-top:8px}
+.ck-split .seg{height:6px;border-radius:3px;min-width:4px}
+.ck-ring{position:absolute;right:12px;top:12px}
+
+/* pipeline */
+.ck-pipe{display:flex;background:#fff;border:1px solid var(--ck-line);border-radius:14px;padding:4px;margin-bottom:14px}
+.ck-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:11px 8px;position:relative}
+.ck-stage .n{font-size:23px;font-weight:820;font-variant-numeric:tabular-nums}
+.ck-stage .n.amber{color:var(--ck-amber)} .ck-stage .n.blue{color:var(--ck-blue)} .ck-stage .n.teal{color:var(--ck-teal)}
+.ck-stage .t{font-size:11.5px;font-weight:700;color:var(--ck-muted);margin-top:2px;text-align:center}
+.ck-stage .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+.ck-stage .arw{position:absolute;right:-8px;top:50%;transform:translateY(-50%);color:var(--ck-faint);font-size:16px;z-index:2;background:#fff}
+
+/* grid */
+.ck-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;align-items:start}
+.ck-side{display:flex;flex-direction:column;gap:14px}
+.ck-ch{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--ck-line2);flex-wrap:wrap}
+.ck-ch h2{font-size:14.5px;font-weight:800;letter-spacing:-.01em}
+.ck-count{font-size:12px;font-weight:800;color:var(--ck-violet-ink);background:var(--ck-violet-soft);border-radius:999px;padding:2px 9px}
+.ck-ch .ck-sp{flex:1}
+.ck-tool{font-size:11.5px;color:var(--ck-muted);font-weight:600}
+.ck-fchips{display:flex;gap:5px}
+.ck-fchip{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--ck-line);background:#fff;color:#475569;cursor:pointer}
+.ck-fchip.on{background:#334155;border-color:#334155;color:#fff}
+.ck-fchip.t-tri.on{background:var(--ck-amber);border-color:var(--ck-amber)}
+.ck-fchip.t-dev.on{background:var(--ck-red);border-color:var(--ck-red)}
+
+/* priority list */
+.ck-plist{padding:6px 8px}
+.ck-prow{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
+.ck-prow:hover{background:#f8f9fe}
+.ck-prow.is-open{background:#f5f3fe}
+.ck-age{display:flex;flex-direction:column;align-items:center;justify-content:center;width:50px;height:46px;border-radius:10px;font-weight:850;line-height:1;flex:none}
+.ck-age .d{font-size:18px} .ck-age .j{font-size:9px;font-weight:700;opacity:.8;margin-top:2px}
+.ck-age.att-bad{background:var(--ck-red-soft);color:var(--ck-red)}
+.ck-age.att-warn{background:var(--ck-amber-soft);color:var(--ck-amber)}
+.ck-age.att-ok,.ck-age{background:#eef2f7;color:#64748b}
+.ck-pinfo{min-width:0}
+.ck-pinfo .ck-lot{font-weight:800;font-size:14px}
+.ck-pinfo .ck-prod{font-size:12.5px;color:var(--ck-muted);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck-tags{margin-top:4px;display:flex;gap:5px;flex-wrap:wrap}
+.ck-tag{font-size:10px;font-weight:750;padding:2px 7px;border-radius:6px}
+.ck-tag.t-perim{background:#eef2ff;color:#3730a3}
+.ck-tag.t-cond{background:var(--ck-teal-soft);color:#0f766e}
+.ck-tag.t-tri{background:var(--ck-amber-soft);color:#92400e}
+.ck-tag.t-dev{background:var(--ck-red-soft);color:#991b1b}
+.ck-pverif{display:flex;align-items:center;gap:8px;min-width:0}
+.ck-av{width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex:none}
+.ck-av.sm{width:26px;height:26px;font-size:10px} .ck-av.xs{width:22px;height:22px;font-size:9px;margin-right:7px}
+.ck-nm{font-size:12px;font-weight:650;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.ck-na{font-size:11.5px;font-weight:700;color:var(--ck-amber);background:var(--ck-amber-soft);padding:4px 9px;border-radius:7px}
+.ck-resv{font-size:12px;padding:5px 8px;border:1px solid #d8ccf6;border-radius:8px;background:#faf8ff;color:#5b21b6;font-weight:600;max-width:150px}
+.ck-go{font-size:12.5px;font-weight:750;color:#fff;background:var(--ck-violet);border:none;border-radius:9px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+.ck-go:hover{background:#5b21b6}
+.ck-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin:0 8px 8px;background:#f5f3fe;border:1px solid #ddd3f7;border-radius:11px}
+
+/* workload */
+.ck-wl{padding:8px 12px 12px}
+.ck-wgrp{padding:7px 2px 3px}
+.ck-wgrp-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.ck-wgrp-h .p{font-size:12px;font-weight:800;color:#0f172a}
+.ck-bal{font-size:10px;font-weight:750;padding:2px 7px;border-radius:999px}
+.ck-bal.ok{background:var(--ck-teal-soft);color:#0f766e} .ck-bal.warn{background:var(--ck-amber-soft);color:#92400e}
+.ck-wrow{display:grid;grid-template-columns:26px 1fr 26px;gap:9px;align-items:center;padding:4px 0}
+.ck-wrow.off{opacity:.5}
+.ck-wnm{font-size:12px;font-weight:600;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck-bar{height:9px;border-radius:6px;background:#eef1f8;overflow:hidden}
+.ck-bar>span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#8b5cf6,#6d28d9)}
+.ck-wn{font-size:12.5px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.ck-na-note{font-size:11.5px;color:var(--ck-amber);font-weight:650;margin-top:6px}
+
+/* suivi mensuel */
+.ck-plan{padding:10px 14px 14px}
+.ck-plan-t{font-size:11.5px;font-weight:750;color:var(--ck-muted);margin:6px 0 4px}
+.ck-plan-h{font-weight:600;color:var(--ck-faint)}
+.ck-bars{display:flex;align-items:flex-end;gap:5px;height:66px}
+.ck-bcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%}
+.ck-bcol.clk{cursor:pointer} .ck-bcol.clk:hover .ck-bfill{filter:brightness(1.08)}
+.ck-btrack{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.ck-bfill{width:70%;max-width:16px;min-height:2px;border-radius:4px 4px 0 0}
+.ck-bfill.teal{background:var(--ck-teal)} .ck-bfill.amber{background:var(--ck-amber)}
+.ck-bl{font-size:9.5px;color:var(--ck-faint);font-weight:650}
+.ck-bl.cur{color:var(--ck-violet);font-weight:850}
+
+/* history */
+.ck-hist{margin-top:14px}
+.ck-htbl{overflow-x:auto}
+.ck-st{font-size:11px;font-weight:750;padding:3px 9px;border-radius:999px;display:inline-block;white-space:nowrap}
+.ck-st.st-ok{background:var(--ck-teal-soft);color:#0f766e}
+.ck-st.st-res{background:var(--ck-amber-soft);color:#92400e}
+.ck-st.st-dev{background:var(--ck-red-soft);color:#991b1b}
+.vd-ck .mini td,.vd-ck .mini th{padding:9px 14px}
+
+@media (max-width:1100px){
+  .ck-kpis{grid-template-columns:repeat(3,1fr)}
+  .ck-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .ck-kpis{grid-template-columns:repeat(2,1fr)}
+  .ck-pipe{flex-wrap:wrap} .ck-stage{flex-basis:46%}
+  .ck-prow{grid-template-columns:auto 1fr;grid-auto-rows:auto}
+  .ck-pverif{grid-column:2} .ck-go{grid-column:1 / -1}
+}
 
 /* ============ DISPOSITION ============
    Les cartes sont des enfants DIRECTS de .verif-3col, sans colonne intermédiaire.
