@@ -523,8 +523,13 @@ const attenteAges = computed(() => {
   for (const l of attente.value) { const c = clsAttente(l); if (c === 'att-bad') bad++; else if (c === 'att-warn') warn++; else ok++ }
   return { bad, warn, ok }
 })
-// Liste « à traiter » triée du plus ancien au plus récent (respecte le filtre triage/déviation)
-const attenteTriee = computed(() => [...attenteFiltree.value].sort((a, b) => (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)))
+// Liste « à traiter » : d'abord les lots « Conditionné · DDL en attente » (conditionnement finalisé),
+// puis l'ordre selon l'ancienneté (du plus ancien au plus récent) ; respecte le filtre triage/déviation.
+const attenteTriee = computed(() => [...attenteFiltree.value].sort((a, b) => {
+  const fa = alarmeCondType(a) === 'fini' ? 0 : 1, fb = alarmeCondType(b) === 'fini' ? 0 : 1
+  if (fa !== fb) return fa - fb
+  return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
+}))
 // Pipeline de vérification
 const pipeline = computed(() => {
   const na = repartitionParVerif.value.nonAttribue
