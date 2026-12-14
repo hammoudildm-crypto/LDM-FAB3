@@ -558,7 +558,7 @@ const rechercheCompar = ref('')
 const historiqueFiltre = computed(() => {
   const q = normP(rechercheCompar.value).trim()
   if (!q) return historique.value.filter(h => comparo.value.includes(String(h.id)))
-  return historique.value.filter(h => comparo.value.includes(String(h.id)) || normP((h.numero_lot || '') + ' ' + (h.libelle || '') + ' ' + (prodNom(h.produit_id) || '')).includes(q))
+  return historique.value.filter(h => comparo.value.includes(String(h.id)) || normP((h.numero_lot || '') + ' ' + (h.libelle || '') + ' ' + (prodLabel(h.produit_id) || '')).includes(q))
 })
 async function supprimerAnalyse(h) {
   if (!window.confirm('Supprimer l\'analyse du lot ' + (h.numero_lot || '—') + ' (' + frDate(h.date_analyse) + (h.libelle ? ' · ' + h.libelle : '') + ') ?')) return
