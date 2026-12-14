@@ -194,6 +194,18 @@
             </tbody>
           </table>
         </div>
+
+        <div v-if="interpCompar.items.length" class="gr-cmp-interp">
+          <div class="gr-chart-t" style="margin-top:6px">Interprétation de la comparaison</div>
+          <p v-if="interpCompar.concl" class="gr-concl">{{ interpCompar.concl }}</p>
+          <ul class="gr-interp">
+            <li v-for="(it, i) in interpCompar.items" :key="'ci' + i" :style="{ borderColor: NIV[it.level] }">
+              <span class="gr-interp-dot" :style="{ background: NIV[it.level] }"></span>
+              <div><b>{{ it.titre }}</b><span>{{ it.texte }}</span></div>
+            </li>
+          </ul>
+          <p class="gr-interp-foot">Lecture indicative générée à partir des D10/D50/D90, span, densités et indices de Carr / Hausner des lots sélectionnés. Elle ne remplace pas l'évaluation du responsable qualité.</p>
+        </div>
       </template>
     </section>
   </div>
@@ -768,6 +780,88 @@ const comparTable = computed(() => lotsCompares.value.map((L, i) => ({
   densApp: L.densApp, densTass: L.densTass, hausner: L.hausner, carr: L.carr,
   flow: flowCalc(L.carr)
 })))
+
+// Interprétation comparative des lots sélectionnés
+const interpCompar = computed(() => {
+  const L = comparTable.value
+  if (L.length < 2) return { items: [], concl: '' }
+  const items = []
+  const uM = (v) => Math.round(v) + ' µm'
+  const moy = (arr) => arr.reduce((s, x) => s + x, 0) / arr.length
+
+  // Finesse (D50) : plage et écart entre lots
+  const d50s = L.filter(x => x.d50 != null)
+  let ecartD50 = null
+  if (d50s.length >= 2) {
+    const tri = [...d50s].sort((a, b) => a.d50 - b.d50)
+    const mn = tri[0], mx = tri[tri.length - 1], m = moy(d50s.map(x => x.d50))
+    ecartD50 = m > 0 ? (mx.d50 - mn.d50) / m * 100 : 0
+    const lvl = ecartD50 < 15 ? 'ok' : ecartD50 < 30 ? 'warn' : 'bad'
+    items.push({
+      level: lvl, titre: 'Finesse (D50)',
+      texte: `De ${uM(mn.d50)} (${mn.label}, le plus fin) à ${uM(mx.d50)} (${mx.label}, le plus grossier) — écart ${ecartD50.toFixed(0)} % autour de la moyenne (${uM(m)}). ` +
+        (ecartD50 < 15 ? 'Lots cohérents en finesse.' : ecartD50 < 30 ? 'Variabilité notable de finesse entre lots.' : 'Forte variabilité : finesse peu reproductible.')
+    })
+  }
+
+  // Régularité inter-lots (CV du D50) — à partir de 3 lots
+  if (d50s.length >= 3) {
+    const m = moy(d50s.map(x => x.d50))
+    const sd = Math.sqrt(moy(d50s.map(x => (x.d50 - m) ** 2)))
+    const cv = m > 0 ? sd / m * 100 : 0
+    const atyp = [...d50s].sort((a, b) => Math.abs(b.d50 - m) - Math.abs(a.d50 - m))[0]
+    const lvl = cv < 10 ? 'ok' : cv < 20 ? 'warn' : 'bad'
+    items.push({
+      level: lvl, titre: 'Régularité inter-lots',
+      texte: `Coefficient de variation du D50 = ${cv.toFixed(0)} % sur ${d50s.length} lots → ` +
+        (cv < 10 ? 'procédé reproductible.' : cv < 20 ? `reproductibilité moyenne, à surveiller (lot le plus atypique : ${atyp.label}).` : `reproductibilité insuffisante (lot le plus éloigné : ${atyp.label}).`)
+    })
+  }
+
+  // Étalement (span)
+  const spans = L.filter(x => x.span != null)
+  if (spans.length >= 2) {
+    const tri = [...spans].sort((a, b) => a.span - b.span)
+    const mn = tri[0], mx = tri[tri.length - 1]
+    const lvl = mx.span <= 2 ? 'ok' : mx.span <= 3 ? 'warn' : 'bad'
+    items.push({
+      level: lvl, titre: 'Étalement (span)',
+      texte: `De ${mn.span.toFixed(2)} (${mn.label}, le plus homogène) à ${mx.span.toFixed(2)} (${mx.label}, le plus étalé). ` +
+        (mx.span > 2 ? `${mx.label} : distribution large → risque de ségrégation.` : 'Distributions homogènes sur tous les lots.')
+    })
+  }
+
+  // Écoulement (Carr / Hausner)
+  const carrs = L.filter(x => x.carr != null)
+  if (carrs.length >= 2) {
+    const best = [...carrs].sort((a, b) => a.carr - b.carr)[0]
+    const worst = [...carrs].sort((a, b) => b.carr - a.carr)[0]
+    const lvl = worst.carr <= 20 ? 'ok' : worst.carr <= 25 ? 'warn' : 'bad'
+    items.push({
+      level: lvl, titre: 'Écoulement',
+      texte: `Meilleur : ${best.label} (Carr ${best.carr.toFixed(1)} %, ${best.flow.t.toLowerCase()}) · le plus limitant : ${worst.label} (Carr ${worst.carr.toFixed(1)} %, ${worst.flow.t.toLowerCase()}).`
+    })
+  }
+
+  // Densité apparente
+  const das = L.filter(x => x.densApp != null)
+  if (das.length >= 2) {
+    const tri = [...das].sort((a, b) => a.densApp - b.densApp)
+    items.push({
+      level: 'info', titre: 'Densité apparente',
+      texte: `De ${tri[0].densApp.toFixed(3)} (${tri[0].label}) à ${tri[tri.length - 1].densApp.toFixed(3)} g/mL (${tri[tri.length - 1].label}).`
+    })
+  }
+
+  // Conclusion de synthèse
+  const parts = []
+  if (ecartD50 != null) parts.push(ecartD50 < 15 ? 'finesse cohérente' : 'finesse variable')
+  if (spans.length >= 2) { const worst = Math.max(...spans.map(x => x.span)); parts.push(worst <= 2 ? 'distributions homogènes' : 'au moins un lot à distribution large') }
+  if (carrs.length >= 2) { const worst = Math.max(...carrs.map(x => x.carr)); parts.push(worst <= 20 ? 'écoulement correct partout' : 'un lot à écoulement limitant') }
+  const concl = `${L.length} lots comparés — ` + (parts.length ? parts.join(', ') + '.' : 'données insuffisantes pour conclure.')
+
+  return { items, concl }
+})
 </script>
 
 <style scoped>
