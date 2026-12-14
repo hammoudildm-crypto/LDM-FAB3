@@ -272,7 +272,9 @@ const repartitionParVerif = computed(() => {
     ;(groupes[p] = groupes[p] || []).push({ nom: v, n: cnt[v], tot: totCnt[v] || 0, dispo: supDispo.value.includes(v) })
   }
   const out = Object.entries(groupes).map(([perimetre, vs]) => {
-    vs.sort((a, b) => a.nom.localeCompare(b.nom))
+    // « au moins chargé » : vérificateurs triés par charge (Attente) croissante — les disponibles
+    // d'abord — puis par ordre alphabétique à charge égale. Les périmètres restent alphabétiques.
+    vs.sort((a, b) => (Number(b.dispo) - Number(a.dispo)) || (a.n - b.n) || a.nom.localeCompare(b.nom))
     const ns = vs.map(x => x.n)
     const max = Math.max(...ns, 0), min = ns.length ? Math.min(...ns) : 0
     return { perimetre, vs, total: ns.reduce((s, x) => s + x, 0), max, equilibre: (max - min) <= 1 }
