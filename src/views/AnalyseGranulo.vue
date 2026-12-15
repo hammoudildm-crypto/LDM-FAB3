@@ -49,9 +49,9 @@
             <thead><tr><th>Tamis <span class="u">(µm)</span></th><th class="r">Brut (g)</th><th class="r">Net (g)</th><th class="r">Retenu (g)</th><th class="r">Retenu %</th><th class="r">Passant cumulé %</th><th class="r">Refus cumulé %</th><th></th></tr></thead>
             <tbody>
               <tr v-for="(s, i) in sieves" :key="i">
-                <td><input v-model.number="s.taille" type="number" min="0" step="any" class="gr-in" /></td>
-                <td class="r"><input v-model.number="s.brut" type="number" min="0" step="any" class="gr-in r" placeholder="0" /></td>
-                <td class="r"><input v-model.number="s.net" type="number" min="0" step="any" class="gr-in r" placeholder="0" /></td>
+                <td><input v-model.number="s.taille" type="number" inputmode="decimal" @wheel="noWheel" min="0" step="any" class="gr-in" /></td>
+                <td class="r"><input v-model.number="s.brut" type="number" inputmode="decimal" @wheel="noWheel" min="0" step="any" class="gr-in r" placeholder="0" /></td>
+                <td class="r"><input v-model.number="s.net" type="number" inputmode="decimal" @wheel="noWheel" min="0" step="any" class="gr-in r" placeholder="0" /></td>
                 <td class="r reten">{{ retenuTxt(s) }}</td>
                 <td class="r">{{ pct1(pctOf(s)) }}</td>
                 <td class="r pass">{{ pct1(passantCumOf(s)) }}</td>
@@ -97,12 +97,12 @@
       <h2 class="card-title">Densité apparente / tassée — compressibilité</h2>
       <div class="gr-split">
         <div class="gr-dens" :class="{ 'gr-ro': verrou }">
-          <label class="gr-f"><span>Masse de l'échantillon (g)</span><input v-model.number="masse" type="number" min="0" step="any" /></label>
+          <label class="gr-f"><span>Masse de l'échantillon (g)</span><input v-model.number="masse" type="number" inputmode="decimal" @wheel="noWheel" min="0" step="any" /></label>
           <div class="gr-taps">
             <div class="gr-taps-h">Volumes (mL) — tassement</div>
             <div v-for="(t, i) in taps" :key="i" class="gr-tap">
               <input v-model="t.label" class="gr-tap-l" />
-              <input v-model.number="t.v" type="number" min="0" step="any" class="gr-tap-v" placeholder="mL" />
+              <input v-model.number="t.v" type="number" inputmode="decimal" @wheel="noWheel" min="0" step="any" class="gr-tap-v" placeholder="mL" />
               <button v-if="taps.length > 2" class="gr-tap-x" @click="taps.splice(i, 1)" title="Retirer">✕</button>
             </div>
             <button class="btn ghost sm" @click="taps.push({ label: 'V' + (taps.length), v: null })">＋ Ajouter un palier</button>
@@ -261,6 +261,9 @@ function reset() {
   for (const t of taps) t.v = null
   analyseChargeeId.value = null; analyseChargeeLot.value = ''; verrou.value = false; snapCharge.value = ''; demandeSave.value = false
 }
+
+// Empêche la molette de la souris de modifier une valeur saisie au survol du champ (changement accidentel)
+function noWheel(e) { if (document.activeElement === e.target) { e.preventDefault(); e.target.blur() } }
 
 // ---- Granulométrie ----
 const retenuG = (r) => (Number(r.brut) || 0) - (Number(r.net) || 0)
@@ -968,6 +971,10 @@ const interpCompar = computed(() => {
 .gr-tbl tr.somme td { font-weight: 800; background: #0f172a; color: #fff; border: none; }
 .gr-in { width: 62px; padding: 4px 5px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; font-size: 12.5px; }
 .gr-in.r { text-align: right; }
+/* Champs numériques sans flèches (haut/bas) : évite de modifier une valeur saisie par erreur */
+.gr-page input[type="number"]::-webkit-outer-spin-button,
+.gr-page input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.gr-page input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .gr-tbl td.act button { border: 0; background: transparent; color: #cbd5e1; cursor: pointer; font-size: 13px; }
 .gr-tbl td.act button:hover { color: #ef4444; }
 .gr-d { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 14px; }
