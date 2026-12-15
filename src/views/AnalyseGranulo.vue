@@ -35,8 +35,10 @@
           </ul>
         </div>
         <button class="btn ghost" @click="reporterPQR">↗ Reporter vers PQR (D50 &amp; densité)</button>
+        <button class="btn ghost" @click="ouvrirImportG">⬆ Importer Excel</button>
         <button class="btn ghost" @click="exporterPDF">🖨 Export PDF</button>
         <button class="btn ghost" @click="reset">↺ Réinitialiser</button>
+        <input ref="fichierInputG" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onFichierG" />
       </div>
     </section>
 
@@ -232,6 +234,39 @@
         </div>
       </div>
     </div>
+
+    <!-- Import Excel / CSV -->
+    <div v-if="importGOuvert" class="gr-ov" @click.self="fermerImportG">
+      <div class="gr-dlg gr-import-modal">
+        <h3>⬆ Importer le tamisage (Excel / CSV)</h3>
+        <div class="gr-import-drop" @click="choisirFichierG">
+          <div class="ic">📄</div>
+          <div class="t">{{ importGNom || 'Choisir un fichier .xlsx, .xls ou .csv' }}</div>
+          <div class="s">1re ligne = en-têtes · colonnes : Tamis (µm), Brut (g), Net (g)</div>
+        </div>
+        <div class="gr-import-tools">
+          <button class="btn ghost sm" @click="telechargerModeleG">↧ Modèle CSV</button>
+          <span class="gr-import-hint">Une seule colonne de masse retenue ? nomme-la <b>Net</b> ou <b>Refus</b>.</span>
+        </div>
+        <p v-if="importGChargement" class="muted" style="margin:6px 0">Lecture du fichier…</p>
+        <div v-if="importGLignes.length" class="gr-import-prev">
+          <table class="gr-tbl">
+            <thead><tr><th>Tamis (µm)</th><th class="r">Brut (g)</th><th class="r">Net (g)</th></tr></thead>
+            <tbody>
+              <tr v-for="(l, i) in importGLignes.slice(0, 7)" :key="i">
+                <td>{{ l.taille }}</td><td class="r">{{ l.brut == null ? '—' : l.brut }}</td><td class="r">{{ l.net == null ? '—' : l.net }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="importGLignes.length > 7" class="gr-import-more">+ {{ importGLignes.length - 7 }} autres tamis</div>
+          <div v-if="importGMasse != null" class="gr-import-masse">Masse échantillon détectée : <b>{{ importGMasse }} g</b></div>
+        </div>
+        <div class="gr-dlg-act">
+          <button class="btn" @click="appliquerImportG" :disabled="!importGLignes.length">Remplir le tableau ({{ importGLignes.length }})</button>
+          <button class="btn ghost" @click="fermerImportG">Annuler</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -264,6 +299,88 @@ function reset() {
 
 // Empêche la molette de la souris de modifier une valeur saisie au survol du champ (changement accidentel)
 function noWheel(e) { if (document.activeElement === e.target) { e.preventDefault(); e.target.blur() } }
+
+// ---------- Import Excel / CSV (remplit le tableau des tamis) ----------
+const importGOuvert = ref(false)
+const importGLignes = ref([])     // [{ taille, brut, net }]
+const importGMasse = ref(null)
+const importGNom = ref('')
+const importGChargement = ref(false)
+const fichierInputG = ref(null)
+
+function normG(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[._\-()]+/g, ' ').replace(/\s+/g, ' ').trim() }
+const COLS_G = [
+  ['taille', ['taille', 'tamis', 'ouverture', 'maille', 'um', 'µm', 'microns', 'diametre', 'mesh']],
+  ['brut', ['brut', 'masse brute', 'poids brut', 'tare net', 'brut g']],
+  ['net', ['net', 'masse nette', 'tare', 'poids net', 'net g']],
+  ['retenu', ['retenu', 'refus', 'masse retenue', 'retenue', 'retained']],
+  ['masse', ['masse echantillon', 'masse totale', 'prise d essai', 'echantillon']],
+]
+function mapCleG(entete) { const n = normG(entete); for (const [champ, alias] of COLS_G) { if (alias.some(a => normG(a) === n)) return champ } return null }
+const numG = (v) => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(',', '.').replace(/[^\d.\-]/g, '')); return isNaN(n) ? null : n }
+
+let XLSXg = null
+async function ensureXLSXg() {
+  if (XLSXg) return XLSXg
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/package/dist/xlsx.full.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('Chargement de la librairie Excel impossible (vérifie la connexion).')); document.head.appendChild(sc) })
+  XLSXg = window.XLSX; return XLSXg
+}
+
+function ouvrirImportG() { importGOuvert.value = true; importGLignes.value = []; importGMasse.value = null; importGNom.value = ''; erreur.value = ''; if (fichierInputG.value) fichierInputG.value.value = '' }
+function fermerImportG() { importGOuvert.value = false }
+function choisirFichierG() { if (fichierInputG.value) fichierInputG.value.click() }
+
+async function onFichierG(e) {
+  const f = e.target.files && e.target.files[0]; if (!f) return
+  importGNom.value = f.name; importGChargement.value = true; erreur.value = ''
+  try {
+    const XLSX = await ensureXLSXg()
+    const buf = await f.arrayBuffer()
+    const wb = XLSX.read(buf, { type: 'array' })
+    const ws = wb.Sheets[wb.SheetNames[0]]
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, raw: true })
+    if (!rows.length) { erreur.value = 'Fichier vide.'; importGChargement.value = false; return }
+    const entetes = (rows[0] || []).map(mapCleG)
+    if (!entetes.includes('taille')) { erreur.value = 'Colonne « Tamis (µm) » introuvable dans la 1re ligne. Utilise le modèle.'; importGChargement.value = false; return }
+    const lignes = []; let masseEch = null
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i]; if (!r || !r.length) continue
+      const o = {}
+      for (let c = 0; c < entetes.length; c++) if (entetes[c]) o[entetes[c]] = r[c]
+      if (o.masse != null && masseEch == null) masseEch = numG(o.masse)
+      const taille = numG(o.taille)
+      if (taille == null) continue
+      let brut = numG(o.brut), net = numG(o.net)
+      const retenu = numG(o.retenu)
+      if (brut == null && retenu != null) { brut = retenu; net = net == null ? 0 : net }  // une seule colonne de masse retenue
+      lignes.push({ taille, brut: brut == null ? null : brut, net: net == null ? null : net })
+    }
+    lignes.sort((a, b) => a.taille - b.taille)
+    importGLignes.value = lignes; importGMasse.value = masseEch
+    if (!lignes.length) erreur.value = 'Aucune ligne de tamis valide.'
+  } catch (ex) { erreur.value = (ex && ex.message) || String(ex) }
+  importGChargement.value = false
+}
+
+function appliquerImportG() {
+  if (!importGLignes.value.length) return
+  sieves.splice(0, sieves.length)
+  for (const l of importGLignes.value) sieves.push({ taille: l.taille, brut: l.brut, net: l.net })
+  if (importGMasse.value != null) masse.value = importGMasse.value
+  // nouvelle saisie : on repart d'une analyse non enregistrée (pas de verrou)
+  analyseChargeeId.value = null; analyseChargeeLot.value = ''; verrou.value = false; snapCharge.value = ''; demandeSave.value = false
+  message.value = importGLignes.value.length + ' tamis importés depuis ' + (importGNom.value || 'le fichier')
+  importGOuvert.value = false
+}
+
+function telechargerModeleG() {
+  const cols = ['Tamis (µm)', 'Brut (g)', 'Net (g)', 'Masse échantillon (g)']
+  const ex = [['0', '', '', '50'], ['50', '2.30', '0.00', ''], ['125', '5.10', '0.00', ''], ['250', '12.40', '0.00', ''], ['500', '8.20', '0.00', '']]
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
+  const lignes = [cols.map(esc).join(';'), ...ex.map(r => r.map(esc).join(';'))]
+  const blob = new Blob(['﻿' + lignes.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'modele_granulometrie.csv'; a.click()
+}
 
 // ---- Granulométrie ----
 const retenuG = (r) => (Number(r.brut) || 0) - (Number(r.net) || 0)
@@ -1092,6 +1209,22 @@ const interpCompar = computed(() => {
 .gr-dlg p { margin: 0 0 16px; font-size: 13.5px; color: #475569; }
 .gr-dlg-act { display: flex; flex-direction: column; gap: 8px; }
 .gr-dlg-act .btn { width: 100%; }
+
+/* ----- import Excel / CSV ----- */
+.gr-import-modal { max-width: 540px; }
+.gr-import-drop { border: 2px dashed #c4b2f5; border-radius: 12px; background: #f5f3ff; padding: 20px; text-align: center; color: #5b21b6; cursor: pointer; transition: background .15s; margin-bottom: 11px; }
+.gr-import-drop:hover { background: #efe7fe; }
+.gr-import-drop .ic { font-size: 24px; }
+.gr-import-drop .t { font-weight: 750; margin-top: 5px; font-size: 13px; }
+.gr-import-drop .s { font-size: 11px; color: #7c5cc4; margin-top: 3px; }
+.gr-import-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.gr-import-tools .btn.sm { margin-top: 0; }
+.gr-import-hint { font-size: 11px; color: #64748b; }
+.gr-import-hint b { color: #6d28d9; }
+.gr-import-prev { border: 1px solid #ece9f6; border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+.gr-import-prev .gr-tbl { font-size: 12px; }
+.gr-import-more { padding: 6px 10px; font-size: 11px; color: #94a3b8; background: #faf9fe; font-weight: 650; }
+.gr-import-masse { padding: 7px 10px; font-size: 11.5px; color: #5b21b6; background: #f5f3ff; }
 
 /* ===================== Mobile iPhone ===================== */
 @media (max-width: 480px) {

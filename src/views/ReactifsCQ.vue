@@ -334,6 +334,119 @@ async function sauverBudget() {
   } catch (e) { erreur.value = (e && e.message) || String(e) }
   budgetEnreg.value = false
 }
+
+// ---------- Import Excel / CSV ----------
+const importOuvert = ref(false)
+const importLignes = ref([])
+const importApercu = ref([])
+const importErreurs = ref(0)
+const importNom = ref('')
+const importEnreg = ref(false)
+const importChargement = ref(false)
+const fichierInput = ref(null)
+
+const COLS = [
+  ['designation', ['designation', 'nom', 'libelle', 'produit', 'reactif']],
+  ['type', ['type', 'categorie']],
+  ['reference', ['reference', 'ref']],
+  ['fournisseur', ['fournisseur', 'supplier', 'marque']],
+  ['lot', ['lot', 'n lot', 'numero de lot', 'batch']],
+  ['coa', ['coa', 'certificat', 'n coa']],
+  ['quantite', ['quantite', 'qte', 'stock', 'quantity']],
+  ['unite', ['unite', 'u', 'unit']],
+  ['prix_unitaire', ['prix unitaire', 'prix', 'prix u', 'pu', 'cout', 'prix da']],
+  ['seuil_mini', ['seuil mini', 'seuil', 'seuil minimum', 'stock mini']],
+  ['conservation', ['conservation', 'stockage', 'temperature']],
+  ['emplacement', ['emplacement', 'localisation', 'armoire', 'lieu']],
+  ['date_reception', ['date reception', 'reception', 'recu le']],
+  ['date_peremption', ['date peremption', 'peremption', 'expiration', 'expire']],
+]
+function norm(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[._\-()]+/g, ' ').replace(/\s+/g, ' ').trim() }
+function mapCle(entete) { const n = norm(entete); for (const [champ, alias] of COLS) { if (alias.some(a => norm(a) === n)) return champ } return null }
+const CONS_MAP = { frigo: 'frigo', refrigere: 'frigo', '2 8': 'frigo', froid: 'frigo', ambiant: 'ambiant', ambiante: 'ambiant', congelateur: 'congelateur', congele: 'congelateur' }
+function toISO(v) {
+  if (v == null || v === '') return null
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10)
+  const s = String(v).trim()
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+  m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/); if (m) { let a = m[3]; if (a.length === 2) a = '20' + a; return `${a}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` }
+  const d = new Date(s); return isNaN(d) ? null : d.toISOString().slice(0, 10)
+}
+
+let XLSXlib = null
+async function ensureXLSX() {
+  if (XLSXlib) return XLSXlib
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/package/dist/xlsx.full.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('Chargement de la librairie Excel impossible (vérifie la connexion).')); document.head.appendChild(sc) })
+  XLSXlib = window.XLSX; return XLSXlib
+}
+
+function ouvrirImport() { importOuvert.value = true; importLignes.value = []; importApercu.value = []; importErreurs.value = 0; importNom.value = ''; erreur.value = ''; if (fichierInput.value) fichierInput.value.value = '' }
+function fermerImport() { importOuvert.value = false }
+function choisirFichier() { if (fichierInput.value) fichierInput.value.click() }
+
+async function onFichier(e) {
+  const f = e.target.files && e.target.files[0]; if (!f) return
+  importNom.value = f.name; importChargement.value = true; erreur.value = ''
+  try {
+    const XLSX = await ensureXLSX()
+    const buf = await f.arrayBuffer()
+    const wb = XLSX.read(buf, { type: 'array', cellDates: true })
+    const ws = wb.Sheets[wb.SheetNames[0]]
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, raw: true })
+    if (!rows.length) { erreur.value = 'Fichier vide.'; importChargement.value = false; return }
+    const entetes = (rows[0] || []).map(mapCle)
+    if (!entetes.includes('designation')) { erreur.value = 'Colonne « Désignation » introuvable dans la 1re ligne. Utilise le modèle.'; importChargement.value = false; return }
+    const lignes = [], apercu = []; let err = 0
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i]; if (!r || !r.length) continue
+      const o = {}
+      for (let c = 0; c < entetes.length; c++) if (entetes[c]) o[entetes[c]] = r[c]
+      if (o.designation == null || String(o.designation).trim() === '') { if (Object.values(o).some(v => v != null && v !== '')) err++; continue }
+      let type = o.type ? norm(o.type).split(' ')[0] : 'reactif'
+      if (!['reactif', 'solvant', 'etalon', 'solution', 'indicateur'].includes(type)) type = 'reactif'
+      const l = {
+        designation: String(o.designation).trim(), type,
+        reference: o.reference != null && o.reference !== '' ? String(o.reference).trim() : null,
+        fournisseur: o.fournisseur != null && o.fournisseur !== '' ? String(o.fournisseur).trim() : null,
+        lot: o.lot != null && o.lot !== '' ? String(o.lot).trim() : null,
+        coa: o.coa != null && o.coa !== '' ? String(o.coa).trim() : null,
+        quantite: Number(o.quantite) || 0,
+        unite: o.unite != null && o.unite !== '' ? String(o.unite).trim() : null,
+        prix_unitaire: o.prix_unitaire != null && o.prix_unitaire !== '' ? Number(o.prix_unitaire) : null,
+        seuil_mini: Number(o.seuil_mini) || 0,
+        conservation: o.conservation ? (CONS_MAP[norm(o.conservation)] || 'ambiant') : 'ambiant',
+        emplacement: o.emplacement != null && o.emplacement !== '' ? String(o.emplacement).trim() : null,
+        date_reception: toISO(o.date_reception),
+        date_peremption: toISO(o.date_peremption),
+      }
+      lignes.push(l)
+      apercu.push({ designation: l.designation, fournisseur: l.fournisseur, quantite: l.quantite, unite: l.unite, date_peremption: l.date_peremption })
+    }
+    importLignes.value = lignes; importApercu.value = apercu; importErreurs.value = err
+    if (!lignes.length) erreur.value = 'Aucune ligne valide à importer.'
+  } catch (ex) { erreur.value = (ex && ex.message) || String(ex) }
+  importChargement.value = false
+}
+
+async function lancerImport() {
+  if (!importLignes.value.length) return
+  importEnreg.value = true; erreur.value = ''
+  try {
+    const { data, error } = await supabase.from('reactifs_cq').insert(importLignes.value).select('*')
+    if (error) throw error
+    if (data) reactifs.value.push(...data)
+    importOuvert.value = false
+  } catch (ex) { erreur.value = (ex && ex.message) || String(ex) }
+  importEnreg.value = false
+}
+
+function telechargerModele() {
+  const cols = ['Désignation', 'Type', 'Référence', 'Fournisseur', 'Lot', 'CoA', 'Quantité', 'Unité', 'Prix unitaire', 'Seuil mini', 'Conservation', 'Emplacement', 'Date réception', 'Péremption']
+  const ex = ['Acétonitrile HPLC', 'solvant', 'REF-123', 'Merck', 'AZ1', 'COA-9', '24', 'L', '18500', '5', 'ambiant', 'Armoire A1', '2026-01-10', '2027-08-12']
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
+  const blob = new Blob(['﻿' + [cols.map(esc).join(';'), ex.map(esc).join(';')].join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'modele_reactifs.csv'; a.click()
+}
 </script>
 
 <template>
@@ -352,8 +465,10 @@ async function sauverBudget() {
       <!-- Barre d'actions -->
       <div class="rc-top">
         <span class="rc-sp"></span>
+        <button v-if="peutEditer" class="rc-btn ghost" @click="ouvrirImport">⬆ Importer</button>
         <button class="rc-btn ghost" @click="exportCSV">↧ Export</button>
         <button v-if="peutEditer" class="rc-btn" @click="ouvrirAjout">+ Réactif</button>
+        <input ref="fichierInput" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onFichier" />
       </div>
 
       <!-- KPI -->
@@ -659,6 +774,53 @@ async function sauverBudget() {
         </div>
       </div>
     </div>
+
+    <!-- Modal import Excel / CSV -->
+    <div v-if="importOuvert" class="rc-modal" @click.self="fermerImport">
+      <div class="rc-modal-in rc-import">
+        <div class="rc-modal-h">
+          <h3>⬆ Importer des réactifs (Excel / CSV)</h3>
+          <button class="rc-x" @click="fermerImport">×</button>
+        </div>
+
+        <div class="rc-import-body">
+          <div class="rc-import-drop" @click="choisirFichier">
+            <div class="ic">📄</div>
+            <div class="t">{{ importNom || 'Choisir un fichier .xlsx, .xls ou .csv' }}</div>
+            <div class="s">clique pour choisir · 1re ligne = en-têtes de colonnes</div>
+          </div>
+          <div class="rc-import-tools">
+            <button class="rc-btn ghost sm" @click="telechargerModele">↧ Modèle Excel/CSV</button>
+            <span class="rc-import-map">Colonnes reconnues : <b>Désignation</b>, Type, Référence, Fournisseur, Lot, CoA, <b>Quantité</b>, Unité, Prix unitaire, Seuil mini, Conservation, Emplacement, Réception, Péremption.</span>
+          </div>
+
+          <p v-if="importChargement" class="muted" style="padding:6px 2px">Lecture du fichier…</p>
+
+          <div v-if="importApercu.length" class="rc-import-prev">
+            <table class="rc-tbl rc-import-tbl">
+              <thead><tr><th>Désignation</th><th>Fournisseur</th><th class="n">Qté</th><th>Unité</th><th>Péremption</th></tr></thead>
+              <tbody>
+                <tr v-for="(l, i) in importApercu.slice(0, 8)" :key="i">
+                  <td>{{ l.designation }}</td><td>{{ l.fournisseur || '—' }}</td>
+                  <td class="n">{{ fmt(l.quantite) }}</td><td>{{ l.unite || '—' }}</td>
+                  <td>{{ l.date_peremption ? fmtDate(l.date_peremption) : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-if="importApercu.length > 8" class="rc-import-more">+ {{ importApercu.length - 8 }} autres lignes</div>
+          </div>
+        </div>
+
+        <div class="rc-modal-f">
+          <span class="rc-import-chk" :class="{ warn: importErreurs }">
+            <template v-if="importLignes.length">✓ {{ importLignes.length }} ligne{{ importLignes.length > 1 ? 's' : '' }} prête{{ importLignes.length > 1 ? 's' : '' }}<span v-if="importErreurs"> · {{ importErreurs }} ignorée{{ importErreurs > 1 ? 's' : '' }} (sans désignation)</span></template>
+          </span>
+          <span class="rc-sp"></span>
+          <button class="rc-btn ghost" @click="fermerImport" :disabled="importEnreg">Annuler</button>
+          <button class="rc-btn" @click="lancerImport" :disabled="importEnreg || !importLignes.length">{{ importEnreg ? '…' : 'Importer ' + importLignes.length + ' réactif' + (importLignes.length > 1 ? 's' : '') }}</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -800,6 +962,25 @@ async function sauverBudget() {
 .rc-form input,.rc-form select{font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font-weight:500;color:#0f172a}
 .f-sep{grid-column:1 / -1;font-size:11px;font-weight:800;color:var(--grn-ink);text-transform:uppercase;letter-spacing:.04em;border-top:1px solid var(--line2);padding-top:12px;margin-top:2px}
 .rc-modal-f{display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--line2)}
+
+/* ----- import Excel / CSV ----- */
+.rc-import{width:640px}
+.rc-import-body{padding:16px 18px 6px}
+.rc-import-drop{border:2px dashed #bfe6d4;border-radius:12px;background:#f0f9f4;padding:22px;text-align:center;color:#166534;cursor:pointer;transition:background .15s}
+.rc-import-drop:hover{background:#e6f4ee}
+.rc-import-drop .ic{font-size:26px}
+.rc-import-drop .t{font-weight:750;margin-top:6px;font-size:13.5px}
+.rc-import-drop .s{font-size:11.5px;color:#4b8f6e;margin-top:3px}
+.rc-import-tools{display:flex;align-items:center;gap:12px;margin-top:11px;flex-wrap:wrap}
+.rc-import-map{font-size:11px;color:var(--muted);line-height:1.5;flex:1;min-width:220px}
+.rc-import-map b{color:var(--grn-ink)}
+.rc-import-prev{margin-top:12px;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.rc-import-tbl{font-size:12px}
+.rc-import-tbl th{background:#f8fafb;padding:7px 10px;font-size:10px}
+.rc-import-tbl td{padding:6px 10px}
+.rc-import-more{padding:7px 10px;font-size:11px;color:var(--faint);background:#f8fafb;font-weight:650}
+.rc-import-chk{font-size:12px;font-weight:750;color:#166534}
+.rc-import-chk.warn{color:var(--amber)}
 
 /* ----- panneau détail + mouvements ----- */
 .rc-detail{background:#fff;border-radius:16px;width:780px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
