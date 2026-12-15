@@ -26,6 +26,7 @@ onMounted(async () => {
     } else reactifs.value = data || []
   } catch (e) { erreur.value = String(e) }
   chargement.value = false
+  chargerBudget()
 })
 
 // ---------- helpers dates / péremption ----------
@@ -120,7 +121,7 @@ const consTag = { frigo: ['t-frigo', '❄ 2–8 °C'], ambiant: ['t-amb', '🌡 
 const modalOuvert = ref(false)
 const enreg = ref(false)
 const form = reactive({})
-const FORM_VIDE = () => ({ id: null, designation: '', type: 'reactif', reference: '', fournisseur: '', lot: '', coa: '', quantite: 0, unite: '', seuil_mini: 0, conservation: 'ambiant', emplacement: '', date_reception: '', date_peremption: '', date_ouverture: '', validite_ouv_jours: null, titre: '', facteur: null, date_preparation: '', prepare_par: '', date_retitrage: '', statut: '', commentaire: '' })
+const FORM_VIDE = () => ({ id: null, designation: '', type: 'reactif', reference: '', fournisseur: '', lot: '', coa: '', quantite: 0, unite: '', prix_unitaire: null, seuil_mini: 0, conservation: 'ambiant', emplacement: '', date_reception: '', date_peremption: '', date_ouverture: '', validite_ouv_jours: null, titre: '', facteur: null, date_preparation: '', prepare_par: '', date_retitrage: '', statut: '', commentaire: '' })
 // Protection : la consultation se fait dans le panneau détail (lecture seule) ;
 // le modal d'édition suit les modifications (indicateur « Modifié » + garde à la fermeture).
 const ficheSnap = ref('')
@@ -133,7 +134,7 @@ function fermer() { if (ficheModifiee.value && !confirm('Modifications non enreg
 function payload() {
   const p = {}
   for (const k of ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'unite', 'conservation', 'emplacement', 'titre', 'prepare_par', 'statut', 'commentaire']) p[k] = form[k] || null
-  for (const k of ['quantite', 'seuil_mini', 'facteur', 'validite_ouv_jours']) p[k] = (form[k] === '' || form[k] == null) ? null : Number(form[k])
+  for (const k of ['quantite', 'seuil_mini', 'facteur', 'validite_ouv_jours', 'prix_unitaire']) p[k] = (form[k] === '' || form[k] == null) ? null : Number(form[k])
   for (const k of ['date_reception', 'date_peremption', 'date_ouverture', 'date_preparation', 'date_retitrage']) p[k] = form[k] || null
   p.quantite = p.quantite || 0; p.seuil_mini = p.seuil_mini || 0
   return p
@@ -176,7 +177,7 @@ const mvtManquante = ref(false)
 const mvType = ref('')          // '' = aucun formulaire ouvert ; sinon entree|sortie|ajustement|rebut|ouverture
 const mvEnreg = ref(false)
 const mvForm = reactive({})
-const MV_VIDE = () => ({ quantite: null, date_mouvement: new Date().toISOString().slice(0, 10), operateur: '', motif: '', lot: '', fournisseur: '', coa: '', date_peremption: '', commentaire: '' })
+const MV_VIDE = () => ({ quantite: null, prix_unitaire: null, date_mouvement: new Date().toISOString().slice(0, 10), operateur: '', motif: '', lot: '', fournisseur: '', coa: '', date_peremption: '', commentaire: '' })
 const MV_TYPES = [['entree', '＋ Entrée'], ['sortie', '－ Sortie'], ['ajustement', '± Ajustement'], ['rebut', '🗑 Rebut'], ['ouverture', '🔓 Ouverture']]
 const MV_LABEL = { entree: 'Entrée', sortie: 'Sortie', ajustement: 'Ajustement', rebut: 'Rebut', ouverture: 'Ouverture' }
 
@@ -219,8 +220,12 @@ async function sauverMvt() {
   if (t === 'entree') { delta = q; stockApres = old + q }
   else if (t === 'sortie' || t === 'rebut') { delta = -q; stockApres = old - q }
   else if (t === 'ajustement') { stockApres = q; delta = q - old }
+  // prix : à l'entrée = prix d'achat saisi ; sinon = prix courant du réactif (fige la valorisation de la sortie)
+  const puAchat = Number(mvForm.prix_unitaire) > 0 ? Number(mvForm.prix_unitaire) : null
+  const puMvt = t === 'entree' ? puAchat : (Number(r.prix_unitaire) > 0 ? Number(r.prix_unitaire) : null)
   const mvt = {
     reactif_id: r.id, type: t, quantite: delta, stock_apres: stockApres,
+    prix_unitaire: puMvt,
     date_mouvement: mvForm.date_mouvement || new Date().toISOString().slice(0, 10),
     motif: mvForm.motif || null, operateur: mvForm.operateur || null,
     lot: t === 'entree' ? (mvForm.lot || null) : null,
@@ -236,24 +241,97 @@ async function sauverMvt() {
     // 2) répercuter sur la fiche réactif
     const maj = { quantite: stockApres }
     if (t === 'ouverture' && !r.date_ouverture) maj.date_ouverture = mvt.date_mouvement
-    if (t === 'entree') { if (mvForm.lot) maj.lot = mvForm.lot; if (mvForm.fournisseur) maj.fournisseur = mvForm.fournisseur; if (mvForm.coa) maj.coa = mvForm.coa; if (mvForm.date_peremption) maj.date_peremption = mvForm.date_peremption }
+    if (t === 'entree') { if (mvForm.lot) maj.lot = mvForm.lot; if (mvForm.fournisseur) maj.fournisseur = mvForm.fournisseur; if (mvForm.coa) maj.coa = mvForm.coa; if (mvForm.date_peremption) maj.date_peremption = mvForm.date_peremption; if (puAchat != null) maj.prix_unitaire = puAchat }
     const up = await supabase.from('reactifs_cq').update(maj).eq('id', r.id).select('*').single()
     if (up.error) throw up.error
     const i = reactifs.value.findIndex(x => x.id === r.id); if (i >= 0) reactifs.value[i] = up.data
     detailR.value = up.data
     mouvements.value.unshift(ins.data)
+    // mise à jour du cockpit budget en direct
+    mvtAnnee.value.push({ reactif_id: r.id, type: t, quantite: delta, prix_unitaire: puMvt, date_mouvement: mvt.date_mouvement })
     mvType.value = ''
   } catch (e) { erreur.value = (e && e.message) || String(e) }
   mvEnreg.value = false
 }
 
 function exportCSV() {
-  const cols = ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'quantite', 'unite', 'seuil_mini', 'conservation', 'emplacement', 'date_reception', 'date_peremption', 'date_ouverture', 'validite_ouv_jours', 'titre', 'facteur', 'date_preparation', 'prepare_par', 'date_retitrage', 'statut']
+  const cols = ['designation', 'type', 'reference', 'fournisseur', 'lot', 'coa', 'quantite', 'unite', 'prix_unitaire', 'seuil_mini', 'conservation', 'emplacement', 'date_reception', 'date_peremption', 'date_ouverture', 'validite_ouv_jours', 'titre', 'facteur', 'date_preparation', 'prepare_par', 'date_retitrage', 'statut']
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
   const lignes = [cols.join(';')]
   for (const r of reactifsTries.value) lignes.push(cols.map(c => esc(r[c])).join(';'))
   const blob = new Blob(['﻿' + lignes.join('\n')], { type: 'text/csv;charset=utf-8;' })
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'reactifs_cq.csv'; a.click()
+}
+
+// ---------- Suivi budget réactifs ----------
+// Empêche la molette de modifier une valeur saisie au survol du champ
+function noWheel(e) { if (document.activeElement === e.target) { e.preventDefault(); e.target.blur() } }
+
+const annee = new Date().getFullYear()
+const moisCourant = new Date().getMonth()            // 0–11
+const budgetOuvert = ref(true)
+const budgetAnnuel = ref(0)                          // montant alloué pour l'année
+const budgetTable = ref(true)                        // table reactifs_budget présente
+const mvtAnnee = ref([])                             // tous les mouvements de l'année (toutes références)
+const editBudget = ref(false)
+const budgetSaisie = ref(0)
+const budgetEnreg = ref(false)
+const MOIS1 = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
+const MOIS3 = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+
+async function chargerBudget() {
+  // budget alloué de l'année
+  try {
+    const { data, error } = await supabase.from('reactifs_budget').select('*').eq('annee', annee).maybeSingle()
+    if (error) { if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) budgetTable.value = false }
+    else if (data) budgetAnnuel.value = Number(data.montant) || 0
+  } catch (e) { /* silencieux */ }
+  // mouvements de l'année (toutes références) pour valoriser achats / consommation
+  try {
+    const { data, error } = await supabase.from('reactifs_mouvements')
+      .select('reactif_id,type,quantite,prix_unitaire,date_mouvement').gte('date_mouvement', annee + '-01-01')
+    if (!error) mvtAnnee.value = data || []
+  } catch (e) { /* silencieux */ }
+}
+
+function fmtDA(n) { const v = Number(n); if (!isFinite(v)) return '0'; return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) }
+const prixDe = (r) => Number(r.prix_unitaire) || 0
+const valoStock = computed(() => reactifs.value.reduce((s, r) => s + (Number(r.quantite) || 0) * prixDe(r), 0))
+const reactifsSansPrix = computed(() => reactifs.value.filter(r => (Number(r.quantite) || 0) > 0 && !(prixDe(r) > 0)).length)
+const prixParId = computed(() => { const m = {}; for (const r of reactifs.value) m[r.id] = prixDe(r); return m })
+// valeur d'un mouvement : prix du mouvement si connu, sinon prix courant du réactif
+function mvtValeur(m) { const pu = Number(m.prix_unitaire) > 0 ? Number(m.prix_unitaire) : (prixParId.value[m.reactif_id] || 0); return Math.abs(Number(m.quantite) || 0) * pu }
+const estAchat = (m) => m.type === 'entree'
+const estConso = (m) => m.type === 'sortie' || m.type === 'rebut'
+const achatsAnnee = computed(() => mvtAnnee.value.filter(estAchat).reduce((s, m) => s + mvtValeur(m), 0))
+const achatsMois = computed(() => mvtAnnee.value.filter(m => estAchat(m) && new Date(m.date_mouvement).getMonth() === moisCourant).reduce((s, m) => s + mvtValeur(m), 0))
+const consoMois = computed(() => mvtAnnee.value.filter(m => estConso(m) && new Date(m.date_mouvement).getMonth() === moisCourant).reduce((s, m) => s + mvtValeur(m), 0))
+const depense = computed(() => achatsAnnee.value)        // budget suivi sur les achats
+const reste = computed(() => budgetAnnuel.value - depense.value)
+const pctBudget = computed(() => budgetAnnuel.value > 0 ? Math.min(100, depense.value / budgetAnnuel.value * 100) : 0)
+const budgetDepasse = computed(() => budgetAnnuel.value > 0 && depense.value > budgetAnnuel.value)
+const serieMois = computed(() => {
+  const A = Array(12).fill(0), C = Array(12).fill(0)
+  for (const m of mvtAnnee.value) { const d = new Date(m.date_mouvement); if (isNaN(d)) continue; const i = d.getMonth(); if (estAchat(m)) A[i] += mvtValeur(m); else if (estConso(m)) C[i] += mvtValeur(m) }
+  return { A, C, max: Math.max(1, ...A, ...C) }
+})
+const topValeur = computed(() => reactifs.value
+  .map(r => ({ id: r.id, nom: r.designation, unite: r.unite, prix: prixDe(r), qte: Number(r.quantite) || 0, val: (Number(r.quantite) || 0) * prixDe(r) }))
+  .filter(x => x.val > 0).sort((a, b) => b.val - a.val).slice(0, 6))
+const topMax = computed(() => Math.max(1, ...topValeur.value.map(x => x.val)))
+
+function ouvrirEditBudget() { budgetSaisie.value = budgetAnnuel.value; editBudget.value = true }
+async function sauverBudget() {
+  budgetEnreg.value = true; erreur.value = ''
+  try {
+    const montant = Number(budgetSaisie.value) || 0
+    const { data, error } = await supabase.from('reactifs_budget')
+      .upsert({ annee, montant, devise: 'DA', updated_at: new Date().toISOString() }, { onConflict: 'annee' }).select('*').single()
+    if (error) { if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) budgetTable.value = false; throw error }
+    budgetAnnuel.value = Number(data.montant) || 0
+    editBudget.value = false
+  } catch (e) { erreur.value = (e && e.message) || String(e) }
+  budgetEnreg.value = false
 }
 </script>
 
@@ -286,6 +364,80 @@ function exportCSV() {
         <div class="rc-kpi"><div class="rc-edge" :class="kOuvertsSurv ? 'e-amber' : 'e-slate'"></div><div class="rc-lab">Flacons ouverts à surveiller</div><div class="rc-val" :class="{ amber: kOuvertsSurv }">{{ kOuvertsSurv }}</div><div class="rc-meta">validité après ouverture</div></div>
         <div class="rc-kpi"><div class="rc-edge" :class="kARetitrer ? 'e-teal' : 'e-slate'"></div><div class="rc-lab">Solutions à retitrer</div><div class="rc-val">{{ kARetitrer }}</div><div class="rc-meta">titrage &gt; validité</div></div>
       </div>
+
+      <!-- Suivi budget réactifs -->
+      <section class="card rc-bud">
+        <div class="rc-ch bud-ch" @click="budgetOuvert = !budgetOuvert">
+          <h2>Suivi budget réactifs</h2><span class="rc-cnt">{{ annee }}</span>
+          <span class="rc-sp"></span>
+          <span class="bud-tgl">{{ budgetOuvert ? '▲ Réduire' : '▼ Afficher' }}</span>
+        </div>
+        <div v-show="budgetOuvert" class="bud-body">
+          <p v-if="!budgetTable" class="rc-err">Table <code>reactifs_budget</code> absente — exécute la migration <code>044_reactifs_budget.sql</code> (ajoute aussi le prix unitaire), puis recharge.</p>
+
+          <!-- bandeau budget -->
+          <div class="bud-hero">
+            <div class="bud-h">
+              <div class="bud-lab">Budget alloué {{ annee }}</div>
+              <div v-if="!editBudget" class="bud-val">{{ fmtDA(budgetAnnuel) }} <span class="cur">DA</span>
+                <button v-if="peutEditer" class="bud-ebtn" @click="ouvrirEditBudget" title="Définir le budget annuel">✎</button>
+              </div>
+              <div v-else class="bud-erow">
+                <input v-model="budgetSaisie" type="number" step="any" min="0" @wheel="noWheel" class="bud-input" placeholder="montant en DA" />
+                <button class="rc-btn sm" @click="sauverBudget" :disabled="budgetEnreg">{{ budgetEnreg ? '…' : 'OK' }}</button>
+                <button class="rc-btn ghost sm" @click="editBudget = false" :disabled="budgetEnreg">×</button>
+              </div>
+            </div>
+            <div class="bud-sep"></div>
+            <div class="bud-h"><div class="bud-lab">Dépensé (achats)</div><div class="bud-val sp">{{ fmtDA(depense) }} <span class="cur">DA</span></div></div>
+            <div class="bud-sep"></div>
+            <div class="bud-h"><div class="bud-lab">Reste disponible</div><div class="bud-val" :class="reste < 0 ? 'neg' : 're'">{{ fmtDA(reste) }} <span class="cur">DA</span></div></div>
+            <div class="bud-gauge">
+              <div class="g-bar"><span class="g-fill" :class="{ over: budgetDepasse }" :style="{ width: pctBudget + '%' }"></span></div>
+              <div class="g-txt">
+                <span class="g-pct" :class="{ over: budgetDepasse }">{{ budgetAnnuel > 0 ? Math.round(depense / budgetAnnuel * 100) + '% consommé' : 'budget non défini' }}</span>
+                <span>{{ moisCourant + 1 }}/12 mois</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI budget -->
+          <div class="bud-kpis">
+            <div class="bud-kpi"><div class="rc-edge e-grn"></div><div class="rc-lab">Valorisation du stock</div><div class="rc-val">{{ fmtDA(valoStock) }} <span class="dac">DA</span></div><div class="rc-meta">quantité × prix unitaire</div></div>
+            <div class="bud-kpi"><div class="rc-edge e-teal"></div><div class="rc-lab">Achats du mois</div><div class="rc-val">{{ fmtDA(achatsMois) }} <span class="dac">DA</span></div><div class="rc-meta">entrées valorisées — {{ MOIS3[moisCourant] }}</div></div>
+            <div class="bud-kpi"><div class="rc-edge e-grn"></div><div class="rc-lab">Consommation du mois</div><div class="rc-val">{{ fmtDA(consoMois) }} <span class="dac">DA</span></div><div class="rc-meta">sorties valorisées — {{ MOIS3[moisCourant] }}</div></div>
+            <div class="bud-kpi"><div class="rc-edge" :class="reactifsSansPrix ? 'e-amber' : 'e-slate'"></div><div class="rc-lab">Réactifs sans prix</div><div class="rc-val" :class="{ amber: reactifsSansPrix }">{{ reactifsSansPrix }}</div><div class="rc-meta">à compléter pour valoriser</div></div>
+          </div>
+
+          <!-- graphe mensuel + top -->
+          <div class="bud-row">
+            <div class="bud-chart">
+              <div class="bud-ct">Achats vs consommation — {{ annee }}</div>
+              <div class="bud-leg"><span><i class="d ach"></i>Achats (entrées)</span><span><i class="d con"></i>Consommation (sorties)</span></div>
+              <div class="bud-bars">
+                <div v-for="(m, i) in 12" :key="i" class="bud-mcol">
+                  <div class="bud-pair">
+                    <div class="bb ach" :style="{ height: (serieMois.A[i] / serieMois.max * 100) + '%' }" :title="'Achats ' + MOIS3[i] + ' : ' + fmtDA(serieMois.A[i]) + ' DA'"></div>
+                    <div class="bb con" :style="{ height: (serieMois.C[i] / serieMois.max * 100) + '%' }" :title="'Conso ' + MOIS3[i] + ' : ' + fmtDA(serieMois.C[i]) + ' DA'"></div>
+                  </div>
+                  <div class="bud-ml" :class="{ now: i === moisCourant }">{{ MOIS1[i] }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="bud-top">
+              <div class="bud-ct">Top réactifs par valeur en stock</div>
+              <div class="bud-cst">Où l'argent est immobilisé</div>
+              <p v-if="!topValeur.length" class="rc-vide">Renseigne les prix unitaires (fiche réactif) pour valoriser le stock.</p>
+              <div v-for="t in topValeur" :key="t.id" class="bud-trow">
+                <div class="tn">{{ t.nom }}</div>
+                <div class="tv">{{ fmtDA(t.val) }} DA</div>
+                <div class="tsub">{{ fmtDA(t.prix) }} DA/{{ t.unite || 'u' }} · {{ fmt(t.qte) }} {{ t.unite }}</div>
+                <div class="tbarw"><span class="tbar" :style="{ width: (t.val / topMax * 100) + '%' }"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Grille -->
       <div class="rc-grid">
@@ -389,6 +541,7 @@ function exportCSV() {
           <div class="rc-dstock-box"><div class="l">Stock actuel</div><div class="v" :class="{ low: sousSeuil(detailR) }">{{ fmt(detailR.quantite) }} <span class="u">{{ detailR.unite }}</span></div><div v-if="Number(detailR.seuil_mini) > 0" class="s">seuil {{ fmt(detailR.seuil_mini) }}</div></div>
           <div class="rc-dstock-box"><div class="l">Péremption</div><div class="v2">{{ fmtDate(expEff(detailR)) }}</div><div class="s">{{ joursEff(detailR) != null ? (joursEff(detailR) < 0 ? 'périmé' : 'J-' + joursEff(detailR)) : '—' }}</div></div>
           <div class="rc-dstock-box"><div class="l">Statut</div><div class="v3"><span class="rc-stat" :class="'s-' + statutDe(detailR).k">{{ statutDe(detailR).label }}</span></div></div>
+          <div class="rc-dstock-box"><div class="l">Valeur en stock</div><div class="v2">{{ fmtDA((Number(detailR.quantite) || 0) * (Number(detailR.prix_unitaire) || 0)) }} <span class="u">DA</span></div><div class="s">{{ Number(detailR.prix_unitaire) > 0 ? fmtDA(detailR.prix_unitaire) + ' DA/' + (detailR.unite || 'u') : 'prix non défini' }}</div></div>
         </div>
 
         <div v-if="peutEditer" class="rc-dacts">
@@ -402,7 +555,8 @@ function exportCSV() {
         <div v-if="mvType" class="rc-mvform">
           <div class="rc-mvform-t">{{ MV_LABEL[mvType] }}</div>
           <div class="rc-mvgrid">
-            <label v-if="mvType !== 'ouverture'">{{ mvType === 'ajustement' ? 'Nouveau stock (comptage)' : 'Quantité' }}<input v-model="mvForm.quantite" type="number" step="any" min="0" /></label>
+            <label v-if="mvType !== 'ouverture'">{{ mvType === 'ajustement' ? 'Nouveau stock (comptage)' : 'Quantité' }}<input v-model="mvForm.quantite" type="number" step="any" min="0" @wheel="noWheel" /></label>
+            <label v-if="mvType === 'entree'">Prix d'achat (DA/{{ detailR.unite || 'unité' }})<input v-model="mvForm.prix_unitaire" type="number" step="any" min="0" @wheel="noWheel" placeholder="met à jour le prix courant" /></label>
             <label>Date<input v-model="mvForm.date_mouvement" type="date" /></label>
             <label>Opérateur<input v-model="mvForm.operateur" /></label>
             <label>Motif / référence<input v-model="mvForm.motif" placeholder="n° BL, analyse, lot…" /></label>
@@ -460,9 +614,10 @@ function exportCSV() {
           <label>Fournisseur<input v-model="form.fournisseur" /></label>
           <label>N° de lot<input v-model="form.lot" /></label>
           <label>N° de CoA<input v-model="form.coa" /></label>
-          <label>Quantité<input v-model="form.quantite" type="number" step="any" min="0" /></label>
+          <label>Quantité<input v-model="form.quantite" type="number" step="any" min="0" @wheel="noWheel" /></label>
           <label>Unité<input v-model="form.unite" placeholder="L, mL, flacon, g…" /></label>
-          <label>Seuil mini<input v-model="form.seuil_mini" type="number" step="any" min="0" /></label>
+          <label>Prix unitaire (DA)<input v-model="form.prix_unitaire" type="number" step="any" min="0" @wheel="noWheel" placeholder="par unité" /></label>
+          <label>Seuil mini<input v-model="form.seuil_mini" type="number" step="any" min="0" @wheel="noWheel" /></label>
           <label>Emplacement<input v-model="form.emplacement" placeholder="Armoire, réfrigérateur…" /></label>
           <label>Date de réception<input v-model="form.date_reception" type="date" /></label>
           <label>Péremption<input v-model="form.date_peremption" type="date" /></label>
@@ -619,7 +774,7 @@ function exportCSV() {
 .rc-detail{background:#fff;border-radius:16px;width:780px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 .rc-detail .rc-modal-h h3{margin:0;font-size:16px;font-weight:850}
 .rc-dsub{font-size:12px;color:var(--muted);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rc-dstock{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 20px 4px}
+.rc-dstock{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;padding:14px 20px 4px}
 .rc-dstock-box{border:1px solid var(--line);border-radius:11px;padding:10px 13px}
 .rc-dstock-box .l{font-size:10.5px;font-weight:700;color:var(--muted)}
 .rc-dstock-box .v{font-size:22px;font-weight:850;letter-spacing:-.03em;margin-top:2px;font-variant-numeric:tabular-nums}
@@ -660,14 +815,77 @@ function exportCSV() {
 .rc-mvlist .qpos{color:var(--grn-ink);font-weight:800}
 .rc-mvlist .qneg{color:var(--red);font-weight:800}
 
+/* ---- Suivi budget réactifs ---- */
+.rc-bud{padding:0;overflow:hidden;margin-bottom:12px}
+.bud-ch{cursor:pointer;user-select:none;padding:14px 18px}
+.bud-tgl{font-size:11.5px;font-weight:750;color:var(--grn-ink)}
+.bud-body{padding:0 18px 18px;border-top:1px solid var(--line2)}
+.bud-body>*{margin-top:14px}
+.bud-hero{display:grid;grid-template-columns:1.05fr 1px 1fr 1px 1fr minmax(205px,1.1fr);gap:16px;align-items:center;background:linear-gradient(180deg,#f3faf6,#fff);border:1px solid var(--line);border-radius:14px;padding:15px 18px}
+.bud-sep{width:1px;height:44px;background:var(--line2)}
+.bud-lab{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);font-weight:800}
+.bud-val{font-size:24px;font-weight:850;color:#0f3d2e;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1;display:flex;align-items:baseline;gap:5px}
+.bud-val.sp{color:#b45309}.bud-val.re{color:var(--grn-ink)}.bud-val.neg{color:var(--red)}
+.bud-val .cur{font-size:12px;font-weight:800;color:var(--faint)}
+.bud-ebtn{border:1px solid #bfe6d4;background:#fff;color:var(--grn-ink);border-radius:7px;cursor:pointer;font-size:11px;padding:1px 6px;margin-left:4px;align-self:center}
+.bud-erow{display:flex;gap:6px;align-items:center;margin-top:5px}
+.bud-input{width:135px;padding:6px 9px;border:1px solid #bfe6d4;border-radius:8px;font:inherit;font-size:14px;font-weight:700}
+.rc-btn.sm{padding:6px 11px;font-size:12px;border-radius:8px}
+.bud-gauge{min-width:195px}
+.g-bar{height:13px;border-radius:8px;background:#eef2f0;border:1px solid var(--line);overflow:hidden}
+.g-fill{display:block;height:100%;background:linear-gradient(90deg,#34d399,var(--grn-ink));border-radius:8px;transition:width .4s}
+.g-fill.over{background:linear-gradient(90deg,#f59e0b,var(--red))}
+.g-txt{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--muted);font-weight:650}
+.g-pct{font-weight:850;color:var(--grn-ink)}.g-pct.over{color:var(--red)}
+.bud-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+.bud-kpi{position:relative;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px 12px 15px}
+.bud-kpi .rc-lab{font-size:11px;color:var(--muted);font-weight:650}
+.bud-kpi .rc-val{font-size:19px;font-weight:850;color:#0f172a;font-variant-numeric:tabular-nums;margin-top:4px}
+.bud-kpi .rc-val .dac{font-size:11px;color:var(--faint);font-weight:800}
+.bud-kpi .rc-val.amber{color:var(--amber)}
+.bud-kpi .rc-meta{font-size:10px;color:var(--faint);margin-top:3px}
+.bud-row{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+.bud-chart,.bud-top{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+.bud-ct{font-size:13px;font-weight:800;color:#0f3d2e}
+.bud-cst{font-size:11px;color:var(--faint);margin-top:1px}
+.bud-leg{display:flex;gap:15px;margin:7px 0 2px;font-size:11px;color:var(--muted);font-weight:650}
+.bud-leg .d{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.bud-leg .d.ach{background:var(--teal)}.bud-leg .d.con{background:#34d399}
+.bud-bars{display:flex;align-items:flex-end;gap:7px;height:140px;padding-top:10px}
+.bud-mcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.bud-pair{display:flex;gap:2px;align-items:flex-end;height:100%;width:100%;justify-content:center}
+.bb{width:10px;border-radius:3px 3px 0 0;min-height:2px}
+.bb.ach{background:var(--teal)}.bb.con{background:#34d399}
+.bud-ml{font-size:9.5px;color:var(--faint);font-weight:700}
+.bud-ml.now{color:var(--grn-ink);font-weight:850}
+.bud-trow{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line2)}
+.bud-trow:last-child{border:0}
+.bud-trow .tn{font-size:12px;font-weight:650;color:#334155}
+.bud-trow .tv{font-size:13px;font-weight:850;color:#0f3d2e;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bud-trow .tsub{font-size:10.5px;color:var(--faint)}
+.bud-trow .tbarw{grid-column:1/3;height:6px;border-radius:5px;background:#eef2f0;overflow:hidden;margin-top:3px}
+.bud-trow .tbar{display:block;height:100%;background:linear-gradient(90deg,#34d399,var(--grn-ink));border-radius:5px}
+
+/* Champs numériques sans flèches (évite de changer une valeur par erreur) */
+.rc input[type="number"]::-webkit-outer-spin-button,
+.rc input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.rc input[type="number"]{-moz-appearance:textfield;appearance:textfield}
+
 @media (max-width:1100px){
   .rc-kpis{grid-template-columns:repeat(3,1fr)}
   .rc-grid{grid-template-columns:1fr}
+  .bud-hero{grid-template-columns:1fr 1fr}
+  .bud-hero .bud-sep{display:none}
+  .bud-gauge{grid-column:1 / -1}
+  .bud-kpis{grid-template-columns:repeat(2,1fr)}
+  .bud-row{grid-template-columns:1fr}
 }
 @media (max-width:560px){
   .rc-kpis{grid-template-columns:repeat(2,1fr)}
   .rc-row{grid-template-columns:auto 1fr auto}
   .rc-stat{grid-column:2 / -1;justify-self:start}
   .rc-form{grid-template-columns:1fr}
+  .bud-hero{grid-template-columns:1fr}
+  .bud-kpis{grid-template-columns:1fr 1fr}
 }
 </style>
