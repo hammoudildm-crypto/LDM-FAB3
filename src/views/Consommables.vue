@@ -11,6 +11,7 @@ function ymd(d) { const x = new Date(d); return `${x.getFullYear()}-${String(x.g
 const consommables = ref([])
 const mouvements = ref([])
 const sorties = ref([])                               // sorties (consommation fab) des ~12 derniers mois
+const entrees = ref([])                               // entrées (achats reçus) — pour le budget
 const moisSel = ref(ymd(new Date()).slice(0, 7))      // mois analysé (YYYY-MM)
 const recherche = ref('')
 const catSel = ref('')
@@ -30,7 +31,10 @@ async function charger() {
   const depuis = new Date(new Date().getFullYear() - 1, 0, 1)   // 1er janv. de l'an dernier → couvre l'évolution annuelle
   const rs = await supabase.from('mouvements_consommables').select('consommable_id,quantite,date_mvt').eq('type', 'sortie').gte('date_mvt', ymd(depuis))
   if (!rs.error) sorties.value = rs.data || []
+  const re = await supabase.from('mouvements_consommables').select('consommable_id,quantite,date_mvt').eq('type', 'entree').gte('date_mvt', ymd(depuis))
+  if (!re.error) entrees.value = re.data || []
   await chargerCommandes()
+  await chargerBudget()
 }
 onMounted(charger)
 
@@ -286,6 +290,65 @@ async function validerReception() {
   if (rc.error) { erreur.value = rc.error.message; return }
   receptionModal.value = null; message.value = 'Réception enregistrée — Stock MP mis à jour.'; await charger()
 }
+
+// ================= Budget consommables (onglet Budget) =================
+const annee = new Date().getFullYear()
+const moisCourant = new Date().getMonth()
+const MOIS1 = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
+const budgetAnnuel = ref(0)
+const budgetTable = ref(true)
+const editBudget = ref(false)
+const budgetSaisie = ref(0)
+const budgetEnreg = ref(false)
+
+async function chargerBudget() {
+  try {
+    const { data, error } = await supabase.from('budget_consommables').select('*').eq('annee', annee).maybeSingle()
+    if (error) { if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) budgetTable.value = false }
+    else if (data) budgetAnnuel.value = Number(data.montant) || 0
+  } catch (e) { /* silencieux */ }
+}
+function ouvrirEditBudget() { budgetSaisie.value = budgetAnnuel.value; editBudget.value = true }
+async function sauverBudget() {
+  budgetEnreg.value = true; erreur.value = ''
+  try {
+    const montant = Number(budgetSaisie.value) || 0
+    const { data, error } = await supabase.from('budget_consommables')
+      .upsert({ annee, montant, devise: 'DA', updated_at: new Date().toISOString() }, { onConflict: 'annee' }).select('*').single()
+    if (error) { if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) budgetTable.value = false; throw error }
+    budgetAnnuel.value = Number(data.montant) || 0
+    editBudget.value = false
+  } catch (e) { erreur.value = (e && e.message) || String(e) }
+  budgetEnreg.value = false
+}
+
+// Valorisation au prix unitaire courant du consommable (cohérent avec le reste du module)
+const estAnneeBud = (m) => (m.date_mvt || '').slice(0, 4) === String(annee)
+const moisDe = (m) => Number((m.date_mvt || '').slice(5, 7)) - 1
+const valMvt = (m) => (Number(m.quantite) || 0) * prixDe(m.consommable_id)
+const achatsAnnee = computed(() => entrees.value.filter(estAnneeBud).reduce((s, m) => s + valMvt(m), 0))
+const achatsMoisBud = computed(() => entrees.value.filter(m => estAnneeBud(m) && moisDe(m) === moisCourant).reduce((s, m) => s + valMvt(m), 0))
+const consoMoisBud = computed(() => sorties.value.filter(m => estAnneeBud(m) && moisDe(m) === moisCourant).reduce((s, m) => s + valMvt(m), 0))
+const valeurStockBud = computed(() => valeurMp.value + valeurFab.value)
+const articlesSansPrix = computed(() => consommables.value.filter(c => totalStock(c) > 0 && !(Number(c.prix_unitaire) > 0)).length)
+
+const depenseBud = computed(() => achatsAnnee.value)          // budget suivi sur les achats reçus
+const engageBud = computed(() => valeurEngagee.value)
+const disponibleBud = computed(() => budgetAnnuel.value - depenseBud.value - engageBud.value)
+const pctDep = computed(() => budgetAnnuel.value > 0 ? Math.min(100, depenseBud.value / budgetAnnuel.value * 100) : 0)
+const pctEng = computed(() => budgetAnnuel.value > 0 ? Math.max(0, Math.min(100 - pctDep.value, engageBud.value / budgetAnnuel.value * 100)) : 0)
+const budgetDepasse = computed(() => budgetAnnuel.value > 0 && (depenseBud.value + engageBud.value) > budgetAnnuel.value)
+
+const serieBudMois = computed(() => {
+  const A = Array(12).fill(0), C = Array(12).fill(0)
+  for (const m of entrees.value) { if (!estAnneeBud(m)) continue; const i = moisDe(m); if (i >= 0 && i < 12) A[i] += valMvt(m) }
+  for (const m of sorties.value) { if (!estAnneeBud(m)) continue; const i = moisDe(m); if (i >= 0 && i < 12) C[i] += valMvt(m) }
+  return { A, C, max: Math.max(1, ...A, ...C) }
+})
+const topValeurBud = computed(() => consommables.value
+  .map(c => ({ id: c.id, nom: c.nom, unite: c.unite, prix: Number(c.prix_unitaire) || 0, qte: totalStock(c), val: valeurDe(c) }))
+  .filter(x => x.val > 0).sort((a, b) => b.val - a.val).slice(0, 6))
+const topMaxBud = computed(() => Math.max(1, ...topValeurBud.value.map(x => x.val)))
 </script>
 
 <template>
@@ -299,6 +362,7 @@ async function validerReception() {
     <div class="conso-tabs">
       <button :class="{ on: vueConso === 'stock' }" @click="vueConso = 'stock'">Stock &amp; mouvements</button>
       <button :class="{ on: vueConso === 'cmd' }" @click="vueConso = 'cmd'">Commandes &amp; approvisionnement<span v-if="nbCmdOuvertes" class="tab-badge">{{ nbCmdOuvertes }}</span></button>
+      <button :class="{ on: vueConso === 'budget' }" @click="vueConso = 'budget'">Budget</button>
     </div>
 
     <div v-show="vueConso === 'stock'">
@@ -466,6 +530,73 @@ async function validerReception() {
         </div>
       </section>
     </div><!-- /vue cmd -->
+
+    <!-- ===================== Onglet Budget ===================== -->
+    <div v-show="vueConso === 'budget'">
+      <p v-if="!budgetTable" class="alert">Table <code>budget_consommables</code> absente — exécute la migration <code>045_budget_consommables.sql</code>, puis recharge la page.</p>
+
+      <div class="card bc-wrap">
+        <div class="bc-hero">
+          <div class="bc-h">
+            <div class="bc-lab">Budget alloué {{ annee }}</div>
+            <div v-if="!editBudget" class="bc-val">{{ fmtDA(budgetAnnuel) }}
+              <button v-if="peutEditer" class="bc-ebtn" @click="ouvrirEditBudget" title="Définir le budget annuel">✎</button>
+            </div>
+            <div v-else class="bc-erow">
+              <input v-model="budgetSaisie" type="number" min="0" step="any" class="bc-input" placeholder="montant en DA" />
+              <button class="bc-okbtn" @click="sauverBudget" :disabled="budgetEnreg">{{ budgetEnreg ? '…' : 'OK' }}</button>
+              <button class="bc-xbtn" @click="editBudget = false" :disabled="budgetEnreg">×</button>
+            </div>
+          </div>
+          <div class="bc-sep"></div>
+          <div class="bc-h"><div class="bc-lab">Dépensé (reçu)</div><div class="bc-val dep">{{ fmtDA(depenseBud) }}</div></div>
+          <div class="bc-sep"></div>
+          <div class="bc-h"><div class="bc-lab">Engagé (commandes)</div><div class="bc-val eng">{{ fmtDA(engageBud) }}</div></div>
+          <div class="bc-sep"></div>
+          <div class="bc-h"><div class="bc-lab">Disponible</div><div class="bc-val" :class="disponibleBud < 0 ? 'neg' : 'dispo'">{{ fmtDA(disponibleBud) }}</div></div>
+          <div class="bc-gauge">
+            <div class="bc-gbar"><span class="bc-gdep" :class="{ over: budgetDepasse }" :style="{ width: pctDep + '%' }"></span><span class="bc-geng" :style="{ width: pctEng + '%' }"></span></div>
+            <div class="bc-gleg">
+              <template v-if="budgetAnnuel > 0"><span><i class="bd dep"></i>Dépensé {{ Math.round(pctDep) }}%</span><span><i class="bd eng"></i>Engagé {{ Math.round(engageBud / budgetAnnuel * 100) }}%</span></template>
+              <span v-else>budget non défini</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi valeur"><div class="kpi-v">{{ fmtDA(valeurStockBud) }}</div><div class="kpi-l">Valeur du stock (MP + Fab)</div></div>
+        <div class="kpi k-ach"><div class="kpi-v">{{ fmtDA(achatsMoisBud) }}</div><div class="kpi-l">Achats du mois (reçus)</div></div>
+        <div class="kpi k-con"><div class="kpi-v">{{ fmtDA(consoMoisBud) }}</div><div class="kpi-l">Consommation du mois</div></div>
+        <div class="kpi" :class="articlesSansPrix ? 'alerte' : ''"><div class="kpi-v">{{ articlesSansPrix }}</div><div class="kpi-l">Articles sans prix</div></div>
+      </div>
+
+      <div class="bc-row">
+        <div class="card bc-chart">
+          <h2 class="card-title">Achats vs consommation — {{ annee }}</h2>
+          <div class="bc-cleg"><span><i class="bd ach"></i>Achats (reçus)</span><span><i class="bd con"></i>Consommation</span></div>
+          <div class="bc-bars">
+            <div v-for="(m, i) in 12" :key="i" class="bc-mcol">
+              <div class="bc-pair">
+                <div class="bb ach" :style="{ height: (serieBudMois.A[i] / serieBudMois.max * 100) + '%' }" :title="'Achats ' + MOIS_COURTS[i] + ' : ' + fmtDA(serieBudMois.A[i])"></div>
+                <div class="bb con" :style="{ height: (serieBudMois.C[i] / serieBudMois.max * 100) + '%' }" :title="'Conso ' + MOIS_COURTS[i] + ' : ' + fmtDA(serieBudMois.C[i])"></div>
+              </div>
+              <div class="bc-ml" :class="{ now: i === moisCourant }">{{ MOIS1[i] }}</div>
+            </div>
+          </div>
+        </div>
+        <div class="card bc-top">
+          <h2 class="card-title">Top consommables par valeur en stock</h2>
+          <p v-if="!topValeurBud.length" class="vide" style="padding:10px 2px">Renseigne les prix unitaires pour valoriser le stock.</p>
+          <div v-for="t in topValeurBud" :key="t.id" class="bc-trow">
+            <div class="bc-tn">{{ t.nom }}</div>
+            <div class="bc-tv">{{ fmtDA(t.val) }}</div>
+            <div class="bc-tsub">{{ fmtDA(t.prix) }}/{{ t.unite || 'u' }} · {{ fmt(t.qte) }} {{ t.unite }}</div>
+            <div class="bc-tbarw"><span class="bc-tbar" :style="{ width: (t.val / topMaxBud * 100) + '%' }"></span></div>
+          </div>
+        </div>
+      </div>
+    </div><!-- /vue budget -->
 
     <div v-if="mvtModal" class="modal-back" @click.self="mvtModal = null">
       <div class="modal">
@@ -686,4 +817,44 @@ async function validerReception() {
 .nowrap-a { white-space: nowrap; }
 .modal-warn { display: block; color: #b91c1c; font-weight: 700; font-size: 12px; margin-top: 4px; }
 .modal-f { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 16px; border-top: 1px solid #eef2f6; }
+
+/* ===================== Budget consommables ===================== */
+.kpi.k-ach { border-left-color: #b45309; } .kpi.k-ach .kpi-v { color: #b45309; font-size: 20px; }
+.kpi.k-con { border-left-color: #eab308; } .kpi.k-con .kpi-v { color: #a16207; font-size: 20px; }
+.bc-wrap { padding: 16px 18px; margin-bottom: 14px; }
+.bc-hero { display: grid; grid-template-columns: 1.1fr 1px 1fr 1px 1fr 1px 1fr minmax(195px,1.05fr); gap: 15px; align-items: center; }
+.bc-sep { width: 1px; height: 46px; background: #eee8e0; }
+.bc-lab { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #a8a29e; font-weight: 800; }
+.bc-val { font-size: 21px; font-weight: 850; color: #44403c; font-variant-numeric: tabular-nums; margin-top: 4px; line-height: 1; display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+.bc-val.dep { color: #b45309; } .bc-val.eng { color: #d97706; } .bc-val.dispo { color: #15803d; } .bc-val.neg { color: #dc2626; }
+.bc-ebtn { border: 1px solid #f0d9b8; background: #fffdf9; color: #b45309; border-radius: 6px; cursor: pointer; font-size: 11px; padding: 1px 6px; }
+.bc-erow { display: flex; gap: 6px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
+.bc-input { width: 140px; padding: 6px 9px; border: 1px solid #f0d9b8; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 700; }
+.bc-okbtn { border: 0; background: #b45309; color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.bc-xbtn { border: 1px solid #e7e2db; background: #fff; color: #78716c; border-radius: 8px; padding: 6px 11px; font-size: 13px; font-weight: 800; cursor: pointer; }
+.bc-gauge { min-width: 190px; }
+.bc-gbar { height: 15px; border-radius: 9px; background: #f1ece4; overflow: hidden; display: flex; border: 1px solid #e7e2db; }
+.bc-gdep { height: 100%; background: #b45309; } .bc-gdep.over { background: #dc2626; }
+.bc-geng { height: 100%; background: #fcd34d; }
+.bc-gleg { display: flex; gap: 12px; margin-top: 6px; font-size: 10.5px; color: #78716c; font-weight: 650; }
+.bc-gleg .bd, .bc-cleg .bd { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.bd.dep { background: #b45309; } .bd.eng { background: #fcd34d; } .bd.ach { background: #b45309; } .bd.con { background: #fcd34d; }
+.bc-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
+.bc-chart, .bc-top { padding: 14px 16px 16px; }
+.bc-cleg { display: flex; gap: 15px; margin: -4px 0 4px; font-size: 11px; color: #78716c; font-weight: 650; }
+.bc-bars { display: flex; align-items: flex-end; gap: 8px; height: 150px; padding-top: 10px; }
+.bc-mcol { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.bc-pair { display: flex; gap: 2px; align-items: flex-end; height: 100%; width: 100%; justify-content: center; }
+.bb { width: 11px; border-radius: 3px 3px 0 0; min-height: 2px; }
+.bb.ach { background: #b45309; } .bb.con { background: #fcd34d; }
+.bc-ml { font-size: 9.5px; color: #a8a29e; font-weight: 700; }
+.bc-ml.now { color: #b45309; font-weight: 850; }
+.bc-trow { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #f2ede6; }
+.bc-trow:last-child { border: 0; }
+.bc-tn { font-size: 12.5px; font-weight: 650; color: #44403c; }
+.bc-tv { font-size: 13px; font-weight: 850; color: #44403c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bc-tsub { font-size: 10.5px; color: #a8a29e; }
+.bc-tbarw { grid-column: 1/3; height: 6px; border-radius: 5px; background: #f1ece4; overflow: hidden; margin-top: 4px; }
+.bc-tbar { display: block; height: 100%; background: linear-gradient(90deg,#fcd34d,#b45309); border-radius: 5px; }
+@media (max-width: 1000px) { .bc-hero { grid-template-columns: 1fr 1fr; } .bc-hero .bc-sep { display: none; } .bc-gauge { grid-column: 1 / -1; } .bc-row { grid-template-columns: 1fr; } }
 </style>
