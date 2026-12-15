@@ -12,6 +12,7 @@ const tableManquante = ref(false)
 const filtre = ref('tous')
 const rech = ref('')
 const solTout = ref(false)
+const ongletActif = ref('inventaire')   // inventaire | budget | alertes | solutions
 
 const TYPES = [['reactif', 'Réactif'], ['solvant', 'Solvant'], ['etalon', 'Étalon / référence'], ['solution', 'Solution titrée'], ['indicateur', 'Indicateur / autre']]
 const CONS = [['ambiant', 'Ambiant'], ['frigo', '2–8 °C (réfrigéré)'], ['congelateur', 'Congélateur']]
@@ -70,6 +71,7 @@ const kOuvertsSurv = computed(() => reactifs.value.filter(ouvertSurveiller).leng
 const kARetitrer = computed(() => reactifs.value.filter(aRetitrer).length)
 const kCoaManq = computed(() => reactifs.value.filter(coaManquant).length)
 const kOuvertDepasse = computed(() => reactifs.value.filter(r => estOuvert(r) && ouvertDepasse(r)).length)
+const alertesN = computed(() => kPerimes.value + kAPerimer.value + kSousSeuil.value + kOuvertDepasse.value + kARetitrer.value + kCoaManq.value)
 
 // ---------- liste filtrée ----------
 const aUneAlerte = (r) => estPerime(r) || aPerimer(r) || sousSeuil(r) || ouvertSurveiller(r) || aRetitrer(r)
@@ -269,7 +271,6 @@ function noWheel(e) { if (document.activeElement === e.target) { e.preventDefaul
 
 const annee = new Date().getFullYear()
 const moisCourant = new Date().getMonth()            // 0–11
-const budgetOuvert = ref(true)
 const budgetAnnuel = ref(0)                          // montant alloué pour l'année
 const budgetTable = ref(true)                        // table reactifs_budget présente
 const mvtAnnee = ref([])                             // tous les mouvements de l'année (toutes références)
@@ -365,14 +366,28 @@ async function sauverBudget() {
         <div class="rc-kpi"><div class="rc-edge" :class="kARetitrer ? 'e-teal' : 'e-slate'"></div><div class="rc-lab">Solutions à retitrer</div><div class="rc-val">{{ kARetitrer }}</div><div class="rc-meta">titrage &gt; validité</div></div>
       </div>
 
-      <!-- Suivi budget réactifs -->
-      <section class="card rc-bud">
-        <div class="rc-ch bud-ch" @click="budgetOuvert = !budgetOuvert">
+      <!-- Barre d'onglets -->
+      <div class="rc-tabs">
+        <button class="rc-tab" :class="{ on: ongletActif === 'inventaire' }" @click="ongletActif = 'inventaire'">
+          <span class="ic">📦</span>Inventaire<span class="tb">{{ kEnStock }}</span>
+        </button>
+        <button class="rc-tab" :class="{ on: ongletActif === 'budget' }" @click="ongletActif = 'budget'">
+          <span class="ic">💰</span>Budget réactifs
+        </button>
+        <button class="rc-tab" :class="{ on: ongletActif === 'alertes' }" @click="ongletActif = 'alertes'">
+          <span class="ic">⚠️</span>Alertes<span v-if="alertesN" class="tb red">{{ alertesN }}</span>
+        </button>
+        <button class="rc-tab" :class="{ on: ongletActif === 'solutions' }" @click="ongletActif = 'solutions'">
+          <span class="ic">🧪</span>Solutions titrées<span class="tb">{{ solutions.length }}</span>
+        </button>
+      </div>
+
+      <!-- Onglet Budget : Suivi budget réactifs -->
+      <section v-show="ongletActif === 'budget'" class="card rc-bud">
+        <div class="rc-ch">
           <h2>Suivi budget réactifs</h2><span class="rc-cnt">{{ annee }}</span>
-          <span class="rc-sp"></span>
-          <span class="bud-tgl">{{ budgetOuvert ? '▲ Réduire' : '▼ Afficher' }}</span>
         </div>
-        <div v-show="budgetOuvert" class="bud-body">
+        <div class="bud-body">
           <p v-if="!budgetTable" class="rc-err">Table <code>reactifs_budget</code> absente — exécute la migration <code>044_reactifs_budget.sql</code> (ajoute aussi le prix unitaire), puis recharge.</p>
 
           <!-- bandeau budget -->
@@ -439,10 +454,9 @@ async function sauverBudget() {
         </div>
       </section>
 
-      <!-- Grille -->
-      <div class="rc-grid">
-        <!-- inventaire -->
-        <section class="card rc-card rc-left">
+      <!-- Onglet Inventaire -->
+      <div v-show="ongletActif === 'inventaire'">
+        <section class="card rc-card rc-left rc-full">
           <div class="rc-ch"><h2>Inventaire des réactifs</h2><span class="rc-cnt">{{ liste.length }}</span><span class="rc-sp"></span>
             <input v-model="rech" class="rc-search" placeholder="Rechercher (nom, réf, lot, fournisseur…)" />
           </div>
@@ -474,9 +488,10 @@ async function sauverBudget() {
             </div>
           </div>
         </section>
+      </div>
 
-        <!-- droite -->
-        <div class="rc-side">
+      <!-- Onglet Alertes -->
+      <div v-show="ongletActif === 'alertes'" class="rc-atab">
           <section class="card rc-card">
             <div class="rc-ch"><h2>Alertes</h2></div>
             <div class="rc-alz">
@@ -497,12 +512,12 @@ async function sauverBudget() {
               <div class="rc-cons-row"><span class="cl">🧊 Congélateur</span><div class="rc-cons-bar"><span class="cb-cong" :style="{ width: (consRepart.congelateur / consRepart.max * 100) + '%' }"></span></div><span class="cn">{{ consRepart.congelateur }}</span></div>
             </div>
           </section>
-        </div>
       </div>
 
-      <!-- solutions titrées -->
-      <section v-if="solutions.length" class="card rc-sec">
-        <div class="rc-ch"><h2>Solutions préparées &amp; titrées</h2><span class="rc-cnt">{{ solutions.length }}</span><span class="rc-sp"></span><span class="rc-note">retitrage suivi automatiquement</span></div>
+      <!-- Onglet Solutions titrées -->
+      <div v-show="ongletActif === 'solutions'">
+        <section v-if="solutions.length" class="card rc-sec">
+          <div class="rc-ch"><h2>Solutions préparées &amp; titrées</h2><span class="rc-cnt">{{ solutions.length }}</span><span class="rc-sp"></span><span class="rc-note">retitrage suivi automatiquement</span></div>
         <div class="rc-tbl-wrap">
           <table class="rc-tbl">
             <thead><tr><th>Solution</th><th class="n">Titre / Facteur</th><th>Préparée le</th><th>Par</th><th>Validité</th><th>Retitrage</th><th>Statut</th></tr></thead>
@@ -523,7 +538,9 @@ async function sauverBudget() {
           <button class="rc-morebtn" @click="solTout = !solTout">{{ solTout ? '▲ Réduire' : '▼ Afficher les ' + (solutions.length - 10) + ' autres' }}</button>
           <span class="rc-moremeta">{{ solutionsAff.length }} / {{ solutions.length }} affichées</span>
         </div>
-      </section>
+        </section>
+        <section v-else class="card rc-sec rc-emptytab"><p class="rc-vide">Aucune solution titrée enregistrée pour le moment.</p></section>
+      </div>
     </template>
 
     <!-- Panneau détail d'un réactif + mouvements -->
@@ -677,6 +694,20 @@ async function sauverBudget() {
 .rc-val{font-size:26px;font-weight:850;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
 .rc-val.amber{color:var(--amber)}.rc-val.bad{color:var(--red)}.rc-val.grn{color:var(--grn)}
 .rc-meta{font-size:10.5px;color:var(--faint);margin-top:6px;font-weight:650}
+
+/* onglets */
+.rc-tabs{display:flex;gap:2px;border-bottom:2px solid var(--line);margin:2px 0 14px;overflow-x:auto}
+.rc-tab{display:flex;align-items:center;gap:7px;padding:10px 16px;font-size:13.5px;font-weight:750;color:var(--muted);cursor:pointer;background:none;border:none;border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.rc-tab .ic{font-size:14px}
+.rc-tab .tb{background:var(--line2);color:var(--muted);font-size:11px;font-weight:800;padding:1px 8px;border-radius:20px}
+.rc-tab .tb.red{background:#fde3e3;color:var(--red)}
+.rc-tab:hover{color:var(--grn-ink)}
+.rc-tab.on{color:var(--grn-ink);border-bottom-color:var(--grn)}
+.rc-tab.on .tb{background:var(--grn-soft);color:var(--grn-ink)}
+.rc-full{width:100%}
+.rc-full .rc-list{max-height:66vh}
+.rc-atab{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start;margin-bottom:12px}
+.rc-emptytab{padding:38px 20px;text-align:center}
 
 /* grid */
 .rc-grid{display:grid;grid-template-columns:1.62fr 1fr;gap:12px;align-items:stretch;margin-bottom:12px}
@@ -874,6 +905,7 @@ async function sauverBudget() {
 @media (max-width:1100px){
   .rc-kpis{grid-template-columns:repeat(3,1fr)}
   .rc-grid{grid-template-columns:1fr}
+  .rc-atab{grid-template-columns:1fr}
   .bud-hero{grid-template-columns:1fr 1fr}
   .bud-hero .bud-sep{display:none}
   .bud-gauge{grid-column:1 / -1}
