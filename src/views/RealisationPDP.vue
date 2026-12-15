@@ -922,4 +922,9 @@ select:focus, input:focus { outline: none !important; border-color: #14b8a6 !imp
 /* Tableaux : survol de ligne */
 table tbody tr:hover td { background: #f6fbfa; }
 
+/* Remplir la hauteur de l'écran : la zone de contenu s'étire jusqu'en bas,
+   les listes de lots (flex:1) occupent alors le vide sous la page. */
+@media (min-width: 981px) {
+  .rp-layout { min-height: calc(100vh - 250px); }
+}
 </style>
