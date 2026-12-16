@@ -349,17 +349,20 @@ const nbAttente = computed(() => attente.value.length)
 // « en triage » = en_triage sans date de fin, « déviation » = drapeau de l'OF.
 function enTriageDdl(l) { return !!l.en_triage && !l.triage_fin }
 function enDeviationDdl(l) { return !!l.deviation }
+// Groupe de priorité (exclusif) : à rectifier, conditionné/libéré, conditionnement en cours, sinon null
+function groupePriorite(l) { return enRectif(l) ? 'rectif' : alarmeCondType(l) }
 const repartitionAttente = computed(() => {
-  let propres = 0, triage = 0, deviation = 0, deux = 0, rectif = 0
+  let propres = 0, triage = 0, deviation = 0, deux = 0, rectif = 0, fini = 0, cours = 0
   for (const l of attente.value) {
     const t = enTriageDdl(l), d = enDeviationDdl(l)
-    if (enRectif(l)) rectif++
+    const g = groupePriorite(l)
+    if (g === 'rectif') rectif++; else if (g === 'fini') fini++; else if (g === 'cours') cours++
     if (t) triage++
     if (d) deviation++
     if (t && d) deux++
     if (!t && !d) propres++
   }
-  return { propres, triage, deviation, deux, rectif }
+  return { propres, triage, deviation, deux, rectif, fini, cours }
 })
 // Répartition des DDL en attente (affichés) par vérificateur, groupée par périmètre.
 // Permet de CONFIRMER visuellement que l'attribution auto est équilibrée et dans l'ordre.
@@ -398,7 +401,7 @@ const repartitionParVerif = computed(() => {
   }).sort((a, b) => a.perimetre.localeCompare(b.perimetre))
   return { groupes: out, nonAttribue, total: attente.value.length, nbVerif: supDispo.value.length }
 })
-// Filtre optionnel : null = tout, sinon 'propres' | 'triage' | 'deviation' | 'rectif'
+// Filtre optionnel : null = tout, sinon 'propres' | 'triage' | 'deviation' | 'rectif' | 'fini' | 'cours'
 const filtreAttente = ref(null)
 function basculerFiltreAttente(v) { filtreAttente.value = filtreAttente.value === v ? null : v }
 const perimSel = ref([])   // périmètres cochés (vide = tous)
@@ -407,7 +410,7 @@ const attenteFiltree = computed(() => {
   const f = filtreAttente.value
   const base = !f ? attente.value : attente.value.filter(l => {
     const t = enTriageDdl(l), d = enDeviationDdl(l)
-    if (f === 'rectif') return enRectif(l)
+    if (f === 'rectif' || f === 'fini' || f === 'cours') return groupePriorite(l) === f
     if (f === 'triage') return t
     if (f === 'deviation') return d
     return !t && !d
@@ -686,6 +689,20 @@ const localisationLot = computed(() => {
   if (perimSel.value.length && !perimSel.value.includes(zoneLot(l))) return { ...info, type: 'perimetre', zone: zoneLot(l) }
   return { ...info, type: 'filtre' }
 })
+// KPI de priorité : nombre de dossiers + plus ancienne attente ; clic = filtre de la liste « À traiter »
+const kpiPriorites = computed(() => [
+  { k: 'rectif', label: 'À rectifier', cls: 'kp-rec', aide: 'retour AQ' },
+  { k: 'fini', label: 'Conditionné — en attente de vérification', cls: 'kp-fini', aide: 'conditionné ou libéré' },
+  { k: 'cours', label: 'Cond. en cours — en attente de vérification', cls: 'kp-cours', aide: 'à vérifier en parallèle' }
+].map(x => {
+  const ages = attente.value.filter(l => groupePriorite(l) === x.k).map(l => joursAttente(l) ?? 0)
+  return { ...x, n: repartitionAttente.value[x.k], max: ages.length ? Math.max(0, ...ages) : null }
+}))
+const sectionTraiter = ref(null)
+function filtrerPriorite(k) {
+  basculerFiltreAttente(k)
+  if (filtreAttente.value && sectionTraiter.value) sectionTraiter.value.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 // Pipeline de vérification
 const pipeline = computed(() => {
   const na = repartitionParVerif.value.nonAttribue
@@ -761,6 +778,16 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
       </div>
     </div>
 
+    <!-- KPI de priorité (clic = filtre « À traiter ») -->
+    <div class="ck-prio">
+      <button v-for="p in kpiPriorites" :key="p.k" type="button" class="ck-kpi ck-pk" :class="[p.cls, { on: filtreAttente === p.k, zero: !p.n }]" :aria-pressed="filtreAttente === p.k" @click="filtrerPriorite(p.k)">
+        <span class="ck-edge"></span>
+        <span class="ck-lab">{{ p.label }}</span>
+        <span class="ck-val">{{ fmt(p.n) }}</span>
+        <span class="ck-meta">{{ p.aide }}<template v-if="p.n"> · plus ancien : {{ p.max === 0 ? "aujourd'hui" : p.max + ' j' }}</template></span>
+      </button>
+    </div>
+
     <!-- Pipeline -->
     <div class="ck-pipe">
       <div class="ck-stage"><div class="n amber"><span class="dot" style="background:var(--ck-amber)"></span>{{ pipeline.aAttribuer }}</div><div class="t">À attribuer</div><span class="arw">›</span></div>
@@ -772,7 +799,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
     <div class="ck-grid">
 
       <!-- À traiter par ancienneté -->
-      <section class="card ck-card ck-left">
+      <section ref="sectionTraiter" class="card ck-card ck-left">
         <div class="ck-ch"><h2>À traiter — par ancienneté</h2><span class="ck-count">{{ nbAttente }}</span><span class="ck-sp"></span>
           <div class="ck-fchips">
             <button type="button" class="ck-fchip" :class="{ on: !filtreAttente }" @click="filtreAttente = null">Tous</button>
@@ -1055,6 +1082,17 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-split{display:flex;gap:4px;margin-top:8px}
 .ck-split .seg{height:6px;border-radius:3px;min-width:4px}
 .ck-ring{position:absolute;right:12px;top:12px}
+
+/* KPI de priorité */
+.ck-prio{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+.ck-pk{display:flex;flex-direction:column;text-align:left;font:inherit;color:inherit;cursor:pointer;--kp:#c2410c}
+.ck-pk.kp-fini{--kp:var(--ck-red)} .ck-pk.kp-cours{--kp:var(--ck-amber)}
+.ck-pk .ck-edge{background:var(--kp)} .ck-pk .ck-val{color:var(--kp)} .ck-pk .ck-meta{margin-top:auto;padding-top:6px}
+.ck-pk.zero{--kp:var(--ck-faint)}
+.ck-pk:hover{border-color:var(--kp)}
+.ck-pk.on{border-color:var(--kp);box-shadow:0 0 0 2px var(--kp)}
+.ck-left{scroll-margin-top:130px}
+@media (max-width:600px){.ck-prio{gap:8px} .ck-pk{padding:11px 10px 11px 13px} .ck-pk .ck-lab{font-size:11px;line-height:1.3} .ck-pk .ck-val{margin-top:auto}}
 
 /* pipeline */
 .ck-pipe{display:flex;background:#fff;border:1px solid var(--ck-line);border-radius:14px;padding:4px;margin-bottom:14px}
