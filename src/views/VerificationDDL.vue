@@ -18,6 +18,8 @@ const LIMITE = 300
 const lots = ref([])
 const phases = ref([])
 const conds = ref([])   // enregistrements de conditionnement (statut produit)
+const circuit = ref({})      // ordre_id -> ligne ddl_circuit (étape courante du dossier)
+const retours = ref({})      // ordre_id -> dernier retour en rectification (ddl_circuit_log)
 const msg = ref('')
 const anneeSel = ref(anneeCourante) // par défaut : année en cours (0 = toutes)
 const verifEnCours = ref(null)
@@ -56,10 +58,11 @@ async function fetchAllPaged(make) {
 async function charger() {
   msg.value = ''
   const r = await fetchAllPaged(() => supabase.from('ordres_fabrication')
-    .select('id, numero_lot, statut, en_triage, triage_fin, deviation, date_lancement, date_fin_fabrication, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, produits(designation, code_pf, gamme, forme)')
+    .select('id, numero_lot, statut, en_triage, triage_fin, deviation, date_lancement, date_fin_fabrication, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, ddl_aq_verifie, ddl_aq_verificateur, produits(designation, code_pf, gamme, forme)')
     .eq('actif', true)
     .order('date_lancement', { ascending: false, nullsFirst: false }).order('id', { ascending: false }))
   if (r.error) { msg.value = r.error.message; return }
+  await chargerCircuit()   // avant les lots : évite qu'un dossier à rectifier soit affiché un instant comme vérifié
   lots.value = r.data
   const rp = await fetchAllPaged(() => supabase.from('suivi_phases').select('ordre_id, phase, statut, date_phase, date_debut').eq('actif', true))
   if (!rp.error) phases.value = rp.data
@@ -80,6 +83,89 @@ async function charger() {
   autoRepartir()
 }
 onMounted(charger)
+
+// ===== Retour AQ → Fabrication (à rectifier) =====
+// Même source que la page « Circuit du dossier » : étape 'rectif_fab' de ddl_circuit + journal ddl_circuit_log.
+// La vérification Fab / AQ d'origine n'est pas effacée au moment du retour.
+async function chargerCircuit() {
+  const rc = await fetchAllPaged(() => supabase.from('ddl_circuit').select('ordre_id, etape, date_entree_etape, nb_rectifs').order('ordre_id'))
+  if (rc.error) return
+  const rl = await fetchAllPaged(() => supabase.from('ddl_circuit_log').select('id, ordre_id, date_evt, agent, note').eq('action', 'retour_rectif').order('id'))
+  const m = {}; for (const c of rc.data) m[c.ordre_id] = c
+  circuit.value = m
+  if (!rl.error) { const j = {}; for (const x of rl.data) j[x.ordre_id] = x; retours.value = j }
+}
+const etapeCircuit = (l) => (circuit.value[l.id] || {}).etape || null
+function enRectif(l) { return etapeCircuit(l) === 'rectif_fab' }
+function estVerifie(l) { return !!l.ddl_verifie && !enRectif(l) }
+const PREFIXE_RECEP = 'Récepteur : '
+function infoRetour(l) {
+  const j = retours.value[l.id] || {}, note = j.note || ''
+  const structure = note.startsWith(PREFIXE_RECEP)
+  return {
+    emetteur: j.agent || '—',
+    recepteur: structure ? note.slice(PREFIXE_RECEP.length) : '',
+    motif: structure ? '' : note,   // retour fait depuis « Circuit du dossier » : la note est un motif libre
+    date: (circuit.value[l.id] || {}).date_entree_etape || j.date_evt || null
+  }
+}
+function isoJour(d) { const x = d ? new Date(d) : new Date(); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+// Date choisie → horodatage : heure réelle si aujourd'hui, midi sinon (pas de décalage de jour)
+function horodatage(j) { return j === isoJour() ? new Date().toISOString() : new Date(j + 'T12:00:00').toISOString() }
+function erreurCircuit(e) {
+  const t = (e && e.message) || 'Erreur inconnue'
+  return /relation|does not exist|schema cache|not find/i.test(t) ? 'Tables du circuit absentes — exécute la migration 046_ddl_circuit.sql dans Supabase, puis recharge.' : t
+}
+const rectifLot = ref(null)
+const rForm = ref({ emetteur: '', recepteur: '', date: '' })
+const rErreur = ref('')
+const rEnvoi = ref(false)
+const emetteursAQ = computed(() => [...new Set(lots.value.map(l => (l.ddl_aq_verificateur || '').trim()).filter(Boolean))].sort())
+function ouvrirRectif(l) {
+  rectifLot.value = l
+  rForm.value = { emetteur: l.ddl_aq_verificateur || '', recepteur: l.ddl_verificateur || '', date: isoJour() }
+  rErreur.value = ''
+}
+async function envoyerRectif() {
+  const l = rectifLot.value
+  if (!l || rEnvoi.value) return
+  const emetteur = rForm.value.emetteur.trim(), recepteur = rForm.value.recepteur.trim(), date = rForm.value.date
+  if (!emetteur || !recepteur || !date) { rErreur.value = 'Renseigne l\'émetteur, le récepteur et la date.'; return }
+  if (date > isoJour()) { rErreur.value = 'La date ne peut pas être dans le futur.'; return }
+  const verif = l.ddl_date_verification ? String(l.ddl_date_verification).slice(0, 10) : ''
+  if (verif && date < verif) { rErreur.value = 'La date est antérieure à la vérification du dossier (' + fmtDate(verif) + ').'; return }
+  rEnvoi.value = true; rErreur.value = ''
+  try {
+    const quand = horodatage(date), c = circuit.value[l.id]
+    const de = c ? c.etape : (l.ddl_aq_verifie ? 'aq_archivage' : 'aq_verif')
+    // Journal d'abord : un dossier n'est jamais classé « à rectifier » sans sa trace émetteur / récepteur.
+    const j = await supabase.from('ddl_circuit_log').insert({
+      ordre_id: l.id, action: 'retour_rectif', de_etape: de, vers_etape: 'rectif_fab',
+      date_evt: quand, agent: emetteur, note: PREFIXE_RECEP + recepteur
+    }).select('id').single()
+    if (j.error) { rErreur.value = erreurCircuit(j.error); return }
+    const u = await supabase.from('ddl_circuit').upsert({
+      ordre_id: l.id, etape: 'rectif_fab', date_entree_etape: quand,
+      nb_rectifs: ((c && c.nb_rectifs) || 0) + 1, updated_at: new Date().toISOString()
+    }, { onConflict: 'ordre_id' })
+    if (u.error) { await supabase.from('ddl_circuit_log').delete().eq('id', j.data.id); rErreur.value = erreurCircuit(u.error); return }
+    rectifLot.value = null
+    verifEnCours.value = null
+    await charger()
+  } finally { rEnvoi.value = false }
+}
+// Rectification terminée : le dossier repart à l'AQ (archivage si l'AQ l'avait déjà vérifié, sinon vérification AQ).
+async function cloturerRectif(l, nom, date) {
+  const vers = l.ddl_aq_verifie ? 'aq_archivage' : 'aq_verif'
+  const quand = horodatage(date)
+  const u = await supabase.from('ddl_circuit').update({ etape: vers, date_entree_etape: quand, updated_at: new Date().toISOString() }).eq('ordre_id', l.id)
+  if (u.error) return u.error
+  const j = await supabase.from('ddl_circuit_log').insert({
+    ordre_id: l.id, action: 'renvoi_aq', de_etape: 'rectif_fab', vers_etape: vers, date_evt: quand, agent: nom,
+    note: 'Rectifié — vérification précédente : ' + (l.ddl_verificateur || '—') + ' le ' + fmtDate(l.ddl_date_verification)
+  })
+  return j.error || null
+}
 let autoRepartiFait = false
 async function autoRepartir() {
   if (autoRepartiFait || !peutEditer.value || !lots.value.length) return
@@ -159,7 +245,8 @@ function dateFinFab(l) {
   return derniere || l.date_fin_fabrication || null
 }
 function dateDDL(l) { return dateFinFab(l) || (l.ddl_verifie ? (l.date_fin_fabrication || l.date_lancement) : null) }
-function joursAttente(l) { const d = dateDDL(l); if (!d) return null; return Math.floor((Date.now() - new Date(d).getTime()) / 86400000) }
+// Dossier à rectifier : l'ancienneté court depuis la date du retour AQ
+function joursAttente(l) { const d = enRectif(l) ? infoRetour(l).date : dateDDL(l); if (!d) return null; return Math.floor((Date.now() - new Date(d).getTime()) / 86400000) }
 function dureeAttente(l) { const j = joursAttente(l); if (j == null) return '—'; return j <= 0 ? 'Auj.' : j + ' j' }
 function clsAttente(l) { const j = joursAttente(l); if (j == null) return ''; if (j >= 15) return 'att-bad'; if (j >= 7) return 'att-warn'; return 'att-ok' }
 // Base complète (filtrée seulement par année) — sert à l'attribution automatique
@@ -172,7 +259,7 @@ const produitsTous = computed(() => lots.value.filter(l => {
 // suit les cases cochées. Vide = tous les périmètres.
 function zoneOk(l) { return !perimSel.value.length || perimSel.value.includes(zoneLot(l)) }
 const produits = computed(() => produitsTous.value.filter(zoneOk))
-const verifies = computed(() => produits.value.filter(l => l.ddl_verifie))
+const verifies = computed(() => produits.value.filter(estVerifie))
 // Les DDL déjà réservés à un vérificateur passent devant : ce sont ceux qui sont
 // affectés et donc actionnables. Les non réservés suivent, toujours par n° de lot.
 const parLot = (a, b) => String(a.numero_lot || '').localeCompare(String(b.numero_lot || ''), undefined, { numeric: true })
@@ -183,8 +270,8 @@ const triPending = (a, b) => {
   return parLot(a, b)
 }
 // Attente filtrée par périmètre (affichage) + attente complète (attribution auto / choix de zone).
-const attente = computed(() => produits.value.filter(l => !l.ddl_verifie).sort(triPending))
-const attenteTous = computed(() => produitsTous.value.filter(l => !l.ddl_verifie).sort(triPending))
+const attente = computed(() => produits.value.filter(l => !estVerifie(l)).sort(triPending))
+const attenteTous = computed(() => produitsTous.value.filter(l => !estVerifie(l)).sort(triPending))
 const kpiQualite = computed(() => {
   const subj = produits.value
   const total = subj.length
@@ -212,7 +299,7 @@ const triageIds = computed(() => new Set(lots.value.filter(l => !!l.en_triage &&
 const attenteParMois = computed(() => {
   const a = Array(12).fill(0)
   for (const l of attente.value) {
-    const d = dateFinFab(l)
+    const d = dateDDL(l)
     if (d) a[new Date(d).getMonth()]++
   }
   return a
@@ -222,12 +309,12 @@ const moisSel = ref(null)
 function ouvrirMois(i) { moisSel.value = i }
 const lotsDuMois = computed(() => {
   if (moisSel.value == null) return []
-  return attente.value.filter(l => { const d = dateFinFab(l); return d && new Date(d).getMonth() === moisSel.value })
+  return attente.value.filter(l => { const d = dateDDL(l); return d && new Date(d).getMonth() === moisSel.value })
 })
 const verifParMois = computed(() => {
   const a = Array(12).fill(0)
   for (const l of lots.value) {
-    if (!l.ddl_verifie || !l.ddl_date_verification) continue
+    if (!estVerifie(l) || !l.ddl_date_verification) continue
     if (!zoneOk(l)) continue
     const d = new Date(l.ddl_date_verification)
     if (anneeSel.value && d.getFullYear() !== anneeSel.value) continue
@@ -243,15 +330,16 @@ const nbAttente = computed(() => attente.value.length)
 function enTriageDdl(l) { return !!l.en_triage && !l.triage_fin }
 function enDeviationDdl(l) { return !!l.deviation }
 const repartitionAttente = computed(() => {
-  let propres = 0, triage = 0, deviation = 0, deux = 0
+  let propres = 0, triage = 0, deviation = 0, deux = 0, rectif = 0
   for (const l of attente.value) {
     const t = enTriageDdl(l), d = enDeviationDdl(l)
+    if (enRectif(l)) rectif++
     if (t) triage++
     if (d) deviation++
     if (t && d) deux++
     if (!t && !d) propres++
   }
-  return { propres, triage, deviation, deux }
+  return { propres, triage, deviation, deux, rectif }
 })
 // Répartition des DDL en attente (affichés) par vérificateur, groupée par périmètre.
 // Permet de CONFIRMER visuellement que l'attribution auto est équilibrée et dans l'ordre.
@@ -290,7 +378,7 @@ const repartitionParVerif = computed(() => {
   }).sort((a, b) => a.perimetre.localeCompare(b.perimetre))
   return { groupes: out, nonAttribue, total: attente.value.length, nbVerif: supDispo.value.length }
 })
-// Filtre optionnel : null = tout, sinon 'propres' | 'triage' | 'deviation'
+// Filtre optionnel : null = tout, sinon 'propres' | 'triage' | 'deviation' | 'rectif'
 const filtreAttente = ref(null)
 function basculerFiltreAttente(v) { filtreAttente.value = filtreAttente.value === v ? null : v }
 const perimSel = ref([])   // périmètres cochés (vide = tous)
@@ -299,6 +387,7 @@ const attenteFiltree = computed(() => {
   const f = filtreAttente.value
   const base = !f ? attente.value : attente.value.filter(l => {
     const t = enTriageDdl(l), d = enDeviationDdl(l)
+    if (f === 'rectif') return enRectif(l)
     if (f === 'triage') return t
     if (f === 'deviation') return d
     return !t && !d
@@ -349,7 +438,7 @@ const parSuperviseur = computed(() => {
     if (!k) continue
     if (!m[k]) m[k] = { nom: k, assignes: 0, verifies: 0 }
     m[k].assignes++
-    if (l.ddl_verifie) m[k].verifies++
+    if (estVerifie(l)) m[k].verifies++
   }
   return Object.values(m)
     .map(x => ({ ...x, taux: x.assignes ? (x.verifies / x.assignes) * 100 : 0 }))
@@ -420,7 +509,7 @@ function exporterHistoriqueCSV() {
 
 function ouvrir(l) {
   verifEnCours.value = l.id
-  const d = l.ddl_date_verification ? String(l.ddl_date_verification).slice(0, 10) : new Date().toISOString().slice(0, 10)
+  const d = (l.ddl_date_verification && !enRectif(l)) ? String(l.ddl_date_verification).slice(0, 10) : new Date().toISOString().slice(0, 10)
   vForm.value = { verificateur: l.ddl_verificateur || '', date: d, avec_reserve: !!l.ddl_reserve }
   superviseurChoix.value = l.ddl_verificateur || ''
   nouveauSuperviseur.value = ''
@@ -464,6 +553,7 @@ async function repartir(auto = false) {
   // Dossiers à (ré)attribuer : non attribués ; + en mode manuel, ceux dont le vérificateur
   // n'est pas du bon périmètre ALORS qu'un vérificateur de ce périmètre est disponible.
   const aTraiter = attenteTous.value.filter(l => {
+    if (enRectif(l)) return false   // déjà vérifié une fois : on garde son vérificateur
     const cur = (l.ddl_verificateur || '').trim()
     if (!cur) return true
     const z = zoneLot(l)
@@ -510,8 +600,10 @@ async function valider(l) {
     ddl_date_verification: vForm.value.date || null
   }).eq('id', l.id)
   if (r.error) { msg.value = r.error.message; return }
+  const errC = enRectif(l) ? await cloturerRectif(l, nom, vForm.value.date || isoJour()) : null
   verifEnCours.value = null
   await charger()
+  if (errC) msg.value = 'Circuit du dossier : ' + erreurCircuit(errC)
 }
 
 async function devalider(l) {
@@ -532,7 +624,7 @@ const attenteAges = computed(() => {
   for (const l of attente.value) { const c = clsAttente(l); if (c === 'att-bad') bad++; else if (c === 'att-warn') warn++; else ok++ }
   return { bad, warn, ok }
 })
-// Liste « à traiter » : d'abord les lots « Conditionné · DDL en attente » (conditionnement finalisé),
+// Liste « à traiter » : en tête les dossiers à rectifier (retour AQ), puis les lots « Conditionné · DDL en attente » (conditionnement finalisé),
 // puis l'ordre selon l'ancienneté (du plus ancien au plus récent) ; respecte le filtre triage/déviation.
 const attenteTriee = computed(() => {
   const q = attRecherche.value.trim().toLowerCase()
@@ -541,6 +633,9 @@ const attenteTriee = computed(() => {
     || prodNom(l).toLowerCase().includes(q)
     || String(l.produits && l.produits.code_pf || '').toLowerCase().includes(q))
   return [...base].sort((a, b) => {
+    const ra = enRectif(a) ? 0 : 1, rb = enRectif(b) ? 0 : 1
+    if (ra !== rb) return ra - rb
+    if (ra === 0) return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
     const fa = alarmeCondType(a) === 'fini' ? 0 : 1, fb = alarmeCondType(b) === 'fini' ? 0 : 1
     if (fa !== fb) return fa - fb
     return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
@@ -556,7 +651,7 @@ const localisationLot = computed(() => {
   const l = match.find(x => !affiches.has(x.id))
   if (!l) return null // déjà visible dans la liste
   const info = { lot: l.numero_lot, nom: prodNom(l), obj: l }
-  if (l.ddl_verifie) return { ...info, type: 'verifie', date: l.ddl_date_verification, verif: l.ddl_verificateur }
+  if (estVerifie(l)) return { ...info, type: 'verifie', date: l.ddl_date_verification, verif: l.ddl_verificateur }
   const d = dateDDL(l)
   if (!d) return { ...info, type: 'nonfini' }
   if (anneeSel.value && anYear(d) !== anneeSel.value) return { ...info, type: 'annee', annee: anYear(d) }
@@ -653,6 +748,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
         <div class="ck-ch"><h2>À traiter — par ancienneté</h2><span class="ck-count">{{ nbAttente }}</span><span class="ck-sp"></span>
           <div class="ck-fchips">
             <button type="button" class="ck-fchip" :class="{ on: !filtreAttente }" @click="filtreAttente = null">Tous</button>
+            <button v-if="repartitionAttente.rectif || filtreAttente === 'rectif'" type="button" class="ck-fchip t-rec" :class="{ on: filtreAttente === 'rectif' }" @click="basculerFiltreAttente('rectif')">À rectifier {{ repartitionAttente.rectif }}</button>
             <button type="button" class="ck-fchip t-tri" :class="{ on: filtreAttente === 'triage' }" @click="basculerFiltreAttente('triage')">Triage {{ repartitionAttente.triage }}</button>
             <button type="button" class="ck-fchip t-dev" :class="{ on: filtreAttente === 'deviation' }" @click="basculerFiltreAttente('deviation')">Déviation {{ repartitionAttente.deviation }}</button>
           </div>
@@ -687,12 +783,14 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
           <div v-if="!attente.length" class="empty">Aucun DDL en attente. 🎉</div>
           <div v-else-if="!attenteTriee.length" class="empty">{{ attRecherche ? 'Aucun lot en attente ne correspond à la recherche.' : 'Aucun DDL dans cette catégorie.' }}</div>
           <template v-for="l in attenteTriee" :key="l.id">
-            <div class="ck-prow" :class="{ 'is-open': verifEnCours === l.id }">
+            <div class="ck-prow" :class="{ 'is-open': verifEnCours === l.id, 'is-rectif': enRectif(l) }">
               <div class="ck-age" :class="clsAttente(l)"><span class="d">{{ joursAttente(l) == null ? '—' : joursAttente(l) }}</span><span class="j">{{ joursAttente(l) === 0 ? 'auj.' : 'jours' }}</span></div>
               <div class="ck-pinfo">
                 <div class="ck-lot">{{ l.numero_lot }}</div>
                 <div class="ck-prod">{{ prodNom(l) }}</div>
+                <div v-if="enRectif(l)" class="ck-retour">Retour AQ du <b>{{ fmtDate(isoJour(infoRetour(l).date)) }}</b> · {{ infoRetour(l).emetteur }}<template v-if="infoRetour(l).recepteur"> → {{ infoRetour(l).recepteur }}</template><template v-if="infoRetour(l).motif"> · « {{ infoRetour(l).motif }} »</template></div>
                 <div class="ck-tags">
+                  <span v-if="enRectif(l)" class="ck-tag t-rec">⟲ À rectifier</span>
                   <span class="ck-tag t-perim">{{ zoneLabelLot(l) }}</span>
                   <span v-if="alarmeCondType(l) === 'fini'" class="ck-alarm al-fini" :title="statutCond(l).label + ' — DDL non vérifié : libération bloquée, priorité maximale'"><span class="al-dot"></span>⚠ {{ statutCond(l).label }} · DDL en attente</span>
                   <span v-else-if="alarmeCondType(l) === 'cours'" class="ck-alarm al-cours" :title="'Conditionnement en cours — DDL à vérifier en parallèle'"><span class="al-dot"></span>Cond. en cours</span>
@@ -711,7 +809,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 </select>
                 <span v-else class="ck-na">À attribuer</span>
               </div>
-              <button v-if="peutEditer" class="ck-go" @click="ouvrir(l)">Vérifier</button>
+              <button v-if="peutEditer" class="ck-go" @click="ouvrir(l)">{{ enRectif(l) ? 'Rectifié' : 'Vérifier' }}</button>
             </div>
             <div v-if="verifEnCours === l.id" class="ck-form">
               <select v-model="superviseurChoix" class="sv-sel">
@@ -783,7 +881,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
       <div v-if="!verifiesFiltres.length" class="empty">Aucun DDL vérifié pour ces critères.</div>
       <div v-else class="ck-htbl">
         <table class="mini">
-          <thead><tr><th>Lot</th><th>Produit</th><th>Périmètre</th><th>Vérificateur</th><th>Statut</th><th class="right">Date d'envoi</th><th></th></tr></thead>
+          <thead><tr><th>Lot</th><th>Produit</th><th>Périmètre</th><th>Vérificateur</th><th>Statut</th><th class="right">Date d'envoi</th><th class="ck-hact"></th></tr></thead>
           <tbody>
             <template v-for="l in verifiesAffiches" :key="l.id">
               <tr>
@@ -798,6 +896,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 </td>
                 <td class="right nowrap">{{ fmtDate(l.ddl_date_verification) }}</td>
                 <td class="right nowrap">
+                  <button v-if="peutEditer && etapeCircuit(l) !== 'archive'" type="button" class="ck-rectif" title="Retour AQ : classer ce dossier dans « À traiter »" @click="ouvrirRectif(l)">⟲ À rectifier</button>
                   <button v-if="estAdmin" class="link" @click="ouvrir(l)">Modifier</button>
                   <button v-if="peutEditer" class="link danger" @click="devalider(l)">Dévalider</button>
                 </td>
@@ -835,6 +934,27 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
     <datalist id="superv-list">
       <option v-for="s in superviseurs" :key="s" :value="s"></option>
     </datalist>
+    <!-- Retour AQ : dossier à rectifier -->
+    <div v-if="rectifLot" class="vd-modal-overlay" @click.self="rectifLot = null">
+      <form class="vd-modal ck-rmodal" role="dialog" aria-label="Dossier à rectifier" @submit.prevent="envoyerRectif">
+        <div class="vd-modal-head">
+          <h3 class="vd-modal-title">Dossier à rectifier — lot {{ rectifLot.numero_lot }}</h3>
+          <button type="button" class="vd-modal-close" aria-label="Fermer" @click="rectifLot = null">✕</button>
+        </div>
+        <div class="ck-rbody">
+          <div class="ck-prod">{{ prodNom(rectifLot) }}</div>
+          <label>Émetteur (AQ)<input v-model="rForm.emetteur" list="emet-list" placeholder="Nom de l'émetteur" /></label>
+          <label>Récepteur (Fabrication)<input v-model="rForm.recepteur" list="superv-list" placeholder="Nom du récepteur" /></label>
+          <label>Date<input type="date" v-model="rForm.date" :max="isoJour()" /></label>
+          <p v-if="rErreur" class="alert">{{ rErreur }}</p>
+          <div class="ck-ract">
+            <button type="button" class="ck-btn ghost" @click="rectifLot = null">Annuler</button>
+            <button type="submit" class="ck-btn" :disabled="rEnvoi">{{ rEnvoi ? 'Enregistrement…' : 'Classer à traiter' }}</button>
+          </div>
+        </div>
+      </form>
+    </div>
+    <datalist id="emet-list"><option v-for="s in emetteursAQ" :key="s" :value="s"></option></datalist>
     <div v-if="moisSel != null" class="vd-modal-overlay" @click.self="moisSel = null">
       <div class="vd-modal">
         <div class="vd-modal-head">
@@ -975,6 +1095,22 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-resv{font-size:12px;padding:5px 8px;border:1px solid #d8ccf6;border-radius:8px;background:#faf8ff;color:#5b21b6;font-weight:600;max-width:150px}
 .ck-go{font-size:12.5px;font-weight:750;color:#fff;background:var(--ck-violet);border:none;border-radius:9px;padding:8px 13px;cursor:pointer;white-space:nowrap}
 .ck-go:hover{background:#5b21b6}
+
+/* retour AQ : à rectifier */
+.ck-prow.is-rectif{background:#fff7ed;box-shadow:inset 3px 0 0 #ea580c}
+.ck-tag.t-rec{background:#ffedd5;color:#9a3412}
+.ck-fchip.t-rec{color:#9a3412;border-color:#fdba74}
+.ck-fchip.t-rec.on{background:#c2410c;border-color:#c2410c;color:#fff}
+.ck-retour{font-size:11.5px;color:#9a3412;margin-top:2px}
+.ck-rectif{font-size:11.5px;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+.ck-rectif:hover{background:#ffedd5}
+.ck-htbl th.ck-hact{width:270px}
+.ck-htbl table{min-width:900px}
+.vd-modal.ck-rmodal{width:420px;max-width:100%}
+.ck-rbody{padding:14px 18px 18px;display:flex;flex-direction:column;gap:12px}
+.ck-rbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#475569}
+.ck-rbody input{font-size:16px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0f172a;width:100%;box-sizing:border-box}
+.ck-ract{display:flex;justify-content:flex-end;gap:8px}
 .ck-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin:0 8px 8px;background:#f5f3fe;border:1px solid #ddd3f7;border-radius:11px}
 
 /* workload */
