@@ -111,6 +111,12 @@ function phaseFinaleP(g) {
   for (let i = GAMME_PHASES.length - 1; i >= 0; i--) if (g.includes(GAMME_PHASES[i])) return GAMME_PHASES[i]
   return null
 }
+// Boutons bascule de la gamme de process (ajoute / retire la phase)
+function toggleGamme(ph) {
+  if (!Array.isArray(formP.gamme)) formP.gamme = []
+  const i = formP.gamme.indexOf(ph)
+  if (i >= 0) formP.gamme.splice(i, 1); else formP.gamme.push(ph)
+}
 const rechercheP = ref('')
 const filtreDonneurP = ref('')
 const filtreFormeP = ref('')
@@ -906,14 +912,17 @@ onMounted(async () => {
         <label>PCSU<input v-model="formP.pcsu" type="number" step="any" placeholder="12.50" /></label>
         <label class="gamme-field">API (principes actifs)<input v-model="formP.apis_txt" placeholder="ex. Métformine, Glibenclamide — séparés par des virgules" /><span class="gamme-hint">Pour les produits à 2 API ou plus, le CQ (dosage, dissolution, uniformité de teneur) se saisit par API dans la revue qualité (PQR).</span></label>
         <label>Nombre de turbines<input v-model="formP.nb_turbines" type="number" min="1" step="1" placeholder="1" title="Nombre de turbines de pelliculage sur lesquelles le lot est réparti (pour le triage par turbine)" /></label>
-        <label class="gamme-field">Gamme de process
-          <div class="gamme-checks">
-            <label v-for="ph in GAMME_PHASES" :key="ph" class="gamme-chk">
-              <input type="checkbox" :value="ph" v-model="formP.gamme" /> {{ ph }}
-            </label>
+        <div class="gamme-field">
+          <span class="gamme-cap">Gamme de process</span>
+          <div class="gamme-btns">
+            <button v-for="ph in GAMME_PHASES" :key="ph" type="button" class="gamme-btn"
+              :class="{ on: Array.isArray(formP.gamme) && formP.gamme.includes(ph), fin: ph === phaseFinaleP(formP.gamme) }"
+              @click="toggleGamme(ph)">
+              <span class="gb-check">✓</span>{{ ph }}<span v-if="ph === phaseFinaleP(formP.gamme)" class="gb-fin">fin</span>
+            </button>
           </div>
-          <span class="gamme-hint">Coche les phases réellement effectuées. La dernière cochée = fin de fabrication.</span>
-        </label>
+          <span class="gamme-hint">Clique les phases réellement effectuées. La dernière phase de la gamme = fin de fabrication.</span>
+        </div>
         <label class="gamme-field ht-field">Holding time de stockage par étape (jours)
           <div v-if="phasesHolding.length" class="ht-grid">
             <div v-for="ph in phasesHolding" :key="ph" class="ht-row">
@@ -1328,8 +1337,17 @@ button.link.danger { color: #b91c1c; }
 .pl-lab { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
 .pl-calc { font-size: 10px; font-weight: 600; color: #94a3b8; white-space: nowrap; }
 .pl-apply { border: 0; background: none; padding: 0; font: inherit; font-size: 10px; font-weight: 800; color: #0f766e; cursor: pointer; text-decoration: underline; white-space: nowrap; }
-.gamme-field { grid-column: 1 / -1; }
-.gamme-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; }
+.gamme-field { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px; }
+.gamme-cap { font-size: 11px; font-weight: 600; color: #475569; }
+.gamme-btns { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 3px; }
+.gamme-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #475569; background: #f1f5f9; border: 1.5px solid #e2e8f0; border-radius: 999px; padding: 7px 14px; cursor: pointer; transition: background .13s, border-color .13s, color .13s; }
+.gamme-btn:hover { border-color: #14b8a6; color: #0f766e; }
+.gamme-btn .gb-check { display: none; font-weight: 800; font-size: 11px; }
+.gamme-btn.on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.gamme-btn.on:hover { background: #0e6b63; color: #fff; }
+.gamme-btn.on .gb-check { display: inline; }
+.gamme-btn .gb-fin { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: rgba(255, 255, 255, .22); color: #fff; padding: 1px 6px; border-radius: 999px; margin-left: 2px; }
+.gamme-btn.on.fin { background: #0b5d57; border-color: #0b5d57; }
 .gamme-chk { display: inline-flex; align-items: center; gap: 5px; font-weight: 400; font-size: 12px; color: #334155; }
 .gamme-chk input { width: auto; margin: 0; }
 .gamme-hint { display: block; font-size: 11px; color: #94a3b8; margin-top: 5px; }
