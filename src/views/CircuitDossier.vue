@@ -10,8 +10,6 @@ const chargement = ref(true)
 const tablesManquent = ref(false)
 const msg = ref('')
 const detailId = ref(null)
-const recepOuvert = ref(false)
-const recepRech = ref('')
 const agent = ref(localStorage.getItem('prodtrack-circuit-agent') || '')
 watch(agent, v => { try { localStorage.setItem('prodtrack-circuit-agent', v) } catch (e) {} })
 
@@ -35,7 +33,7 @@ async function fetchAllPaged(make) {
 async function charger() {
   chargement.value = true; msg.value = ''
   const r = await fetchAllPaged(() => supabase.from('ordres_fabrication')
-    .select('id, numero_lot, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, ddl_aq_verifie, ddl_aq_verificateur, ddl_aq_date_verification, ddl_aq_reserve, produits(designation, code_pf)')
+    .select('id, numero_lot, date_reception, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, ddl_aq_verifie, ddl_aq_verificateur, ddl_aq_date_verification, ddl_aq_reserve, produits(designation, code_pf)')
     .eq('actif', true).order('id', { ascending: false }))
   if (!r.error) lots.value = r.data || []
   try {
@@ -61,10 +59,31 @@ function jours(d) { if (!d) return null; return Math.floor((Date.now() - new Dat
 function clsAge(j) { if (j == null) return 'ok'; if (j > 5) return 'bad'; if (j > 3) return 'warn'; return 'ok' }
 function txtAge(j) { if (j == null) return '—'; return j <= 0 ? "auj." : j + ' j' }
 
-// Dossiers dans le circuit (jointure OF + ligne circuit)
+// « Reçu (vierge) » = date_reception de l'OF (Ordres de fabrication). Les vérifs Fab/AQ
+// déjà saisies positionnent automatiquement le dossier ; une ligne ddl_circuit explicite
+// (transition faite ici) prend le pas sur cette déduction.
+function baseEtape(of) {
+  if (of.ddl_aq_verifie) return 'aq_archivage'
+  if (of.ddl_verifie) return 'aq_verif'
+  if (of.date_reception) return 'recu'
+  return null
+}
+function baseDate(of, etape) {
+  if (etape === 'aq_archivage') return of.ddl_aq_date_verification || of.ddl_date_verification || of.date_reception
+  if (etape === 'aq_verif') return of.ddl_date_verification || of.date_reception
+  return of.date_reception
+}
 const dossiers = computed(() => {
-  const byId = {}; for (const of of lots.value) byId[of.id] = of
-  return Object.values(circuit.value).map(c => ({ ...(byId[c.ordre_id] || { id: c.ordre_id, numero_lot: '?' }), c }))
+  const out = []
+  for (const of of lots.value) {
+    const c = circuit.value[of.id]
+    const etape = c ? c.etape : baseEtape(of)
+    if (!etape) continue                      // ni réceptionné ni vérifié → hors circuit
+    const date_reception = of.date_reception || (c && c.date_reception) || null
+    const date_entree = c ? c.date_entree_etape : baseDate(of, etape)
+    out.push({ ...of, c: { etape, date_reception, date_entree_etape: date_entree, nb_rectifs: (c && c.nb_rectifs) || 0, receptionne_par: (c && c.receptionne_par) || null, _real: !!c } })
+  }
+  return out
 })
 function parEtape(k) {
   return dossiers.value.filter(d => d.c.etape === k)
@@ -80,14 +99,6 @@ const tauxRectif = computed(() => {
   return Math.round(avances.filter(d => (d.c.nb_rectifs || 0) > 0).length / avances.length * 100)
 })
 
-// Réception : lots pas encore dans le circuit
-const lotsAReceptionner = computed(() => {
-  const q = recepRech.value.trim().toLowerCase()
-  if (!q) return []
-  return lots.value.filter(of => !circuit.value[of.id]
-    && (String(of.numero_lot || '').toLowerCase().includes(q) || prodNom(of).toLowerCase().includes(q))).slice(0, 8)
-})
-
 function actions(d) {
   switch (d.c.etape) {
     case 'recu': return [{ txt: '→ Vérif Fab', action: 'prise_verif', vers: 'verif_fab' }]
@@ -99,25 +110,15 @@ function actions(d) {
   }
 }
 
-async function receptionner(of) {
-  if (!agent.value.trim()) { msg.value = 'Renseigne ton nom (champ « Vous êtes ») avant de réceptionner.'; return }
-  const now = new Date().toISOString()
-  const ins = await supabase.from('ddl_circuit').insert({ ordre_id: of.id, etape: 'recu', date_entree_etape: now, date_reception: now, receptionne_par: agent.value.trim() }).select('*').single()
-  if (ins.error) { msg.value = ins.error.message; return }
-  await supabase.from('ddl_circuit_log').insert({ ordre_id: of.id, action: 'reception', vers_etape: 'recu', agent: agent.value.trim() })
-  circuit.value = { ...circuit.value, [of.id]: ins.data }
-  recepRech.value = ''; recepOuvert.value = false
-  await chargerLogs()
-}
-
 async function avancer(d, a) {
   if (!agent.value.trim()) { msg.value = 'Renseigne ton nom (champ « Vous êtes ») avant d\'agir.'; return }
   let note = null
   if (a.note) { note = prompt('Réserves / motif de rectification :', ''); if (note === null) return }
   const de = d.c.etape
-  const maj = { etape: a.vers, date_entree_etape: new Date().toISOString(), updated_at: new Date().toISOString() }
+  const maj = { ordre_id: d.id, etape: a.vers, date_entree_etape: new Date().toISOString(), updated_at: new Date().toISOString() }
+  if (!d.c._real && d.c.date_reception) maj.date_reception = d.c.date_reception  // conserve la date de réception OF à la 1re transition
   if (a.incRectif) maj.nb_rectifs = (d.c.nb_rectifs || 0) + 1
-  const up = await supabase.from('ddl_circuit').update(maj).eq('ordre_id', d.id).select('*').single()
+  const up = await supabase.from('ddl_circuit').upsert(maj, { onConflict: 'ordre_id' }).select('*').single()
   if (up.error) { msg.value = up.error.message; return }
   await supabase.from('ddl_circuit_log').insert({ ordre_id: d.id, action: a.action, de_etape: de, vers_etape: a.vers, agent: agent.value.trim(), note })
   circuit.value = { ...circuit.value, [d.id]: up.data }
@@ -136,20 +137,12 @@ function journal(d) { return [...(logs.value[d.id] || [])].reverse() }
     <p v-if="tablesManquent" class="alert">Tables du circuit absentes — exécute la migration <code>046_ddl_circuit.sql</code>, puis recharge.</p>
     <p v-if="msg" class="alert">{{ msg }}</p>
 
-    <!-- barre : agent + réception -->
+    <!-- barre : agent + rappel réception -->
     <div class="cir-bar">
       <label class="cir-agent">Vous êtes
         <input v-model="agent" placeholder="votre nom" />
       </label>
-      <div class="cir-recep">
-        <input v-model="recepRech" type="search" placeholder="Réceptionner un dossier : taper un n° de lot ou produit…" @focus="recepOuvert = true" />
-        <div v-if="recepRech && lotsAReceptionner.length" class="cir-recep-list">
-          <button v-for="of in lotsAReceptionner" :key="of.id" class="cir-recep-item" @click="receptionner(of)">
-            <b>{{ of.numero_lot }}</b> <span>{{ prodNom(of) }}</span><span class="add">+ Réceptionner</span>
-          </button>
-        </div>
-        <div v-else-if="recepRech" class="cir-recep-list"><div class="cir-recep-empty">Aucun lot « {{ recepRech }} » hors circuit.</div></div>
-      </div>
+      <span class="cir-hint">L'étape <b>« Reçu (vierge) »</b> reprend la <b>Date de réception</b> de l'OF (Ordres de fabrication). Fais ensuite avancer chaque dossier avec les boutons des cartes.</span>
     </div>
 
     <!-- KPIs -->
@@ -230,14 +223,8 @@ function journal(d) { return [...(logs.value[d.id] || [])].reverse() }
 .cir-bar { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
 .cir-agent { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: #475569; }
 .cir-agent input { border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; font-size: 13px; min-width: 150px; }
-.cir-recep { position: relative; flex: 1; min-width: 280px; }
-.cir-recep > input { width: 100%; border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 12px; font-size: 13px; margin-top: 16px; }
-.cir-recep-list { position: absolute; z-index: 20; left: 0; right: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,.12); margin-top: 4px; overflow: hidden; }
-.cir-recep-item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: none; background: none; padding: 9px 12px; font-size: 12.5px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
-.cir-recep-item:hover { background: #f0f9ff; }
-.cir-recep-item span { color: #64748b; }
-.cir-recep-item .add { margin-left: auto; color: #2563eb; font-weight: 700; }
-.cir-recep-empty { padding: 10px 12px; font-size: 12px; color: #94a3b8; }
+.cir-hint { flex: 1; min-width: 260px; align-self: center; font-size: 11.5px; color: #64748b; line-height: 1.5; }
+.cir-hint b { color: #334155; }
 
 .cir-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 11px; margin-bottom: 16px; }
 .cir-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 12px 14px; border-left: 4px solid #64748b; }
