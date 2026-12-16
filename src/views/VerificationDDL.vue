@@ -652,8 +652,8 @@ const attenteAges = computed(() => {
   for (const l of attente.value) { const c = clsAttente(l); if (c === 'att-bad') bad++; else if (c === 'att-warn') warn++; else ok++ }
   return { bad, warn, ok }
 })
-// Liste « à traiter » : en tête les dossiers à rectifier (retour AQ), puis les lots « Conditionné · DDL en attente » (conditionnement finalisé),
-// puis l'ordre selon l'ancienneté (du plus ancien au plus récent) ; respecte le filtre triage/déviation.
+// Liste « à traiter » : 1) à rectifier (retour AQ), 2) conditionnés/libérés, 3) conditionnement en cours,
+// 4) non conditionnés ; dans chaque groupe, du plus ancien au plus récent. Respecte le filtre actif.
 const attenteTriee = computed(() => {
   const q = attRecherche.value.trim().toLowerCase()
   let base = attenteFiltree.value
@@ -664,7 +664,7 @@ const attenteTriee = computed(() => {
     const ra = enRectif(a) ? 0 : 1, rb = enRectif(b) ? 0 : 1
     if (ra !== rb) return ra - rb
     if (ra === 0) return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
-    const fa = alarmeCondType(a) === 'fini' ? 0 : 1, fb = alarmeCondType(b) === 'fini' ? 0 : 1
+    const fa = condRank(a), fb = condRank(b)   // conditionné/libéré, puis cond. en cours, puis non conditionné
     if (fa !== fb) return fa - fb
     return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
   })
