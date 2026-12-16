@@ -56,6 +56,7 @@ const routes = [
   { path: '/verification-ddl', name: 'verification-ddl', component: () => import('../views/VerificationDDL.vue') },
   { path: '/verification-ddl-cond', name: 'verification-ddl-cond', component: () => import('../views/VerificationDDLCond.vue') },
   { path: '/verification-ddl-aq', name: 'verification-ddl-aq', component: () => import('../views/VerificationDDLAQ.vue') },
+  { path: '/circuit-ddl', name: 'circuit-ddl', component: () => import('../views/CircuitDossier.vue') },
   { path: '/reactifs-cq', name: 'reactifs-cq', component: () => import('../views/ReactifsCQ.vue') },
   { path: '/realisation-plan', name: 'realisation-plan', component: () => import('../views/RealisationPlan.vue') },
   { path: '/rendement', name: 'rendement', component: () => import('../views/Rendement.vue') },
