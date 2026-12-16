@@ -515,7 +515,9 @@ async function valider(l) {
 }
 
 async function devalider(l) {
-  if (!confirm(`Annuler la vérification du lot ${l.numero_lot} ?`)) return
+  const disparait = !dateFinFab(l)   // après dévalidation, le lot n'a plus de date "prêt" → il disparaît de la liste
+  const avert = disparait ? `\n\n⚠️ Ce lot n'a pas toutes ses phases « Terminé » : après annulation il DISPARAÎTRA de la liste (fabrication non terminée). Tu pourras le retrouver et le re-vérifier via la recherche de « À traiter ».` : ''
+  if (!confirm(`Annuler la vérification du lot ${l.numero_lot} ?` + avert)) return
   const r = await supabase.from('ordres_fabrication').update({
     ddl_verifie: false, ddl_verificateur: null, ddl_date_verification: null
   }).eq('id', l.id)
@@ -553,7 +555,7 @@ const localisationLot = computed(() => {
   if (!match.length) return { type: 'aucun' }
   const l = match.find(x => !affiches.has(x.id))
   if (!l) return null // déjà visible dans la liste
-  const info = { lot: l.numero_lot, nom: prodNom(l) }
+  const info = { lot: l.numero_lot, nom: prodNom(l), obj: l }
   if (l.ddl_verifie) return { ...info, type: 'verifie', date: l.ddl_date_verification, verif: l.ddl_verificateur }
   const d = dateDDL(l)
   if (!d) return { ...info, type: 'nonfini' }
@@ -666,6 +668,20 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
           <template v-else-if="localisationLot.type === 'annee'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : terminé en <b>{{ localisationLot.annee }}</b>. Mets le filtre <b>Année</b> sur « Toutes » (ou {{ localisationLot.annee }}) pour le voir.</template>
           <template v-else-if="localisationLot.type === 'perimetre'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : hors du périmètre sélectionné (zone {{ localisationLot.zone }}). Clique <b>Tous</b> dans les périmètres.</template>
           <template v-else><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : présent mais masqué par un filtre actif.</template>
+          <div v-if="peutEditer && localisationLot.obj && localisationLot.type !== 'verifie'" class="ck-locate-act">
+            <button v-if="verifEnCours !== localisationLot.obj.id" class="btn sm" @click="ouvrir(localisationLot.obj)">Vérifier ce lot directement</button>
+            <div v-else class="verif-form">
+              <select v-model="superviseurChoix" class="sv-sel">
+                <option value="">— Choisir un vérificateur —</option>
+                <option v-for="s in superviseurs" :key="s" :value="s">{{ s }}</option>
+                <option value="__autre__">＋ Autre (saisir un nom)…</option>
+              </select>
+              <input v-if="superviseurChoix === '__autre__'" list="superv-list" v-model="nouveauSuperviseur" placeholder="Nom du vérificateur" />
+              <input type="date" v-model="vForm.date" /><label class="verif-chk"><input type="checkbox" v-model="vForm.avec_reserve" /> Avec réserve</label>
+              <button class="btn sm" @click="valider(localisationLot.obj)">Enregistrer</button>
+              <button class="link" @click="verifEnCours = null">Annuler</button>
+            </div>
+          </div>
         </div>
         <div class="ck-plist">
           <div v-if="!attente.length" class="empty">Aucun DDL en attente. 🎉</div>
@@ -783,7 +799,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 <td class="right nowrap">{{ fmtDate(l.ddl_date_verification) }}</td>
                 <td class="right nowrap">
                   <button v-if="estAdmin" class="link" @click="ouvrir(l)">Modifier</button>
-                  <button v-if="peutEditer" class="link danger" @click="devalider(l)">Annuler</button>
+                  <button v-if="peutEditer" class="link danger" @click="devalider(l)">Dévalider</button>
                 </td>
               </tr>
               <tr v-if="verifEnCours === l.id">
@@ -923,6 +939,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-locate.loc-nonfini{background:var(--ck-blue-soft);border-color:#bcd0fb;color:#1e40af}
 .ck-locate.loc-annee,.ck-locate.loc-perimetre,.ck-locate.loc-filtre{background:var(--ck-amber-soft);border-color:#f3d9a3;color:#92400e}
 .ck-locate.loc-aucun{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
+.ck-locate-act{margin-top:9px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ck-prow{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
 .ck-prow:hover{background:#f8f9fe}
 .ck-prow.is-open{background:#f5f3fe}
