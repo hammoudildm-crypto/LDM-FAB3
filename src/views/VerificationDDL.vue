@@ -20,6 +20,7 @@ const phases = ref([])
 const conds = ref([])   // enregistrements de conditionnement (statut produit)
 const circuit = ref({})      // ordre_id -> ligne ddl_circuit (étape courante du dossier)
 const retours = ref({})      // ordre_id -> dernier retour en rectification (ddl_circuit_log)
+const cycles = ref({})       // ordre_id -> [{ retour, emetteur, recepteur, motif, rectifie, par, avant }] : un élément par retour AQ
 const msg = ref('')
 const anneeSel = ref(anneeCourante) // par défaut : année en cours (0 = toutes)
 const verifEnCours = ref(null)
@@ -41,6 +42,7 @@ const histRecherche = ref('')
 const attRecherche = ref('')   // recherche de lot dans « À traiter »
 const histDu = ref('')
 const histAu = ref('')
+const histRetour = ref(false)  // n'afficher que les dossiers passés par un retour AQ
 
 async function fetchAllPaged(make) {
   const size = 1000
@@ -58,7 +60,7 @@ async function fetchAllPaged(make) {
 async function charger() {
   msg.value = ''
   const r = await fetchAllPaged(() => supabase.from('ordres_fabrication')
-    .select('id, numero_lot, statut, en_triage, triage_fin, deviation, date_lancement, date_fin_fabrication, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, ddl_aq_verifie, ddl_aq_verificateur, produits(designation, code_pf, gamme, forme)')
+    .select('id, numero_lot, statut, en_triage, triage_fin, deviation, date_lancement, date_fin_fabrication, ddl_verifie, ddl_verificateur, ddl_date_verification, ddl_reserve, ddl_aq_verifie, ddl_aq_verificateur, ddl_aq_date_verification, ddl_aq_reserve, produits(designation, code_pf, gamme, forme)')
     .eq('actif', true)
     .order('date_lancement', { ascending: false, nullsFirst: false }).order('id', { ascending: false }))
   if (r.error) { msg.value = r.error.message; return }
@@ -90,22 +92,40 @@ onMounted(charger)
 async function chargerCircuit() {
   const rc = await fetchAllPaged(() => supabase.from('ddl_circuit').select('ordre_id, etape, date_entree_etape, nb_rectifs').order('ordre_id'))
   if (rc.error) return
-  const rl = await fetchAllPaged(() => supabase.from('ddl_circuit_log').select('id, ordre_id, date_evt, agent, note').eq('action', 'retour_rectif').order('id'))
+  const rl = await fetchAllPaged(() => supabase.from('ddl_circuit_log').select('id, ordre_id, action, de_etape, date_evt, agent, note').in('action', ['retour_rectif', 'renvoi_aq']).order('id'))
   const m = {}; for (const c of rc.data) m[c.ordre_id] = c
   circuit.value = m
-  if (!rl.error) { const j = {}; for (const x of rl.data) j[x.ordre_id] = x; retours.value = j }
+  if (rl.error) return
+  const j = {}, cy = {}
+  for (const x of rl.data) {
+    if (x.action === 'retour_rectif') {
+      j[x.ordre_id] = x
+      ;(cy[x.ordre_id] = cy[x.ordre_id] || []).push({ retour: x.date_evt, emetteur: x.agent || '—', ...lireNote(x.note), rectifie: null, par: '', avant: '' })
+    } else if (x.de_etape === 'rectif_fab') {   // 'renvoi_aq' sert aussi au passage direct vérif AQ → archivage : ignoré ici
+      const c = (cy[x.ordre_id] || []).at(-1)
+      if (c && !c.rectifie) { c.rectifie = x.date_evt; c.par = x.agent || ''; c.avant = String(x.note || '').split(PREFIXE_AVANT)[1] || '' }
+    }
+  }
+  retours.value = j; cycles.value = cy
 }
 const etapeCircuit = (l) => (circuit.value[l.id] || {}).etape || null
 function enRectif(l) { return etapeCircuit(l) === 'rectif_fab' }
 function estVerifie(l) { return !!l.ddl_verifie && !enRectif(l) }
 const PREFIXE_RECEP = 'Récepteur : '
+const PREFIXE_AVANT = 'vérification précédente : '
+// Retour fait depuis « Circuit du dossier » : la note est un motif libre, sans récepteur
+function lireNote(note) {
+  const n = note || ''
+  return n.startsWith(PREFIXE_RECEP) ? { recepteur: n.slice(PREFIXE_RECEP.length), motif: '' } : { recepteur: '', motif: n }
+}
+const cyclesLot = (l) => cycles.value[l.id] || []
+const premiereVerif = (l) => (cyclesLot(l).find(c => c.avant) || {}).avant || ''
+const jourLocal = (d) => d ? fmtDate(isoJour(d)) : '—'
 function infoRetour(l) {
-  const j = retours.value[l.id] || {}, note = j.note || ''
-  const structure = note.startsWith(PREFIXE_RECEP)
+  const j = retours.value[l.id] || {}
   return {
     emetteur: j.agent || '—',
-    recepteur: structure ? note.slice(PREFIXE_RECEP.length) : '',
-    motif: structure ? '' : note,   // retour fait depuis « Circuit du dossier » : la note est un motif libre
+    ...lireNote(j.note),
     date: (circuit.value[l.id] || {}).date_entree_etape || j.date_evt || null
   }
 }
@@ -162,7 +182,7 @@ async function cloturerRectif(l, nom, date) {
   if (u.error) return u.error
   const j = await supabase.from('ddl_circuit_log').insert({
     ordre_id: l.id, action: 'renvoi_aq', de_etape: 'rectif_fab', vers_etape: vers, date_evt: quand, agent: nom,
-    note: 'Rectifié — vérification précédente : ' + (l.ddl_verificateur || '—') + ' le ' + fmtDate(l.ddl_date_verification)
+    note: 'Rectifié — ' + PREFIXE_AVANT + (l.ddl_verificateur || '—') + ' le ' + fmtDate(l.ddl_date_verification)
   })
   return j.error || null
 }
@@ -457,11 +477,13 @@ const superviseurs = computed(() => {
   return [...s].sort()
 })
 
+const nbAvecRetour = computed(() => verifies.value.filter(l => cyclesLot(l).length).length)
 const verifiesFiltres = computed(() => {
   const q = histRecherche.value.trim().toLowerCase()
   const du = histDu.value, au = histAu.value
   return verifies.value.filter(l => {
     const d = l.ddl_date_verification ? String(l.ddl_date_verification).slice(0, 10) : ''
+    if (histRetour.value && !cyclesLot(l).length) return false
     if (du && (!d || d < du)) return false
     if (au && (!d || d > au)) return false
     if (q) {
@@ -469,7 +491,8 @@ const verifiesFiltres = computed(() => {
       const sup = String(l.ddl_verificateur || '').toLowerCase()
       const nom = prodNom(l).toLowerCase()
       const code = (l.produits && l.produits.code_pf ? l.produits.code_pf : '').toLowerCase()
-      if (!(lot.includes(q) || sup.includes(q) || nom.includes(q) || code.includes(q))) return false
+      const aq = (String(l.ddl_aq_verificateur || '') + ' ' + cyclesLot(l).map(c => c.emetteur + ' ' + c.recepteur).join(' ')).toLowerCase()
+      if (!(lot.includes(q) || sup.includes(q) || nom.includes(q) || code.includes(q) || aq.includes(q))) return false
     }
     return true
   })
@@ -491,10 +514,15 @@ function fmtDate(d) {
 function exporterHistoriqueCSV() {
   const list = [...verifiesFiltres.value].sort((a, b) =>
     String(b.ddl_date_verification || '').localeCompare(String(a.ddl_date_verification || '')))
-  const rows = [['Lot', 'Code produit', 'Produit', 'Vérificateur', 'Date vérification']]
+  const rows = [['Lot', 'Code produit', 'Produit', 'Vérificateur', 'Date vérification',
+    'Vérification précédente', 'Vérificateur AQ', 'Date vérif. AQ', 'Réserve AQ', 'Nb retours AQ', 'Date retour AQ', 'Émetteur', 'Récepteur', 'Motif', 'Rectifié le', 'Rectifié par']]
+  const col = (l, f) => cyclesLot(l).map(c => f(c) || '—').join(' | ')   // plusieurs retours : séparés par « | », dans l'ordre
   for (const l of list) rows.push([
     l.numero_lot || '', (l.produits && l.produits.code_pf) || '', prodNom(l),
-    l.ddl_verificateur || '', fmtDate(l.ddl_date_verification)
+    l.ddl_verificateur || '', fmtDate(l.ddl_date_verification),
+    premiereVerif(l), l.ddl_aq_verifie ? (l.ddl_aq_verificateur || '') : '', l.ddl_aq_verifie ? fmtDate(l.ddl_aq_date_verification) : '',
+    l.ddl_aq_verifie ? (l.ddl_aq_reserve ? 'Oui' : 'Non') : '', cyclesLot(l).length,
+    col(l, c => jourLocal(c.retour)), col(l, c => c.emetteur), col(l, c => c.recepteur), col(l, c => c.motif), col(l, c => jourLocal(c.rectifie)), col(l, c => c.par)
   ])
   const csv = rows.map(r => r.map(c => {
     const v = String(c == null ? '' : c)
@@ -872,7 +900,8 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
     <section class="card ck-card ck-hist">
       <div class="ck-ch"><h2>DDL vérifiés</h2><span class="ck-count">{{ verifiesFiltres.length }}</span><span class="ck-sp"></span>
         <div class="hist-tools">
-          <input v-model="histRecherche" type="search" class="hist-search" placeholder="Rechercher (lot, produit, vérificateur)…" />
+          <button type="button" class="ck-fchip t-rec" :class="{ on: histRetour }" :aria-pressed="histRetour" title="N'afficher que les dossiers retournés par l'AQ puis rectifiés" @click="histRetour = !histRetour">⟲ Avec retour AQ {{ nbAvecRetour }}</button>
+          <input v-model="histRecherche" type="search" class="hist-search" placeholder="Rechercher (lot, produit, nom)…" />
           <label class="dlab">Du <input type="date" v-model="histDu" /></label>
           <label class="dlab">Au <input type="date" v-model="histAu" /></label>
           <button class="ck-btn ghost" @click="exporterHistoriqueCSV" :disabled="!verifiesFiltres.length">Exporter CSV</button>
@@ -881,7 +910,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
       <div v-if="!verifiesFiltres.length" class="empty">Aucun DDL vérifié pour ces critères.</div>
       <div v-else class="ck-htbl">
         <table class="mini">
-          <thead><tr><th>Lot</th><th>Produit</th><th>Périmètre</th><th>Vérificateur</th><th>Statut</th><th class="right">Date d'envoi</th><th class="ck-hact"></th></tr></thead>
+          <thead><tr><th>Lot</th><th>Produit</th><th>Périmètre</th><th>Vérificateur</th><th>Statut</th><th>Date d'envoi</th><th>Vérif. AQ</th><th>Retour AQ</th><th>Émetteur</th><th>Récepteur</th><th>Rectifié le</th><th class="ck-hact"></th></tr></thead>
           <tbody>
             <template v-for="l in verifiesAffiches" :key="l.id">
               <tr>
@@ -894,15 +923,23 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                   <span v-else-if="l.ddl_reserve" class="ck-st st-res">⚠ Avec réserve</span>
                   <span v-else class="ck-st st-ok">✓ Sans réserve</span>
                 </td>
-                <td class="right nowrap">{{ fmtDate(l.ddl_date_verification) }}</td>
-                <td class="right nowrap">
+                <td class="nowrap">{{ fmtDate(l.ddl_date_verification) }}<div v-if="premiereVerif(l)" class="ck-avant">1ʳᵉ : {{ premiereVerif(l) }}</div></td>
+                <td class="nowrap"><template v-if="l.ddl_aq_verifie">{{ fmtDate(l.ddl_aq_date_verification) }}<div class="ck-avant">{{ l.ddl_aq_verificateur || '—' }}<b v-if="l.ddl_aq_reserve"> · ⚠ réserve</b></div></template><span v-else class="ck-vide">En attente</span></td>
+                <template v-if="cyclesLot(l).length">
+                  <td class="nowrap ck-cy"><div v-for="(c, i) in cyclesLot(l)" :key="i"><span v-if="cyclesLot(l).length > 1" class="ck-cyn">{{ i + 1 }}</span>{{ jourLocal(c.retour) }}</div></td>
+                  <td class="nowrap ck-cy"><div v-for="(c, i) in cyclesLot(l)" :key="i">{{ c.emetteur }}</div></td>
+                  <td class="nowrap ck-cy"><div v-for="(c, i) in cyclesLot(l)" :key="i" :title="c.motif ? 'Motif : ' + c.motif : ''">{{ c.recepteur || '—' }}</div></td>
+                  <td class="nowrap ck-cy"><div v-for="(c, i) in cyclesLot(l)" :key="i">{{ jourLocal(c.rectifie) }}</div></td>
+                </template>
+                <template v-else><td class="ck-vide">—</td><td class="ck-vide">—</td><td class="ck-vide">—</td><td class="ck-vide">—</td></template>
+                <td class="right nowrap ck-hact">
                   <button v-if="peutEditer && etapeCircuit(l) !== 'archive'" type="button" class="ck-rectif" title="Retour AQ : classer ce dossier dans « À traiter »" @click="ouvrirRectif(l)">⟲ À rectifier</button>
                   <button v-if="estAdmin" class="link" @click="ouvrir(l)">Modifier</button>
                   <button v-if="peutEditer" class="link danger" @click="devalider(l)">Dévalider</button>
                 </td>
               </tr>
               <tr v-if="verifEnCours === l.id">
-                <td colspan="7">
+                <td colspan="12">
                   <div class="verif-form">
                     <select v-model="superviseurChoix" class="sv-sel">
                       <option value="">— Choisir un vérificateur —</option>
@@ -1104,8 +1141,16 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-retour{font-size:11.5px;color:#9a3412;margin-top:2px}
 .ck-rectif{font-size:11.5px;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}
 .ck-rectif:hover{background:#ffedd5}
-.ck-htbl th.ck-hact{width:270px}
-.ck-htbl table{min-width:900px}
+.vd-ck .ck-htbl table.mini{table-layout:auto;min-width:1380px}
+.vd-ck .ck-htbl table.mini td.desig{max-width:190px}
+.ck-avant{font-size:10.5px;color:#64748b;margin-top:1px}
+.ck-avant b{color:#92400e}
+.ck-vide{color:#94a3b8}
+.ck-cy>div{line-height:20px}
+.ck-cyn{display:inline-block;min-width:15px;margin-right:5px;text-align:center;font-size:10px;font-weight:800;color:#9a3412;background:#ffedd5;border-radius:5px;line-height:15px}
+/* défilement horizontal : n° de lot (et actions sur grand écran) restent visibles */
+.vd-ck .ck-htbl tr>:first-child:not([colspan]){position:sticky;left:0;z-index:1;background:#fff}
+@media (min-width:900px){.vd-ck .ck-htbl .ck-hact{position:sticky;right:0;z-index:1;background:#fff;box-shadow:-6px 0 8px -8px rgba(15,23,42,.35)}}
 .vd-modal.ck-rmodal{width:420px;max-width:100%}
 .ck-rbody{padding:14px 18px 18px;display:flex;flex-direction:column;gap:12px}
 .ck-rbody label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#475569}
