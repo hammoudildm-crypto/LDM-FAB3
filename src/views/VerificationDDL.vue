@@ -36,6 +36,7 @@ const supPerim = ref({}) // nom -> périmètre du vérificateur
 const hormonalParCode = ref({}) // code_pf -> true si produit hormonal
 const planRaw = ref([])  // plan de production (PDP)
 const histRecherche = ref('')
+const attRecherche = ref('')   // recherche de lot dans « À traiter »
 const histDu = ref('')
 const histAu = ref('')
 
@@ -531,11 +532,35 @@ const attenteAges = computed(() => {
 })
 // Liste « à traiter » : d'abord les lots « Conditionné · DDL en attente » (conditionnement finalisé),
 // puis l'ordre selon l'ancienneté (du plus ancien au plus récent) ; respecte le filtre triage/déviation.
-const attenteTriee = computed(() => [...attenteFiltree.value].sort((a, b) => {
-  const fa = alarmeCondType(a) === 'fini' ? 0 : 1, fb = alarmeCondType(b) === 'fini' ? 0 : 1
-  if (fa !== fb) return fa - fb
-  return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
-}))
+const attenteTriee = computed(() => {
+  const q = attRecherche.value.trim().toLowerCase()
+  let base = attenteFiltree.value
+  if (q) base = base.filter(l => String(l.numero_lot || '').toLowerCase().includes(q)
+    || prodNom(l).toLowerCase().includes(q)
+    || String(l.produits && l.produits.code_pf || '').toLowerCase().includes(q))
+  return [...base].sort((a, b) => {
+    const fa = alarmeCondType(a) === 'fini' ? 0 : 1, fb = alarmeCondType(b) === 'fini' ? 0 : 1
+    if (fa !== fb) return fa - fb
+    return (joursAttente(b) ?? -1) - (joursAttente(a) ?? -1)
+  })
+})
+// Localisateur : si le lot recherché n'est pas dans la liste affichée, dire où il est.
+const localisationLot = computed(() => {
+  const q = attRecherche.value.trim().toLowerCase()
+  if (!q) return null
+  const affiches = new Set(attenteTriee.value.map(l => l.id))
+  const match = lots.value.filter(l => String(l.numero_lot || '').toLowerCase().includes(q))
+  if (!match.length) return { type: 'aucun' }
+  const l = match.find(x => !affiches.has(x.id))
+  if (!l) return null // déjà visible dans la liste
+  const info = { lot: l.numero_lot, nom: prodNom(l) }
+  if (l.ddl_verifie) return { ...info, type: 'verifie', date: l.ddl_date_verification, verif: l.ddl_verificateur }
+  const d = dateDDL(l)
+  if (!d) return { ...info, type: 'nonfini' }
+  if (anneeSel.value && anYear(d) !== anneeSel.value) return { ...info, type: 'annee', annee: anYear(d) }
+  if (perimSel.value.length && !perimSel.value.includes(zoneLot(l))) return { ...info, type: 'perimetre', zone: zoneLot(l) }
+  return { ...info, type: 'filtre' }
+})
 // Pipeline de vérification
 const pipeline = computed(() => {
   const na = repartitionParVerif.value.nonAttribue
@@ -630,9 +655,21 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
             <button type="button" class="ck-fchip t-dev" :class="{ on: filtreAttente === 'deviation' }" @click="basculerFiltreAttente('deviation')">Déviation {{ repartitionAttente.deviation }}</button>
           </div>
         </div>
+        <div class="ck-searchrow">
+          <input v-model="attRecherche" type="search" class="ck-search" placeholder="Rechercher un lot (n°, produit, code)…" />
+          <button v-if="attRecherche" type="button" class="ck-searchx" title="Effacer" @click="attRecherche = ''">×</button>
+        </div>
+        <div v-if="localisationLot" class="ck-locate" :class="'loc-' + localisationLot.type">
+          <template v-if="localisationLot.type === 'aucun'">Aucun lot « {{ attRecherche }} » dans les données chargées.</template>
+          <template v-else-if="localisationLot.type === 'verifie'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : <b>déjà vérifié</b><span v-if="localisationLot.date"> le {{ fmtDate(localisationLot.date) }}</span><span v-if="localisationLot.verif"> par {{ localisationLot.verif }}</span>. → voir <b>DDL vérifiés</b> (recherche à droite).</template>
+          <template v-else-if="localisationLot.type === 'nonfini'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : <b>fabrication non terminée</b> — une phase de la gamme n'est pas encore « Terminé ». Le DDL apparaîtra une fois toutes les phases pointées.</template>
+          <template v-else-if="localisationLot.type === 'annee'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : terminé en <b>{{ localisationLot.annee }}</b>. Mets le filtre <b>Année</b> sur « Toutes » (ou {{ localisationLot.annee }}) pour le voir.</template>
+          <template v-else-if="localisationLot.type === 'perimetre'"><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : hors du périmètre sélectionné (zone {{ localisationLot.zone }}). Clique <b>Tous</b> dans les périmètres.</template>
+          <template v-else><b>Lot {{ localisationLot.lot }}</b> — {{ localisationLot.nom }} : présent mais masqué par un filtre actif.</template>
+        </div>
         <div class="ck-plist">
           <div v-if="!attente.length" class="empty">Aucun DDL en attente. 🎉</div>
-          <div v-else-if="!attenteTriee.length" class="empty">Aucun DDL dans cette catégorie.</div>
+          <div v-else-if="!attenteTriee.length" class="empty">{{ attRecherche ? 'Aucun lot en attente ne correspond à la recherche.' : 'Aucun DDL dans cette catégorie.' }}</div>
           <template v-for="l in attenteTriee" :key="l.id">
             <div class="ck-prow" :class="{ 'is-open': verifEnCours === l.id }">
               <div class="ck-age" :class="clsAttente(l)"><span class="d">{{ joursAttente(l) == null ? '—' : joursAttente(l) }}</span><span class="j">{{ joursAttente(l) === 0 ? 'auj.' : 'jours' }}</span></div>
@@ -874,6 +911,18 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 
 /* priority list */
 .ck-plist{padding:6px 8px}
+/* Recherche de lot dans « À traiter » + localisateur */
+.ck-searchrow{position:relative;padding:8px 10px 0}
+.ck-search{width:100%;font-size:12.5px;padding:7px 28px 7px 11px;border:1px solid var(--ck-line);border-radius:9px;background:#fff;color:var(--ck-ink)}
+.ck-search:focus{outline:none;border-color:var(--ck-violet);box-shadow:0 0 0 3px rgba(124,58,237,.12)}
+.ck-searchx{position:absolute;right:16px;top:14px;border:none;background:none;color:var(--ck-faint);font-size:17px;line-height:1;cursor:pointer;padding:0 2px}
+.ck-searchx:hover{color:var(--ck-ink)}
+.ck-locate{margin:8px 10px 0;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.5;border:1px solid}
+.ck-locate b{font-weight:800}
+.ck-locate.loc-verifie{background:var(--ck-teal-soft);border-color:#9fe0d6;color:#115e56}
+.ck-locate.loc-nonfini{background:var(--ck-blue-soft);border-color:#bcd0fb;color:#1e40af}
+.ck-locate.loc-annee,.ck-locate.loc-perimetre,.ck-locate.loc-filtre{background:var(--ck-amber-soft);border-color:#f3d9a3;color:#92400e}
+.ck-locate.loc-aucun{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
 .ck-prow{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
 .ck-prow:hover{background:#f8f9fe}
 .ck-prow.is-open{background:#f5f3fe}
