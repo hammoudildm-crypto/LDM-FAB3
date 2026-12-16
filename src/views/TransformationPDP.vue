@@ -1,6 +1,10 @@
 <script setup>
-import { ref, reactive, computed, inject, onMounted } from 'vue'
+import { ref, reactive, computed, inject, onMounted, watch, watchEffect } from 'vue'
 import { supabase } from '../supabase'
+
+// Pilotage par la page combinée « Absorption » (filtres partagés). Vide = page autonome.
+const props = defineProps({ embedded: Boolean, moisProp: String, laboProp: { type: String, default: '' } })
+const emit = defineEmits(['summary'])
 import PageHeader from '../components/PageHeader.vue'
 
 const MOIS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc']
@@ -151,6 +155,16 @@ const annuelDetail = computed(() => Array.from({ length: 12 }, (_, m) => ({
   taux: absMois(annee.value, m, laboSel.value), cible: objADateMois(annee.value, m)
 })).map(d => ({ ...d, impact: d.cible > 0 || d.taux > 0 ? impact(d.taux - d.cible) : 0 })))
 const impactMois = computed(() => impact(ecartMois.value))
+
+// Synchronisation avec les filtres partagés de la page combinée + remontée du résumé
+watch(() => props.moisProp, v => { if (props.embedded && v) moisSel.value = v }, { immediate: true })
+watch(() => props.laboProp, v => { if (props.embedded) laboSel.value = v || '' }, { immediate: true })
+watchEffect(() => emit('summary', {
+  tauxMois: tauxMois.value, tauxAnnee: tauxAnnee.value,
+  cibleMois: cibleMois.value, ecartMois: ecartMois.value, stMois: stMois.value,
+  cibleAnnee: cibleAnnee.value, ecartAnnee: ecartAnnee.value, stAnnee: stAnnee.value,
+  impactMois: impactMois.value, labos: labosListe.value, moisOptions: moisOptions.value
+}))
 // cumul année = somme des écarts mensuels × coût mensuel (mois écoulés + mois en cours)
 const impactAnnee = computed(() => annuelDetail.value.reduce((s, d) => s + d.impact, 0))
 
@@ -270,19 +284,19 @@ const cumChart = computed(() => {
 
 <template>
   <div class="tr">
-    <PageHeader title="Suivi de l'absorption de la transformation" tone="amber" :subtitle="sousTitre" />
+    <PageHeader v-if="!embedded" title="Suivi de l'absorption de la transformation" tone="amber" :subtitle="sousTitre" />
 
     <div class="flt">
-      <label class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
-      <label class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
-      <label class="fl">Coût de production mensuel (DA)<span class="cout-in"><input type="text" inputmode="numeric" :value="fmtB(coutMensuel)" @change="majCout" @keyup.enter="$event.target.blur()" /><button v-if="coutMensuel !== COUT_DEFAUT" class="cout-rst" title="Revenir à 140 000 000 DA" @click="resetCout">↺</button></span></label>
+      <label v-if="!embedded" class="fl">Mois<select v-model="moisSel"><option v-for="o in moisOptions" :key="o.v" :value="o.v">{{ o.label }}</option></select></label>
+      <label v-if="!embedded" class="fl">Laboratoire<select v-model="laboSel"><option value="">Tous les laboratoires</option><option v-for="l in labosListe" :key="l" :value="l">{{ l }}</option></select></label>
+      <label class="fl">Coût de production mensuel — transformation (DA)<span class="cout-in"><input type="text" inputmode="numeric" :value="fmtB(coutMensuel)" @change="majCout" @keyup.enter="$event.target.blur()" /><button v-if="coutMensuel !== COUT_DEFAUT" class="cout-rst" title="Revenir à 140 000 000 DA" @click="resetCout">↺</button></span></label>
       <span class="meth r">Méthode : réalisation × budget transformation 2027 (part d'un lot)</span>
     </div>
 
     <p v-if="chargement" class="muted">Chargement…</p>
 
     <template v-else>
-      <section class="panel">
+      <section v-if="!embedded" class="panel">
         <div class="kpis">
           <div class="kpi">
             <div class="kpi-l">Taux mensuel réalisé <span class="kpi-sub">· {{ MOIS_LONG[mois0] }} {{ annee }}</span></div>
