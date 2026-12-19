@@ -26,6 +26,13 @@ const openMenu = ref(null)
 const sidebarOpen = ref(false)
 const sidebarMasquee = ref(false)
 watch(sidebarMasquee, v => { try { localStorage.setItem('ldmfab-sidebar-masquee', v ? '1' : '0') } catch (e) { /* ignore */ } })
+// Barre latérale repliée en rail d'icônes (desktop). Bascule au bouton « / » et au raccourci Ctrl/⌘ B.
+const sidebarRail = ref(false)
+watch(sidebarRail, v => { try { localStorage.setItem('ldmfab-sidebar-rail', v ? '1' : '0') } catch (e) { /* ignore */ } })
+function toggleRail() { sidebarRail.value = !sidebarRail.value }
+function onRailKey(e) {
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleRail() }
+}
 const refreshTick = ref(0)
 const presenceOuverte = ref(false)
 // --- Synchronisation périodique automatique (recharge les pages de consultation) ---
@@ -155,6 +162,11 @@ function toggleGroup(key) {
   // Accordéon : un seul groupe ouvert à la fois
   openGroups.value = openGroups.value.has(key) ? new Set() : new Set([key])
 }
+function onGroupClick(g) {
+  // En rail, cliquer une icône de groupe déplie la barre et ouvre ce groupe
+  if (sidebarRail.value) { sidebarRail.value = false; openGroups.value = new Set([g.key]); return }
+  toggleGroup(g.key)
+}
 // Sous-menus repliés par défaut ; on les ouvre/ferme uniquement au clic sur le menu principal
 
 const PROD = ['/plan', '/ordres', '/suivi', '/encours', '/conditionnement', '/dossier']
@@ -234,9 +246,10 @@ onMounted(async () => {
     const saved = localStorage.getItem('ldmfab-theme')
     if (saved) { theme.value = saved; document.documentElement.dataset.theme = saved }
     zoom.value = 100   // le zoom repart toujours de 100 % (et à chaque ouverture de page, voir le watch de route)
-    if (localStorage.getItem('ldmfab-sidebar-masquee') === '1') sidebarMasquee.value = true
+    if (localStorage.getItem('ldmfab-sidebar-rail') === '1') sidebarRail.value = true
   } catch (e) { /* ignore */ }
   document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onRailKey)
   const res = await supabase.auth.getSession()
   if (res.error) { console.error('getSession:', res.error.message); return }
   session.value = res.data.session
@@ -254,7 +267,7 @@ onMounted(async () => {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conditionnement' }, onDbChange)
     .subscribe()
 })
-onUnmounted(() => { document.removeEventListener('click', onDocClick); arreterPresence(); if (autoRefreshTimer) clearInterval(autoRefreshTimer); window.removeEventListener('resize', majBaseZoom); window.removeEventListener('focus', autoRefresh); document.removeEventListener('focusout', surFinSaisie); if (canalSync) supabase.removeChannel(canalSync) })
+onUnmounted(() => { document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onRailKey); arreterPresence(); if (autoRefreshTimer) clearInterval(autoRefreshTimer); window.removeEventListener('resize', majBaseZoom); window.removeEventListener('focus', autoRefresh); document.removeEventListener('focusout', surFinSaisie); if (canalSync) supabase.removeChannel(canalSync) })
 
 async function signOut() {
   arreterPresence()
@@ -267,21 +280,21 @@ async function signOut() {
 
 <template>
   <RouterView v-if="estLogin" />
-  <div v-else class="app-shell" :class="{ masquee: sidebarMasquee }">
+  <div v-else class="app-shell" :class="{ masquee: sidebarMasquee, rail: sidebarRail }">
     <div class="side-reveal" aria-hidden="true"></div>
     <aside class="sidebar" :class="{ open: sidebarOpen }">
       <div class="side-brand">
         <RouterLink to="/" class="brand-link" @click="sidebarOpen = false" title="Retour à l'accueil"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none"><path d="M4 16 L10 11 L15 14 L20 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="16" r="1.7" fill="#fff"/><circle cx="10" cy="11" r="1.7" fill="#fff"/><circle cx="15" cy="14" r="1.7" fill="#fff"/><circle cx="20" cy="6" r="1.7" fill="#fff"/></svg></span>
         <span class="brand-wm">Prod<span class="brand-sub">Track</span></span></RouterLink>
-        <button class="side-hide" @click="sidebarMasquee = !sidebarMasquee" :title="sidebarMasquee ? 'Épingler la barre' : 'Masquer la barre'">{{ sidebarMasquee ? '»' : '«' }}</button>
+        <button class="side-hide" @click="toggleRail()" :title="sidebarRail ? 'Déployer la barre (Ctrl/⌘ B)' : 'Replier en icônes (Ctrl/⌘ B)'">{{ sidebarRail ? '»' : '«' }}</button>
       </div>
       <nav class="side-nav">
-        <RouterLink to="/tableau-de-bord" class="side-link" @click="sidebarOpen = false"><span class="link-in"><span class="link-ic"><svg viewBox="0 0 24 24" v-html="LINK_ICONS['/']"></svg></span>Tableau de bord</span></RouterLink>
+        <RouterLink to="/tableau-de-bord" class="side-link" title="Tableau de bord" @click="sidebarOpen = false"><span class="link-in"><span class="link-ic"><svg viewBox="0 0 24 24" v-html="LINK_ICONS['/']"></svg></span><span class="lbl">Tableau de bord</span></span></RouterLink>
         <template v-if="session">
           <template v-for="g in NAV_GROUPS" :key="g.key">
             <div class="nav-group" :class="{ open: openGroups.has(g.key) }">
-              <button class="side-group side-group-btn" :class="{ open: openGroups.has(g.key) }" @click="toggleGroup(g.key)">
-                <span class="grp-label"><span class="grp-ic"><svg viewBox="0 0 24 24" v-html="g.icon"></svg></span>{{ g.label }}</span>
+              <button class="side-group side-group-btn" :class="{ open: openGroups.has(g.key) }" :title="g.label" @click="onGroupClick(g)">
+                <span class="grp-label"><span class="grp-ic"><svg viewBox="0 0 24 24" v-html="g.icon"></svg></span><span class="lbl">{{ g.label }}</span></span>
                 <span class="grp-caret">▾</span>
               </button>
               <div v-show="openGroups.has(g.key)" class="grp-links">
@@ -393,9 +406,18 @@ body { font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif; -
 .app-shell { display: flex; min-height: 100vh; }
 
 /* ===== Barre latérale ===== */
-.sidebar { width: 236px; flex-shrink: 0; background: var(--topbar); color: var(--topbar-text);
-  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
-  box-shadow: 2px 0 14px rgba(0,0,0,.10); z-index: 40; }
+.sidebar { width: 236px; flex-shrink: 0; color: var(--topbar-text);
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; z-index: 40;
+  background:
+    radial-gradient(130% 55% at 0% 0%, color-mix(in srgb, var(--accent-bright) 20%, transparent), transparent 62%),
+    radial-gradient(120% 45% at 12% 100%, rgba(124,92,214,.20), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--topbar) 74%, transparent), color-mix(in srgb, var(--topbar) 60%, transparent));
+  -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+  border-right: 1px solid rgba(255,255,255,.12);
+  box-shadow: 18px 0 40px rgba(8,12,22,.22), inset 1px 0 0 rgba(255,255,255,.05);
+  transition: width .42s cubic-bezier(.32,1.16,.42,1); }
+.sidebar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); }
 .side-brand { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 16px; font-weight: 800;
   color: #06241f; background: linear-gradient(140deg, var(--accent-bright), #14b8a6); box-shadow: 0 2px 7px rgba(20,184,166,.4); flex-shrink: 0; }
@@ -461,6 +483,26 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .alert-bar { background: #
 .side-reveal { display: none; }
 .side-hide { margin-left: auto; background: transparent; border: 0; color: var(--topbar-muted); font-size: 17px; line-height: 1; cursor: pointer; padding: 2px 7px; border-radius: 6px; }
 .side-hide:hover { background: rgba(255,255,255,.12); color: #fff; }
+/* ===== Repli en rail d'icônes (verre) ===== */
+.brand-wm, .side-link .lbl, .grp-label .lbl, .grp-caret { transition: opacity .2s ease, transform .2s ease; }
+@media (min-width: 901px) {
+  .app-shell.rail .sidebar { width: 74px; }
+  .app-shell.rail .side-brand { flex-direction: column; gap: 8px; padding: 14px 0 10px; align-items: center; }
+  .app-shell.rail .brand-wm { opacity: 0; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+  .app-shell.rail .side-hide { margin: 0; }
+  .app-shell.rail .side-nav { padding: 4px 8px 12px; }
+  .app-shell.rail .side-link,
+  .app-shell.rail .side-group-btn { justify-content: center; padding-left: 0; padding-right: 0; }
+  .app-shell.rail .link-in, .app-shell.rail .grp-label { gap: 0; }
+  .app-shell.rail .side-link .lbl,
+  .app-shell.rail .grp-label .lbl,
+  .app-shell.rail .grp-caret { opacity: 0; width: 0; transform: translateX(-8px); overflow: hidden; pointer-events: none; }
+  .app-shell.rail .grp-links { display: none; }
+  .app-shell.rail .nav-group.open { background: none; box-shadow: none; }
+  .app-shell.rail .nav-group.open > .side-group-btn { background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+  .app-shell.rail .side-nav a.router-link-exact-active::before { left: -8px; }
+}
+@media (max-width: 900px) { .side-hide { display: none; } }
 @media (min-width: 901px) and (hover: hover) and (pointer: fine) {
   .app-shell.masquee .sidebar { position: fixed; left: 0; top: 0; bottom: 0; height: 100vh; transform: translateX(-100%); transition: transform .22s ease; z-index: 60; box-shadow: 2px 0 18px rgba(0,0,0,.28); }
   .app-shell.masquee .side-reveal { display: block; position: fixed; left: 0; top: 0; bottom: 0; width: 12px; z-index: 55; }
