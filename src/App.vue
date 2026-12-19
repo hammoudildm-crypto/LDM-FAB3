@@ -408,16 +408,11 @@ body { font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif; -
 /* ===== Barre latérale ===== */
 .sidebar { width: 236px; flex-shrink: 0; color: var(--topbar-text);
   display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; z-index: 40;
-  background:
-    radial-gradient(130% 55% at 0% 0%, color-mix(in srgb, var(--accent-bright) 20%, transparent), transparent 62%),
-    radial-gradient(120% 45% at 12% 100%, rgba(124,92,214,.20), transparent 60%),
-    linear-gradient(180deg, color-mix(in srgb, var(--topbar) 74%, transparent), color-mix(in srgb, var(--topbar) 60%, transparent));
-  -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
-  border-right: 1px solid rgba(255,255,255,.12);
-  box-shadow: 18px 0 40px rgba(8,12,22,.22), inset 1px 0 0 rgba(255,255,255,.05);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--topbar) 80%, transparent), color-mix(in srgb, var(--topbar) 70%, transparent));
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border-right: 1px solid rgba(255,255,255,.10);
+  box-shadow: 2px 0 16px rgba(8,12,22,.14);
   transition: width .42s cubic-bezier(.32,1.16,.42,1); }
-.sidebar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); }
 .side-brand { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 16px; font-weight: 800;
   color: #06241f; background: linear-gradient(140deg, var(--accent-bright), #14b8a6); box-shadow: 0 2px 7px rgba(20,184,166,.4); flex-shrink: 0; }
