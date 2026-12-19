@@ -175,7 +175,7 @@ const prodActive = computed(() => PROD.includes(route.path))
 const pilotActive = computed(() => PILOT.includes(route.path))
 
 // --- Thèmes ---
-const THEMES = [['clair', 'Clair'], ['indigo', 'Indigo'], ['emeraude', 'Émeraude'], ['violet', 'Violet'], ['ocean', 'Océan'], ['ardoise', 'Ardoise'], ['sombre', 'Sombre'], ['minuit', 'Minuit']]
+const THEMES = [['clair', 'Clair'], ['indigo', 'Indigo'], ['emeraude', 'Émeraude'], ['violet', 'Violet'], ['ocean', 'Océan'], ['ardoise', 'Ardoise'], ['sombre', 'Sombre'], ['minuit', 'Minuit'], ['soft', 'Soft']]
 const theme = ref('clair')
 const themeOuvert = ref(false)
 const zoom = ref(100)
@@ -520,6 +520,7 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .alert-bar { background: #
 .sw-emeraude { background: #064e3b; }
 .sw-violet { background: #3b0764; }
 .sw-minuit { background: #0d1424; }
+.sw-soft { background: linear-gradient(135deg, #ffffff 0%, #e4e7e2 55%, #1e3a4c 56%); box-shadow: inset 1px 1px 2px rgba(0,0,0,.15); }
 
 .role-badge { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: .03em; }
 .r-admin { background: #2dd4bf; color: #06322c; }
@@ -725,4 +726,44 @@ html:is([data-theme="sombre"], [data-theme="minuit"]) .fl-link:hover { backgroun
 .side-link.router-link-active { box-shadow: inset 3px 0 0 var(--cat, #5b9bd5); }
 .side-link.router-link-active .link-ic svg { stroke: var(--cat, #5b9bd5); }
 /* Barre de navigation latérale réactivée (synchronisée aux modules du hub). */
+
+/* ===== Thème « Soft » (Soft UI / néomorphisme) — surfaces en relief, champs creusés ===== */
+html[data-theme="soft"] { --bg: #e4e7e2; --text: #2b3238; --topbar: #e4e7e2; --topbar-text: #1e3a4c; --topbar-muted: #4f5955; --topbar-border: #cfd3cd; --accent-bright: #1e3a4c;
+  --soft-raise: 7px 7px 16px #c4c8c2, -7px -7px 16px #ffffff; --soft-raise-sm: 3px 3px 8px #c6cac4, -3px -3px 8px #ffffff; --soft-inset: inset 3px 3px 7px #c6cac4, inset -3px -3px 7px #ffffff; }
+/* Barre latérale et barre du haut : panneaux clairs en relief */
+html[data-theme="soft"] .sidebar { background: #e9ece7; -webkit-backdrop-filter: none; backdrop-filter: none; border-right: 0; box-shadow: 6px 0 18px #c9cdc7; }
+html[data-theme="soft"] .app-topbar { background: #e4e7e2; color: #1e3a4c; box-shadow: 0 6px 14px -6px #c4c8c2; border-bottom-width: 2px; }
+html[data-theme="soft"] .brand-mark, html[data-theme="soft"] .tb-mark { background: #1e3a4c; color: #ffffff; box-shadow: var(--soft-raise-sm); }
+html[data-theme="soft"] .grp-ic, html[data-theme="soft"] .grp-ic svg { color: #1e3a4c; stroke: #1e3a4c; }
+html[data-theme="soft"] .side-link:hover { background: #e4e7e2; box-shadow: var(--soft-inset); color: #1e3a4c; }
+html[data-theme="soft"] .side-nav a.router-link-exact-active { background: #e9ece7; box-shadow: var(--soft-raise-sm); color: #1e3a4c; }
+html[data-theme="soft"] .nav-group.open { background: transparent; box-shadow: var(--soft-inset); }
+html[data-theme="soft"] :is(.tb-icon, .tb-search, .tb-bell, .tb-acct, .tb-signout, .tb-accueil, .theme-toggle, .zoom-ctl, .zoom-btn.solo, .online-box) { background: #e9ece7; border-color: transparent; color: #1e3a4c; box-shadow: var(--soft-raise-sm); }
+html[data-theme="soft"] :is(.tb-icon, .tb-search, .tb-bell, .tb-acct, .tb-accueil):hover { box-shadow: var(--soft-inset); background: #e4e7e2; }
+html[data-theme="soft"] :is(.zoom-btn, .zoom-val):hover:not(:disabled) { background: #dde1db; color: #1e3a4c; }
+html[data-theme="soft"] .tb-search-k { background: #dde1db; }
+html[data-theme="soft"] .tb-drop { background: #e9ece7; border-color: transparent; box-shadow: 10px 10px 24px #bfc3bd, -6px -6px 18px #ffffff; }
+html[data-theme="soft"] .theme-dot { border-color: #cfd3cd; }
+/* Contenu : cartes et KPI en relief */
+html[data-theme="soft"] :is(.card, .kpi, .empty-card, .welcome, .pcard, .dom, .kpi-mini) { background: #e9ece7 !important; border-color: transparent !important; box-shadow: var(--soft-raise) !important; border-radius: 18px !important; }
+html[data-theme="soft"] .kpi:hover { box-shadow: 9px 9px 20px #bfc3bd, -9px -9px 20px #ffffff !important; }
+html[data-theme="soft"] .drop-panel, html[data-theme="soft"] .fl-drop { background: #e9ece7 !important; border-color: transparent !important; box-shadow: 10px 10px 24px #bfc3bd, -6px -6px 18px #ffffff !important; }
+/* Champs de saisie : creusés */
+html[data-theme="soft"] main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { background: #e4e7e2 !important; border: 0 !important; box-shadow: var(--soft-inset) !important; border-radius: 11px !important; color: #2b3238 !important; }
+html[data-theme="soft"] .form-grid { background: transparent !important; border-color: transparent !important; }
+/* Boutons : en relief, enfoncés au clic ; bouton principal bleu nuit */
+html[data-theme="soft"] .btn { background: #e9ece7 !important; color: #1e3a4c !important; border: 0 !important; box-shadow: var(--soft-raise-sm) !important; border-radius: 11px !important; }
+html[data-theme="soft"] .btn:hover { background: #edf0eb !important; }
+html[data-theme="soft"] .btn:active { box-shadow: var(--soft-inset) !important; }
+html[data-theme="soft"] .btn.primary { background: #1e3a4c !important; color: #ffffff !important; box-shadow: 4px 4px 10px #b9beb7, -4px -4px 10px #ffffff !important; }
+html[data-theme="soft"] .btn.primary:hover { background: #26475c !important; }
+html[data-theme="soft"] .btn.ghost { background: #e4e7e2 !important; box-shadow: var(--soft-inset) !important; }
+/* Tableaux : en-têtes discrets, lignes séparées par un filet doux */
+html[data-theme="soft"] table.grid th { background: transparent !important; color: #545e5a !important; border-color: #d0d4ce !important; text-transform: uppercase; letter-spacing: .04em; }
+html[data-theme="soft"] table.grid td { border-color: #d6dad4 !important; }
+html[data-theme="soft"] table.grid tr:hover td { background: #dfe3dd !important; }
+/* Barres de progression creusées, pastilles adoucies */
+html[data-theme="soft"] :is(.bar-track, .g-track) { background: #dde1db !important; box-shadow: inset 1px 1px 3px #bfc3bd !important; }
+html[data-theme="soft"] .count { background: #e4e7e2 !important; box-shadow: var(--soft-inset); color: #1e3a4c !important; }
+html[data-theme="soft"] .alert-bar { background: #f2e3cf; border-bottom-color: #e3c9a6; color: #7a2a0e; }
 </style>
