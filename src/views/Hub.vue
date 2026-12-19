@@ -197,6 +197,8 @@
     <div class="style-switch">
       <span class="ss-lbl">Style</span>
       <button v-for="s in styles" :key="s.k" class="ss-btn" :class="{ on: style === s.k }" @click="setStyle(s.k)">{{ s.label }}</button>
+      <span class="ss-sep" aria-hidden="true"></span>
+      <button v-if="themeApp" class="ss-btn" :class="{ on: themeSoft }" :aria-pressed="themeSoft" @click="basculerSoft" title="Thème Soft (Soft UI) pour toute l'application">Soft</button>
     </div>
   </div>
 </template>
@@ -264,6 +266,21 @@ const saved = (() => { try { return localStorage.getItem(CLE) } catch (e) { retu
 const valid = styles.map(s => s.k)
 const style = ref(saved && valid.includes(saved) ? saved : 'convoyeur')
 if (style.value === 'lateral') selected.value = 0
+// Thème « Soft » : la barre du haut (et son sélecteur de thème) est masquée par l'accueil,
+// on le propose donc aussi ici. Un 2e clic revient au thème utilisé avant.
+const themeApp = inject('themeApp', null)
+const themeSoft = computed(() => !!themeApp && themeApp.theme.value === 'soft')
+function basculerSoft() {
+  if (!themeApp) return
+  if (themeSoft.value) {
+    let avant = 'clair'
+    try { avant = localStorage.getItem('ldmfab-theme-avant-soft') || 'clair' } catch (e) {}
+    themeApp.setTheme(avant)
+  } else {
+    try { localStorage.setItem('ldmfab-theme-avant-soft', themeApp.theme.value) } catch (e) {}
+    themeApp.setTheme('soft')
+  }
+}
 function setStyle(k) { style.value = k; if (k === 'lateral' && (selected.value == null)) selected.value = 0; try { localStorage.setItem(CLE, k) } catch (e) {} }
 </script>
 
@@ -273,6 +290,7 @@ function setStyle(k) { style.value = k; if (k === 'lateral' && (selected.value =
 .ss-lbl { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; padding: 0 8px 0 6px; }
 .ss-btn { font: inherit; font-size: 12px; font-weight: 700; color: #64748b; background: none; border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; transition: background .12s ease, color .12s ease; white-space: nowrap; }
 .ss-btn:hover { color: #0f172a; background: #f1f5f9; }
+.ss-sep { width: 1px; height: 18px; background: #cbd5e1; margin: 0 4px; }
 .ss-btn.on { color: #fff; background: #5b9bd5; box-shadow: 0 2px 8px rgba(91,155,213,.4); }
 @media (max-width: 760px) { .style-switch { flex-wrap: wrap; justify-content: center; width: calc(100% - 20px); border-radius: 16px; bottom: 10px; } .ss-lbl { width: 100%; text-align: center; padding: 2px 0 4px; } }
 

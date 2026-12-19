@@ -194,6 +194,8 @@ function setTheme(t) {
   try { localStorage.setItem('ldmfab-theme', t) } catch (e) { /* ignore */ }
   closeMenu()
 }
+// Partagé avec l'accueil (Hub), qui couvre la barre du haut : il y bascule le thème « Soft ».
+provide('themeApp', { theme, setTheme })
 
 function toggleMenu(name) { openMenu.value = openMenu.value === name ? null : name }
 function closeMenu() { openMenu.value = null }
@@ -766,4 +768,44 @@ html[data-theme="soft"] table.grid tr:hover td { background: #dfe3dd !important;
 html[data-theme="soft"] :is(.bar-track, .g-track) { background: #dde1db !important; box-shadow: inset 1px 1px 3px #bfc3bd !important; }
 html[data-theme="soft"] .count { background: #e4e7e2 !important; box-shadow: var(--soft-inset); color: #1e3a4c !important; }
 html[data-theme="soft"] .alert-bar { background: #f2e3cf; border-bottom-color: #e3c9a6; color: #7a2a0e; }
+
+/* ===== Thème « Soft » sur l'accueil (Hub) : les 6 styles passent en néomorphisme ===== */
+html[data-theme="soft"] :is(.m-convoyeur, .m-grille, .m-flux, .m-mosaique, .m-hero) { background: #e4e7e2 !important; color: #2b3238 !important; }
+html[data-theme="soft"] .m-lateral { background: #e4e7e2 !important; }
+html[data-theme="soft"] :is(.m-convoyeur, .m-grille, .m-flux, .m-mosaique, .m-hero) :is(.ph-brand, .hero-title) { color: #1e3a4c !important; }
+html[data-theme="soft"] :is(.m-convoyeur, .m-grille, .m-flux, .m-mosaique, .m-hero) :is(.ph-sub, .hint, .hero-count) { color: #545e5a !important; border-color: #cfd3cd !important; }
+html[data-theme="soft"] :is(.m-convoyeur, .m-grille, .m-flux, .m-mosaique, .m-hero) .ph-clock { color: #2b3238 !important; }
+html[data-theme="soft"] :is(.m-convoyeur, .m-grille, .m-flux, .m-mosaique, .m-hero, .m-lateral) .ph-status { color: #1f5a35 !important; }
+/* Convoyeur : bande creusée, stations en relief */
+html[data-theme="soft"] .m-convoyeur .conveyor { background: #dde1db !important; box-shadow: inset 5px 5px 11px #bfc3bd, inset -5px -5px 11px #ffffff !important; }
+html[data-theme="soft"] .m-convoyeur .belt { background: repeating-linear-gradient(90deg, rgba(30,58,76,.10) 0 2px, transparent 2px 24px) !important; }
+html[data-theme="soft"] .m-convoyeur .batch { background: #e9ece7 !important; box-shadow: 2px 2px 5px #b9beb7, -2px -2px 5px #ffffff !important; }
+html[data-theme="soft"] .m-convoyeur .st-node { background: #e9ece7 !important; border: 0 !important; box-shadow: var(--soft-raise) !important; }
+html[data-theme="soft"] .m-convoyeur :is(.station:hover, .station.open) .st-node { box-shadow: 10px 10px 22px #bcc0ba, -10px -10px 22px #ffffff !important; }
+html[data-theme="soft"] .m-convoyeur .st-label { color: #2b3238 !important; }
+html[data-theme="soft"] .m-convoyeur .st-drop { background: #e9ece7 !important; border: 0 !important; box-shadow: 10px 10px 24px #bfc3bd, -6px -6px 18px #ffffff !important; }
+html[data-theme="soft"] .m-convoyeur .st-drop::before { background: #e9ece7 !important; border: 0 !important; }
+html[data-theme="soft"] .m-convoyeur .st-page:hover { background: #e4e7e2 !important; box-shadow: var(--soft-inset); }
+/* Grille, Flux, Mosaïque, Latéral : cartes en relief, liens creusés au survol */
+html[data-theme="soft"] :is(.m-grille .mod, .m-flux .step-card, .m-mosaique .tile, .m-lateral .main-card) { background: #e9ece7 !important; border-color: transparent !important; box-shadow: var(--soft-raise) !important; }
+html[data-theme="soft"] :is(.m-grille .mod-title, .m-flux .step-title, .m-mosaique .tile-title, .m-lateral .main-title) { color: #1e3a4c !important; }
+html[data-theme="soft"] :is(.m-grille .mod-ic, .m-flux .step-ic, .m-mosaique .tile-ic, .m-lateral .main-ic) { background: #e4e7e2 !important; box-shadow: var(--soft-inset) !important; }
+html[data-theme="soft"] :is(.m-grille .mod-link, .m-mosaique .tile-link, .m-flux .chip) { color: #2b3238 !important; }
+html[data-theme="soft"] :is(.m-mosaique .tile-link, .m-flux .chip) { background: #e4e7e2 !important; border-color: transparent !important; box-shadow: var(--soft-inset) !important; }
+html[data-theme="soft"] :is(.m-grille .mod-link:hover, .m-mosaique .tile-link:hover, .m-flux .chip:hover) { background: #e9ece7 !important; box-shadow: var(--soft-raise-sm) !important; }
+html[data-theme="soft"] .m-flux .step-num { background: #e9ece7 !important; border: 0 !important; box-shadow: var(--soft-raise-sm) !important; }
+html[data-theme="soft"] .m-lateral .side { background: #e9ece7 !important; color: #2b3238 !important; box-shadow: 6px 0 18px #c9cdc7; }
+html[data-theme="soft"] .m-lateral :is(.side-brand) { color: #1e3a4c !important; }
+html[data-theme="soft"] .m-lateral :is(.side-item, .side-sub, .side-clock) { color: #3a4440 !important; }
+html[data-theme="soft"] .m-lateral .side-item.on { background: #e9ece7 !important; box-shadow: var(--soft-raise-sm); color: #1e3a4c !important; }
+html[data-theme="soft"] .m-lateral .side-item:hover { background: #e4e7e2 !important; box-shadow: var(--soft-inset); }
+/* Héro : bandeaux clairs en relief */
+html[data-theme="soft"] .m-hero .hero { background: #e9ece7 !important; border-color: transparent !important; box-shadow: var(--soft-raise) !important; }
+html[data-theme="soft"] .m-hero .hero-link { background: #e4e7e2 !important; border-color: transparent !important; color: #2b3238 !important; box-shadow: var(--soft-inset); }
+html[data-theme="soft"] .m-hero .hero-link:hover { background: #e9ece7 !important; box-shadow: var(--soft-raise-sm); }
+/* Sélecteur de style */
+html[data-theme="soft"] .style-switch { background: #e9ece7 !important; border-color: transparent !important; box-shadow: 8px 8px 20px #bfc3bd, -8px -8px 20px #ffffff !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme="soft"] .ss-btn { color: #3a4440 !important; }
+html[data-theme="soft"] .ss-btn:hover { background: #e4e7e2 !important; box-shadow: var(--soft-inset); }
+html[data-theme="soft"] .ss-btn.on { background: #1e3a4c !important; color: #ffffff !important; box-shadow: 3px 3px 8px #b9beb7, -3px -3px 8px #ffffff !important; }
 </style>
