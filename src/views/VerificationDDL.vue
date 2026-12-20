@@ -881,8 +881,24 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
         </div>
       </section>
 
-      <!-- Colonne droite : suivi mensuel (haut) + charge (bas) -->
+      <!-- Colonne droite : charge (haut, au niveau des bulles « À traiter ») + suivi mensuel (bas) -->
       <div class="ck-side">
+        <section v-if="repartitionParVerif.nbVerif" class="card ck-card">
+          <div class="ck-ch"><h2>Charge par vérificateur</h2><span class="ck-sp"></span><span class="ck-tool">en attente · vérifiés ✓</span></div>
+          <div class="ck-wl">
+            <div v-for="g in repartitionParVerif.groupes" :key="g.perimetre" class="ck-wgrp">
+              <div class="ck-wgrp-h"><span class="p">{{ g.perimetre }}</span><span class="ck-bal" :class="g.equilibre ? 'ok' : 'warn'">{{ g.equilibre ? '✓ équilibré' : '⚠ écart' }}</span></div>
+              <div v-for="v in g.vs" :key="v.nom" class="ck-wrow" :class="{ off: !v.dispo }" :title="v.tot + ' attribués · ' + v.verifTot + ' vérifiés au total' + (v.dispo ? '' : ' · indisponible')">
+                <span class="ck-av sm" :style="{ background: v.dispo ? avColor(v.nom) : '#94a3b8' }">{{ initiales(v.nom) }}</span>
+                <span class="ck-wnm">{{ v.nom }}</span>
+                <span class="ck-bar"><span :style="{ width: (g.max ? v.n / g.max * 100 : 0) + '%' }"></span></span>
+                <span class="ck-wnums"><b class="ck-wn" title="En attente">{{ v.n }}</b><span class="ck-wv" title="Dossiers vérifiés au total">{{ v.verifTot }} ✓</span></span>
+              </div>
+            </div>
+            <p v-if="repartitionParVerif.nonAttribue" class="ck-na-note">⚠ {{ repartitionParVerif.nonAttribue }} non attribué(s) — clique « ↻ Répartir ».</p>
+          </div>
+        </section>
+
         <section class="card ck-card">
           <div class="ck-ch"><h2>Suivi mensuel<span v-if="anneeSel"> — {{ anneeSel }}</span></h2></div>
           <div class="ck-plan">
@@ -902,22 +918,6 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
                 <span class="ck-bl">{{ MOIS[i][0] }}</span>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section v-if="repartitionParVerif.nbVerif" class="card ck-card">
-          <div class="ck-ch"><h2>Charge par vérificateur</h2><span class="ck-sp"></span><span class="ck-tool">en attente · vérifiés ✓</span></div>
-          <div class="ck-wl">
-            <div v-for="g in repartitionParVerif.groupes" :key="g.perimetre" class="ck-wgrp">
-              <div class="ck-wgrp-h"><span class="p">{{ g.perimetre }}</span><span class="ck-bal" :class="g.equilibre ? 'ok' : 'warn'">{{ g.equilibre ? '✓ équilibré' : '⚠ écart' }}</span></div>
-              <div v-for="v in g.vs" :key="v.nom" class="ck-wrow" :class="{ off: !v.dispo }" :title="v.tot + ' attribués · ' + v.verifTot + ' vérifiés au total' + (v.dispo ? '' : ' · indisponible')">
-                <span class="ck-av sm" :style="{ background: v.dispo ? avColor(v.nom) : '#94a3b8' }">{{ initiales(v.nom) }}</span>
-                <span class="ck-wnm">{{ v.nom }}</span>
-                <span class="ck-bar"><span :style="{ width: (g.max ? v.n / g.max * 100 : 0) + '%' }"></span></span>
-                <span class="ck-wnums"><b class="ck-wn" title="En attente">{{ v.n }}</b><span class="ck-wv" title="Dossiers vérifiés au total">{{ v.verifTot }} ✓</span></span>
-              </div>
-            </div>
-            <p v-if="repartitionParVerif.nonAttribue" class="ck-na-note">⚠ {{ repartitionParVerif.nonAttribue }} non attribué(s) — clique « ↻ Répartir ».</p>
           </div>
         </section>
       </div>
