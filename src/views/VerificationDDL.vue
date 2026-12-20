@@ -1135,8 +1135,8 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-locate.loc-annee,.ck-locate.loc-perimetre,.ck-locate.loc-filtre{background:var(--ck-amber-soft);border-color:#f3d9a3;color:#92400e}
 .ck-locate.loc-aucun{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
 .ck-locate-act{margin-top:9px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-/* Colonne vérificateur figée (170px) : les avatars s'alignent verticalement d'une ligne à l'autre */
-.ck-prow{display:grid;grid-template-columns:auto 1fr 170px auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
+/* Colonne vérificateur figée (234px) : avatars alignés verticalement + nom complet affiché */
+.ck-prow{display:grid;grid-template-columns:auto 1fr 234px auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
 .ck-prow:hover{background:#f8f9fe}
 .ck-prow.is-open{background:#f5f3fe}
 .ck-age{display:flex;flex-direction:column;align-items:center;justify-content:center;width:50px;height:46px;border-radius:10px;font-weight:850;line-height:1;flex:none}
@@ -1166,7 +1166,7 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-pverif{display:flex;align-items:center;gap:8px;min-width:0}
 .ck-av{width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex:none}
 .ck-av.sm{width:26px;height:26px;font-size:10px} .ck-av.xs{width:22px;height:22px;font-size:9px;margin-right:7px}
-.ck-nm{font-size:12px;font-weight:650;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.ck-nm{font-size:12px;font-weight:650;color:#334155;line-height:1.25;overflow-wrap:anywhere}
 .ck-na{font-size:11.5px;font-weight:700;color:var(--ck-amber);background:var(--ck-amber-soft);padding:4px 9px;border-radius:7px}
 .ck-resv{font-size:12px;padding:5px 8px;border:1px solid #d8ccf6;border-radius:8px;background:#faf8ff;color:#5b21b6;font-weight:600;max-width:150px}
 .ck-go{font-size:12.5px;font-weight:750;color:#fff;background:var(--ck-violet);border:none;border-radius:9px;padding:8px 13px;cursor:pointer;white-space:nowrap}
