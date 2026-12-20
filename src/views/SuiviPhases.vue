@@ -31,6 +31,8 @@ const aCompleterFiltre = computed(() => {
     return la.localeCompare(lb, undefined, { numeric: true })
   })
 })
+// Nombre de lots distincts concernés par les phases à compléter (plusieurs phases peuvent partager un lot)
+const nbLotsImpactes = computed(() => new Set(aCompleter.value.map(x => x.ordres_fabrication && x.ordres_fabrication.numero_lot).filter(Boolean)).size)
 const ouvertACompleter = ref(false)
 const phases = ref([])
 const erreur = ref('')
@@ -494,14 +496,14 @@ watch(lotId, async () => { await chargerPhases(); remplirQuantites() })
     <template v-else>
       <section class="card" v-if="aCompleter.length">
         <div class="ac-head" @click="ouvertACompleter = !ouvertACompleter">
-          <h2 class="card-title">Phases à compléter <span class="ac-badge">{{ aCompleter.length }}</span></h2>
+          <h2 class="card-title">Phases à compléter <span class="ac-badge" title="Nombre de phases à compléter">{{ aCompleter.length }}</span><span class="ac-kpi" title="Nombre de lots distincts concernés">{{ nbLotsImpactes }} lot{{ nbLotsImpactes > 1 ? 's' : '' }} impacté{{ nbLotsImpactes > 1 ? 's' : '' }}</span></h2>
           <span class="ac-chev">{{ ouvertACompleter ? '▾' : '▸' }}</span>
         </div>
         <div v-show="ouvertACompleter">
           <p class="ac-hint">Lots terminés en fabrication dont une phase n'a pas de quantité sortie. Clique « Corriger » pour ouvrir le lot.</p>
           <div class="ac-filtre">
             <input v-model="filtreAC" type="search" placeholder="Filtrer par n° de lot, code ou désignation…" />
-            <span v-if="filtreAC" class="ac-count">{{ aCompleterFiltre.length }} / {{ aCompleter.length }} lot(s)</span>
+            <span v-if="filtreAC" class="ac-count">{{ aCompleterFiltre.length }} / {{ aCompleter.length }} phase(s)</span>
           </div>
           <div class="ac-scroll">
             <table class="ac-table">
@@ -750,6 +752,7 @@ button.link.danger { color: #b91c1c; }
 }
 .ac-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }
 .ac-badge { display: inline-block; background: #f59e0b; color: #fff; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; margin-left: 6px; }
+.ac-kpi { display: inline-block; background: #e0f2fe; color: #075985; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; margin-left: 6px; border: 1px solid #bae6fd; }
 .ac-chev { color: #94a3b8; }
 .ac-hint { color: #64748b; font-size: 13px; margin: 8px 0 12px; }
 .ac-scroll { overflow-x: auto; }
