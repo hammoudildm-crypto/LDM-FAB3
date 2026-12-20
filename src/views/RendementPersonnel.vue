@@ -214,15 +214,17 @@ const meilleur = computed(() => evalues.value.slice().sort((a, b) => (b.score ||
 const PALETTE_C = ['#2dd4bf', '#a78bfa', '#f59e0b', '#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#818cf8']
 const MOTS_C = ['ZÉRO', 'UN', 'DEUX', 'TROIS', 'QUATRE', 'CINQ', 'SIX', 'SEPT', 'HUIT', 'NEUF', 'DIX', 'ONZE', 'DOUZE', 'TREIZE', 'QUATORZE', 'QUINZE', 'SEIZE', 'DIX-SEPT', 'DIX-HUIT', 'DIX-NEUF', 'VINGT']
 const motNombreC = n => (n >= 0 && n <= 20) ? MOTS_C[n] : String(n)
-const fonctionsC = computed(() => [...new Set(evalues.value.map(p => (p.fonction || '').trim() || 'Sans fonction'))].sort((a, b) => a.localeCompare(b, 'fr')))
-const groupsC = computed(() => fonctionsC.value.map((f, i) => ({ key: f, label: f, color: PALETTE_C[i % PALETTE_C.length] })))
+// Atelier principal d'une personne = atelier de son équipement le plus produit
+const atelierDeC = (p) => { const eq = (p.topEquips && p.topEquips[0]) ? p.topEquips[0].id : null; return (eq != null && equipAtelierNom.value[eq]) ? equipAtelierNom.value[eq] : 'Sans atelier' }
+const ateliersC = computed(() => [...new Set(evalues.value.map(p => atelierDeC(p)))].sort((a, b) => a.localeCompare(b, 'fr')))
+const groupsC = computed(() => ateliersC.value.map((f, i) => ({ key: f, label: f, color: PALETTE_C[i % PALETTE_C.length] })))
 const nodesC = computed(() => evalues.value.map(p => {
   const pct = Math.round((p.score || 0) * 100)
-  return { label: p.nom, groupKey: (p.fonction || '').trim() || 'Sans fonction', value: pct, display: pct + ' %', sub: `${p.nbPostes} postes · ${scoreLabelBas.value} ${pct}%` }
+  return { label: p.nom, groupKey: atelierDeC(p), value: pct, display: pct + ' %', sub: `${atelierDeC(p)} · ${p.nbPostes} postes · ${scoreLabelBas.value} ${pct}%` }
 }))
 const moyenneC = computed(() => nodesC.value.length ? Math.round(nodesC.value.reduce((s, n) => s + n.value, 0) / nodesC.value.length) : 0)
 const countersC = computed(() => [
-  { label: 'FONCTIONS', value: String(groupsC.value.length).padStart(2, '0'), color: '#60a5fa' },
+  { label: 'ATELIERS', value: String(groupsC.value.length).padStart(2, '0'), color: '#60a5fa' },
   { label: 'PERSONNES', value: String(nodesC.value.length).padStart(2, '0'), color: '#2dd4bf' },
   { label: 'SCORE MOY.', value: moyenneC.value + ' %', color: '#f59e0b' },
 ])
