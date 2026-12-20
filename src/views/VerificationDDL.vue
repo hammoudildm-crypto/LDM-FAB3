@@ -1204,7 +1204,8 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-wgrp-h .p{font-size:12px;font-weight:800;color:#0f172a}
 .ck-bal{font-size:10px;font-weight:750;padding:2px 7px;border-radius:999px}
 .ck-bal.ok{background:var(--ck-teal-soft);color:#0f766e} .ck-bal.warn{background:var(--ck-amber-soft);color:#92400e}
-.ck-wrow{display:grid;grid-template-columns:26px minmax(0,1fr) 40px auto;gap:8px;align-items:center;padding:4px 0}
+/* Dernière colonne (chiffres) figée : les barres s'alignent verticalement d'une ligne à l'autre */
+.ck-wrow{display:grid;grid-template-columns:26px minmax(0,1fr) 40px 58px;gap:8px;align-items:center;padding:4px 0}
 .ck-wrow.off{opacity:.5}
 .ck-wnums{display:flex;align-items:baseline;gap:7px;justify-content:flex-end;white-space:nowrap}
 .ck-wv{font-size:11px;font-weight:750;color:#0f766e;font-variant-numeric:tabular-nums}
