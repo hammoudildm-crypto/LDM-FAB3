@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
 import MiniChart from '../components/MiniChart.vue'
+import ConstellationPerf from '../components/ConstellationPerf.vue'
 import { LOGO_HTML } from '../logo'
 import { getCadences } from '../referentiels'
 
@@ -208,6 +209,25 @@ const nbMasques = computed(() => Math.max(0, classement.value.length - TOP_N))
 const evalues = computed(() => parPersonne.value.filter(p => p.suffisant))
 const scoreMoyen = computed(() => { const a = evalues.value; const tot = a.reduce((s, p) => s + p.fonct, 0); return tot ? a.reduce((s, p) => s + (p.score || 0) * p.fonct, 0) / tot : null })
 const meilleur = computed(() => evalues.value.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0] || null)
+
+// --- Constellation « Performance du personnel » (groupée par fonction) ---
+const PALETTE_C = ['#2dd4bf', '#a78bfa', '#f59e0b', '#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#818cf8']
+const MOTS_C = ['ZÉRO', 'UN', 'DEUX', 'TROIS', 'QUATRE', 'CINQ', 'SIX', 'SEPT', 'HUIT', 'NEUF', 'DIX', 'ONZE', 'DOUZE', 'TREIZE', 'QUATORZE', 'QUINZE', 'SEIZE', 'DIX-SEPT', 'DIX-HUIT', 'DIX-NEUF', 'VINGT']
+const motNombreC = n => (n >= 0 && n <= 20) ? MOTS_C[n] : String(n)
+const fonctionsC = computed(() => [...new Set(evalues.value.map(p => (p.fonction || '').trim() || 'Sans fonction'))].sort((a, b) => a.localeCompare(b, 'fr')))
+const groupsC = computed(() => fonctionsC.value.map((f, i) => ({ key: f, label: f, color: PALETTE_C[i % PALETTE_C.length] })))
+const nodesC = computed(() => evalues.value.map(p => {
+  const pct = Math.round((p.score || 0) * 100)
+  return { label: p.nom, groupKey: (p.fonction || '').trim() || 'Sans fonction', value: pct, display: pct + ' %', sub: `${p.nbPostes} postes · ${scoreLabelBas.value} ${pct}%` }
+}))
+const moyenneC = computed(() => nodesC.value.length ? Math.round(nodesC.value.reduce((s, n) => s + n.value, 0) / nodesC.value.length) : 0)
+const countersC = computed(() => [
+  { label: 'FONCTIONS', value: String(groupsC.value.length).padStart(2, '0'), color: '#60a5fa' },
+  { label: 'PERSONNES', value: String(nodesC.value.length).padStart(2, '0'), color: '#2dd4bf' },
+  { label: 'SCORE MOY.', value: moyenneC.value + ' %', color: '#f59e0b' },
+])
+const headlineC = computed(() => `${motNombreC(nodesC.value.length)} ÉVALUÉS.`)
+const topLabelC = computed(() => meilleur.value ? `${meilleur.value.nom} · ${Math.round((meilleur.value.score || 0) * 100)} %` : '')
 // Volume total = production de la période comptée une seule fois par poste (un binôme ne double pas le volume).
 const volumeTotal = computed(() => { const champ = CHAMP[role.value]; return postesFiltres.value.reduce((s, p) => s + (splitNoms(p[champ]).length ? (Number(p.production_realisee) || 0) : 0), 0) })
 const roleDispo = computed(() => { const c = CHAMP[role.value]; return postesFiltres.value.some(s => normNom(s[c])) })
@@ -263,6 +283,19 @@ function exporterPDF() {
 <template>
   <div class="perf">
     <PageHeader title="Performance du personnel" subtitle="Rendement, TRS (global et technique) et indicateurs par rôle, par personne — à partir des saisies TRS (Fait par, Vérifié par, Superviseur de shift)." tone="teal" />
+
+    <ConstellationPerf
+      v-if="!chargement && evalues.length"
+      class="rp-constell"
+      eyebrow="PRODTRACK · PERSONNEL"
+      title="Performance du personnel — constellation"
+      :metric-label="scoreLabel"
+      :groups="groupsC"
+      :nodes="nodesC"
+      :counters="countersC"
+      :headline="headlineC"
+      :top-label="topLabelC"
+    />
     <p v-if="msg" class="alert">{{ msg }}</p>
 
     <div class="pf-bar">
@@ -398,6 +431,7 @@ function exporterPDF() {
 
 <style scoped>
 .perf { max-width: 1760px; margin: 0 auto; padding: 6px 4px 24px; }
+.rp-constell { margin-bottom: 16px; }
 .alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
 .pf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 10px; }
 .pf-bar2 { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0 0 16px; }

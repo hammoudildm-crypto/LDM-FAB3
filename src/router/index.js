@@ -54,6 +54,7 @@ const routes = [
   { path: '/habilitations', name: 'habilitations', component: () => import('../views/Habilitations.vue'), meta: { role: 'admin' } },
   { path: '/acces', name: 'acces', component: () => import('../views/AccesNiveaux.vue'), meta: { role: 'admin' } },
   { path: '/verification-ddl', name: 'verification-ddl', component: () => import('../views/VerificationDDL.vue') },
+  { path: '/perf-verificateurs', name: 'perf-verificateurs', component: () => import('../views/PerfVerificateurs.vue') },
   { path: '/verification-ddl-cond', name: 'verification-ddl-cond', component: () => import('../views/VerificationDDLCond.vue') },
   { path: '/verification-ddl-aq', name: 'verification-ddl-aq', component: () => import('../views/VerificationDDLAQ.vue') },
   { path: '/circuit-ddl', name: 'circuit-ddl', component: () => import('../views/CircuitDossier.vue') },

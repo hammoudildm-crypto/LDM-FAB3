@@ -1,0 +1,169 @@
+<script setup>
+import { ref, computed } from 'vue'
+
+// Composant générique « constellation » de performance.
+// groups : [{ key, label, color }]
+// nodes  : [{ label, groupKey, value, sub }]   value => taille du nœud, sub => ligne secondaire (tooltip)
+// counters : [{ label, value, color }]
+const props = defineProps({
+  eyebrow: { type: String, default: '' },
+  title: { type: String, default: '' },
+  metricLabel: { type: String, default: '' },
+  groups: { type: Array, default: () => [] },
+  nodes: { type: Array, default: () => [] },
+  counters: { type: Array, default: () => [] },
+  headline: { type: String, default: '' },
+  topLabel: { type: String, default: '' },
+})
+const emit = defineEmits(['select'])
+
+const W = 1200, H = 620
+const CX = W / 2, CY = H * 0.46
+const hovered = ref(null)
+
+// PRNG déterministe (fond stable d'un rendu à l'autre)
+function mkRnd(seed) { let s = seed || 1; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff } }
+const d2r = a => a * Math.PI / 180
+
+const stars = computed(() => {
+  const r = mkRnd(424242); const out = []
+  for (let i = 0; i < 130; i++) out.push({ x: r() * W, y: r() * H, r: r() * 1.7 + .3, o: r() * .55 + .1 })
+  return out
+})
+const deco = computed(() => {
+  const r = mkRnd(99173); const cols = (props.groups.map(g => g.color)).concat(['#60a5fa']); const out = []
+  for (let i = 0; i < 20; i++) {
+    const a = r() * 360, R = 210 + r() * 190
+    out.push({ sq: r() < .5, x: CX + Math.cos(d2r(a)) * R, y: CY + Math.sin(d2r(a)) * R, c: cols[Math.floor(r() * cols.length)] })
+  }
+  return out
+})
+const core = computed(() => {
+  const r = mkRnd(7); const out = []
+  for (let i = 0; i < 95; i++) { const a = r() * 360, R = r() * 58; out.push({ x: CX + Math.cos(d2r(a)) * R, y: CY + Math.sin(d2r(a)) * R * .9, r: r() * 1.7 + .6, o: r() * .7 + .3 }) }
+  return out
+})
+
+const valueMax = computed(() => Math.max(1, ...props.nodes.map(n => Number(n.value) || 0)))
+const colorOf = computed(() => { const m = {}; for (const g of props.groups) m[g.key] = g.color; return m })
+
+// Positions : chaque groupe = un pôle réparti en cercle ; ses nœuds sur un arc autour du pôle.
+const layout = computed(() => {
+  const G = props.groups.length || 1
+  const polesArr = [], linksArr = [], nodesArr = []
+  props.groups.forEach((g, gi) => {
+    const ang = -90 + gi * (360 / G)
+    const px = CX + Math.cos(d2r(ang)) * 165, py = CY + Math.sin(d2r(ang)) * 165
+    polesArr.push({ ...g, x: px, y: py, ang })
+    linksArr.push({ x1: CX, y1: CY, x2: px, y2: py, c: g.color, w: 1.8, o: .55 })
+    const mine = props.nodes.filter(n => n.groupKey === g.key)
+    const n = mine.length
+    const spread = G === 1 ? 168 : Math.min(74, 16 + n * 9)
+    mine.forEach((nd, i) => {
+      const off = n === 1 ? 0 : (-spread + (2 * spread) * (i / (n - 1)))
+      const a = ang + off, R = 288 + ((i % 2) ? 30 : -6)
+      const x = CX + Math.cos(d2r(a)) * R, y = CY + Math.sin(d2r(a)) * R
+      const rr = 7 + Math.sqrt((Number(nd.value) || 0) / valueMax.value) * 22
+      linksArr.push({ x1: px, y1: py, x2: x, y2: y, c: g.color, w: 1, o: .32 })
+      nodesArr.push({ ...nd, x, y, r: rr, c: g.color })
+    })
+  })
+  return { poles: polesArr, links: linksArr, nodes: nodesArr }
+})
+
+const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100) + '%', top: (hovered.value.y / H * 100) + '%' } : {})
+</script>
+
+<template>
+  <div class="cst">
+    <div class="cst-top">
+      <div v-if="eyebrow" class="cst-ey">{{ eyebrow }}</div>
+      <div class="cst-ti">{{ title }}</div>
+    </div>
+
+    <div class="cst-stage">
+      <svg :viewBox="`0 0 ${W} ${H}`" class="cst-svg" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <filter id="cstGlow" x="-120%" y="-120%" width="340%" height="340%">
+            <feGaussianBlur stdDeviation="5" result="b" />
+            <feMerge><feMergeNode in="b" /><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+          <radialGradient id="cstBg" cx="50%" cy="42%" r="78%">
+            <stop offset="0%" stop-color="#101d33" /><stop offset="58%" stop-color="#091223" /><stop offset="100%" stop-color="#05080f" />
+          </radialGradient>
+        </defs>
+        <rect :width="W" :height="H" fill="url(#cstBg)" />
+        <!-- étoiles + déco -->
+        <circle v-for="(s, i) in stars" :key="'s' + i" :cx="s.x" :cy="s.y" :r="s.r" fill="#d4e4ff" :opacity="s.o" />
+        <template v-for="(d, i) in deco" :key="'d' + i">
+          <rect v-if="d.sq" :x="d.x - 5" :y="d.y - 5" width="10" height="10" rx="2" fill="none" :stroke="d.c" stroke-opacity=".55" />
+          <g v-else><circle :cx="d.x" :cy="d.y" r="5" fill="none" :stroke="d.c" stroke-opacity=".7" /><circle :cx="d.x" :cy="d.y" r="1.7" :fill="d.c" /></g>
+        </template>
+        <!-- liens -->
+        <line v-for="(l, i) in layout.links" :key="'l' + i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2" :stroke="l.c" :stroke-opacity="l.o" :stroke-width="l.w" />
+        <!-- cœur -->
+        <circle :cx="CX" :cy="CY" r="66" fill="#8fb4ff" opacity=".10" filter="url(#cstGlow)" />
+        <circle v-for="(c, i) in core" :key="'c' + i" :cx="c.x" :cy="c.y" :r="c.r" fill="#eaf1ff" :opacity="c.o" />
+        <!-- nœuds -->
+        <g v-for="(n, i) in layout.nodes" :key="'n' + i" class="cst-node" @mouseenter="hovered = n" @mouseleave="hovered = null" @click="emit('select', n)">
+          <circle :cx="n.x" :cy="n.y" :r="n.r * 2" :fill="n.c" opacity=".14" />
+          <circle :cx="n.x" :cy="n.y" :r="n.r" :fill="n.c" fill-opacity=".30" :stroke="n.c" stroke-width="1.8" filter="url(#cstGlow)" />
+          <circle :cx="n.x" :cy="n.y" r="3" fill="#fff" />
+        </g>
+        <!-- pôles -->
+        <g v-for="(p, i) in layout.poles" :key="'p' + i">
+          <circle :cx="p.x" :cy="p.y" r="26" fill="#0a0f1a" :stroke="p.color" stroke-width="2" filter="url(#cstGlow)" />
+          <circle :cx="p.x" :cy="p.y - 3" r="4.4" :fill="p.color" />
+          <path :d="`M${p.x - 7.5} ${p.y + 7}c1.4-3.6 4.2-5 7.5-5s5.9 1.4 7.5 5`" :fill="p.color" />
+          <text :x="p.x" :y="p.y + 42" text-anchor="middle" :fill="p.color" font-size="15" font-weight="800">{{ p.label }}</text>
+        </g>
+      </svg>
+
+      <div v-if="hovered" class="cst-tip" :style="tipPos">
+        <div class="cst-tip-n">{{ hovered.label }}</div>
+        <div class="cst-tip-v"><b>{{ hovered.display != null ? hovered.display : hovered.value }}</b> {{ metricLabel }}</div>
+        <div v-if="hovered.sub" class="cst-tip-s">{{ hovered.sub }}</div>
+      </div>
+    </div>
+
+    <div class="cst-foot">
+      <div class="cst-counters">
+        <div v-for="(c, i) in counters" :key="i" class="cst-ct">
+          <div class="cst-cl">{{ c.label }}</div>
+          <div class="cst-cv" :style="{ color: c.color }">{{ c.value }}</div>
+        </div>
+      </div>
+      <div class="cst-head">
+        <div v-if="headline" class="cst-h">{{ headline }}</div>
+        <div v-if="metricLabel" class="cst-s">Taille du nœud = {{ metricLabel }} · couleur = groupe · survol = détail</div>
+        <span v-if="topLabel" class="cst-badge">★ Top : {{ topLabel }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cst { position: relative; background: #05080f; border: 1px solid #16233c; border-radius: 16px; overflow: hidden; color: #e9eefc; }
+.cst-top { position: absolute; top: 18px; left: 24px; z-index: 4; pointer-events: none; }
+.cst-ey { font-size: 11px; letter-spacing: .3em; color: #6c86b4; font-weight: 700; }
+.cst-ti { font-size: clamp(18px, 2.4vw, 27px); font-weight: 900; margin-top: 5px; letter-spacing: -.01em; }
+.cst-stage { position: relative; }
+.cst-svg { display: block; width: 100%; height: auto; }
+.cst-node { cursor: pointer; }
+.cst-node:hover circle:nth-child(2) { fill-opacity: .5; }
+.cst-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: rgba(8, 14, 26, .95); border: 1px solid #273b5c; border-radius: 10px; padding: 8px 11px; min-width: 150px; pointer-events: none; z-index: 6; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.cst-tip-n { font-size: 13px; font-weight: 800; }
+.cst-tip-v { font-size: 12.5px; color: #aebbd4; margin-top: 2px; }
+.cst-tip-v b { color: #fff; font-size: 15px; }
+.cst-tip-s { font-size: 11.5px; color: #7e8fae; margin-top: 2px; }
+.cst-foot { display: flex; align-items: flex-end; gap: 22px; flex-wrap: wrap; padding: 0 24px 22px; margin-top: -18px; position: relative; z-index: 4; }
+.cst-counters { display: flex; gap: 12px; flex-wrap: wrap; }
+.cst-ct { background: linear-gradient(180deg, #11213a, #0a1322); border: 1px solid #1f3251; border-radius: 13px; padding: 10px 16px; min-width: 116px; }
+.cst-cl { font-size: 10px; letter-spacing: .22em; color: #6c86b4; font-weight: 700; }
+.cst-cv { font-family: ui-monospace, "Consolas", "Menlo", monospace; font-weight: 700; font-size: 38px; line-height: 1; margin-top: 7px; letter-spacing: .05em; text-shadow: 0 0 16px currentColor; }
+.cst-head { margin-left: auto; text-align: right; }
+.cst-h { font-size: clamp(22px, 3vw, 36px); font-weight: 900; line-height: 1; }
+.cst-s { font-size: 12px; color: #8294b4; margin-top: 7px; }
+.cst-badge { display: inline-block; margin-top: 7px; background: #10233a; border: 1px solid #214063; color: #86e0cf; font-size: 12px; font-weight: 700; padding: 3px 11px; border-radius: 20px; }
+@media (max-width: 720px) { .cst-head { margin-left: 0; text-align: left; } .cst-top { position: static; padding: 16px 18px 0; } }
+</style>
