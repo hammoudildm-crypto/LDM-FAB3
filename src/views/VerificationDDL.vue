@@ -1135,7 +1135,8 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
 .ck-locate.loc-annee,.ck-locate.loc-perimetre,.ck-locate.loc-filtre{background:var(--ck-amber-soft);border-color:#f3d9a3;color:#92400e}
 .ck-locate.loc-aucun{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
 .ck-locate-act{margin-top:9px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.ck-prow{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
+/* Colonne vérificateur figée (170px) : les avatars s'alignent verticalement d'une ligne à l'autre */
+.ck-prow{display:grid;grid-template-columns:auto 1fr 170px auto;gap:12px;align-items:center;padding:9px 10px;border-radius:11px}
 .ck-prow:hover{background:#f8f9fe}
 .ck-prow.is-open{background:#f5f3fe}
 .ck-age{display:flex;flex-direction:column;align-items:center;justify-content:center;width:50px;height:46px;border-radius:10px;font-weight:850;line-height:1;flex:none}
@@ -1247,9 +1248,6 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
   .ck-kpis{grid-template-columns:repeat(3,1fr)}
   .ck-grid{grid-template-columns:1fr}
 }
-/* En 2 colonnes : aligne la 1re barre « Charge par vérificateur » avec le 1er avatar
-   de « À traiter » (compense le décalage dû à la barre de recherche). */
-@media (min-width:1101px){ .ck-wl{ margin-top:23px } }
 @media (max-width:560px){
   .ck-kpis{grid-template-columns:repeat(2,1fr)}
   .ck-pipe{flex-wrap:wrap} .ck-stage{flex-basis:46%}
