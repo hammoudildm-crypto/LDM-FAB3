@@ -1247,6 +1247,9 @@ const attenteTotalAnnee = computed(() => attenteParMois.value.reduce((a, b) => a
   .ck-kpis{grid-template-columns:repeat(3,1fr)}
   .ck-grid{grid-template-columns:1fr}
 }
+/* En 2 colonnes : aligne la 1re barre « Charge par vérificateur » avec le 1er avatar
+   de « À traiter » (compense le décalage dû à la barre de recherche). */
+@media (min-width:1101px){ .ck-wl{ margin-top:23px } }
 @media (max-width:560px){
   .ck-kpis{grid-template-columns:repeat(2,1fr)}
   .ck-pipe{flex-wrap:wrap} .ck-stage{flex-basis:46%}
