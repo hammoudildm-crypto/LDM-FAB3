@@ -216,11 +216,21 @@ const MOTS_C = ['ZÉRO', 'UN', 'DEUX', 'TROIS', 'QUATRE', 'CINQ', 'SIX', 'SEPT',
 const motNombreC = n => (n >= 0 && n <= 20) ? MOTS_C[n] : String(n)
 // Atelier principal d'une personne = atelier de son équipement le plus produit
 const atelierDeC = (p) => { const eq = (p.topEquips && p.topEquips[0]) ? p.topEquips[0].id : null; return (eq != null && equipAtelierNom.value[eq]) ? equipAtelierNom.value[eq] : 'Sans atelier' }
-const ateliersC = computed(() => [...new Set(evalues.value.map(p => atelierDeC(p)))].sort((a, b) => a.localeCompare(b, 'fr')))
+const fonctionDeC = (p) => (p.fonction || '').trim() || 'Sans fonction'
+// Filtres propres à la constellation (n'affectent pas le tableau)
+const cstAtelier = ref('')
+const cstFonction = ref('')
+const cstAteliersOpts = computed(() => [...new Set(evalues.value.map(atelierDeC))].sort((a, b) => a.localeCompare(b, 'fr')))
+const cstFonctionsOpts = computed(() => [...new Set(evalues.value.map(fonctionDeC))].sort((a, b) => a.localeCompare(b, 'fr')))
+const evaluesCst = computed(() => evalues.value.filter(p =>
+  (!cstAtelier.value || atelierDeC(p) === cstAtelier.value) &&
+  (!cstFonction.value || fonctionDeC(p) === cstFonction.value)
+))
+const ateliersC = computed(() => [...new Set(evaluesCst.value.map(atelierDeC))].sort((a, b) => a.localeCompare(b, 'fr')))
 const groupsC = computed(() => ateliersC.value.map((f, i) => ({ key: f, label: f, color: PALETTE_C[i % PALETTE_C.length] })))
-const nodesC = computed(() => evalues.value.map(p => {
+const nodesC = computed(() => evaluesCst.value.map(p => {
   const pct = Math.round((p.score || 0) * 100)
-  return { label: p.nom, groupKey: atelierDeC(p), value: pct, display: pct + ' %', sub: `${atelierDeC(p)} · ${p.nbPostes} postes · ${scoreLabelBas.value} ${pct}%` }
+  return { label: p.nom, groupKey: atelierDeC(p), value: pct, display: pct + ' %', sub: `${atelierDeC(p)} · ${fonctionDeC(p)} · ${p.nbPostes} postes · ${scoreLabelBas.value} ${pct}%` }
 }))
 const moyenneC = computed(() => nodesC.value.length ? Math.round(nodesC.value.reduce((s, n) => s + n.value, 0) / nodesC.value.length) : 0)
 const countersC = computed(() => [
@@ -229,7 +239,7 @@ const countersC = computed(() => [
   { label: 'SCORE MOY.', value: moyenneC.value + ' %', color: '#f59e0b' },
 ])
 const headlineC = computed(() => `${motNombreC(nodesC.value.length)} ÉVALUÉS.`)
-const topLabelC = computed(() => meilleur.value ? `${meilleur.value.nom} · ${Math.round((meilleur.value.score || 0) * 100)} %` : '')
+const topLabelC = computed(() => { const b = evaluesCst.value.slice().sort((x, y) => (y.score || 0) - (x.score || 0))[0]; return b ? `${b.nom} · ${Math.round((b.score || 0) * 100)} %` : '' })
 // Volume total = production de la période comptée une seule fois par poste (un binôme ne double pas le volume).
 const volumeTotal = computed(() => { const champ = CHAMP[role.value]; return postesFiltres.value.reduce((s, p) => s + (splitNoms(p[champ]).length ? (Number(p.production_realisee) || 0) : 0), 0) })
 const roleDispo = computed(() => { const c = CHAMP[role.value]; return postesFiltres.value.some(s => normNom(s[c])) })
@@ -286,8 +296,15 @@ function exporterPDF() {
   <div class="perf">
     <PageHeader title="Performance du personnel" subtitle="Rendement, TRS (global et technique) et indicateurs par rôle, par personne — à partir des saisies TRS (Fait par, Vérifié par, Superviseur de shift)." tone="teal" />
 
+    <div v-if="!chargement && evalues.length" class="rp-cstbar">
+      <span class="rp-cstlab">Constellation</span>
+      <select v-model="cstAtelier"><option value="">Tous les ateliers</option><option v-for="a in cstAteliersOpts" :key="a" :value="a">{{ a }}</option></select>
+      <select v-model="cstFonction"><option value="">Toutes les fonctions</option><option v-for="f in cstFonctionsOpts" :key="f" :value="f">{{ f }}</option></select>
+      <button v-if="cstAtelier || cstFonction" class="rp-cstclear" @click="cstAtelier = ''; cstFonction = ''">✕ Réinitialiser</button>
+      <span class="rp-cstn">{{ nodesC.length }} personne{{ nodesC.length > 1 ? 's' : '' }}</span>
+    </div>
     <ConstellationPerf
-      v-if="!chargement && evalues.length"
+      v-if="!chargement && evalues.length && nodesC.length"
       class="rp-constell"
       eyebrow="PRODTRACK · PERSONNEL"
       title="Performance du personnel — constellation"
@@ -298,6 +315,7 @@ function exporterPDF() {
       :headline="headlineC"
       :top-label="topLabelC"
     />
+    <div v-else-if="!chargement && evalues.length" class="rp-cstempty">Aucune personne pour ces filtres.</div>
     <p v-if="msg" class="alert">{{ msg }}</p>
 
     <div class="pf-bar">
@@ -434,6 +452,14 @@ function exporterPDF() {
 <style scoped>
 .perf { max-width: 1760px; margin: 0 auto; padding: 6px 4px 24px; }
 .rp-constell { margin-bottom: 16px; }
+.rp-cstbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; }
+.rp-cstlab { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #64748b; }
+.rp-cstbar select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 13px; background: #fff; color: #0f172a; }
+.rp-cstbar select:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
+.rp-cstclear { border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 12.5px; font-weight: 700; padding: 6px 11px; border-radius: 9px; cursor: pointer; }
+.rp-cstclear:hover { border-color: #0d9488; color: #0d9488; }
+.rp-cstn { margin-left: auto; font-size: 12.5px; font-weight: 700; color: #64748b; }
+.rp-cstempty { padding: 32px; text-align: center; color: #64748b; font-weight: 600; background: #f8fafc; border: 1px dashed #e2e8f0; border-radius: 12px; margin-bottom: 16px; }
 .alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
 .pf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 10px; }
 .pf-bar2 { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0 0 16px; }
