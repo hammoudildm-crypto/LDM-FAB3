@@ -17,8 +17,9 @@
         </div>
         <div class="f"><label>Du</label><input type="date" v-model="dateDu" /></div>
         <div class="f"><label>Au</label><input type="date" v-model="dateAu" /></div>
-        <div class="f" v-if="produitSel && lotsDispo.length"><label>Lot</label>
-          <select v-model="lotSel"><option value="">Tous</option><option v-for="l in lotsDispo" :key="l" :value="l">{{ l }}</option></select>
+        <div class="f" v-if="produitSel && lotsDispo.length"><label>Lot <span class="cnt">({{ lotsDispo.length }})</span></label>
+          <input list="pqr-lots" v-model="lotSel" class="lot-search" placeholder="🔍 Rechercher un lot…" />
+          <datalist id="pqr-lots"><option v-for="l in lotsDispo" :key="l" :value="l" /></datalist>
         </div>
         <button v-if="dateDu || dateAu" class="btn ghost sm" @click="dateDu=''; dateAu=''">Toute période</button>
         <button v-if="produitSel && mesuresFiltrees.length" class="btn sm" style="margin-left:auto" @click="exporterPDF">📄 Exporter la revue (PDF)</button>
@@ -1171,6 +1172,7 @@ ${matHtml}
 .pqr-bar select, .pqr-bar input { padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: var(--r-sm); font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); transition: border-color .13s, box-shadow .13s; }
 .pqr-bar select:focus, .pqr-bar input:focus { outline: none; border-color: var(--pqr); box-shadow: 0 0 0 3px rgba(168,85,247,.15); }
 .pqr-bar .prod-search { min-width: 120px; }
+.pqr-bar .lot-search { min-width: 160px; }
 .pqr-bar label .cnt { color: var(--pqr); font-weight: 700; }
 .pqr-bar .f.grow select { width: 100%; }
 /* La barre de filtres tient sur une seule ligne ; repli sur petit écran */
