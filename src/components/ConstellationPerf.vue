@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 // Composant générique « constellation » de performance.
 // groups : [{ key, label, color }]
@@ -20,6 +20,21 @@ const emit = defineEmits(['select'])
 const W = 1200, H = 620
 const CX = W / 2, CY = H * 0.46
 const hovered = ref(null)
+
+// Plein écran (API Fullscreen) sur la carte constellation
+const root = ref(null)
+const isFs = ref(false)
+function toggleFs() {
+  const el = root.value; if (!el) return
+  if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el)
+  } else {
+    (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document)
+  }
+}
+function onFsChange() { isFs.value = (document.fullscreenElement || document.webkitFullscreenElement) === root.value }
+onMounted(() => { document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange) })
+onUnmounted(() => { document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange) })
 
 // PRNG déterministe (fond stable d'un rendu à l'autre)
 function mkRnd(seed) { let s = seed || 1; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff } }
@@ -75,11 +90,14 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
 </script>
 
 <template>
-  <div class="cst">
+  <div class="cst" ref="root" :class="{ 'cst-fsmode': isFs }">
     <div class="cst-top">
       <div v-if="eyebrow" class="cst-ey">{{ eyebrow }}</div>
       <div class="cst-ti">{{ title }}</div>
     </div>
+    <button class="cst-fs" @click="toggleFs" :title="isFs ? 'Quitter le plein écran' : 'Afficher en plein écran'">
+      <span class="cst-fs-ic">{{ isFs ? '✕' : '⛶' }}</span>{{ isFs ? 'Quitter' : 'Plein écran' }}
+    </button>
 
     <div class="cst-stage">
       <svg :viewBox="`0 0 ${W} ${H}`" class="cst-svg" preserveAspectRatio="xMidYMid meet">
@@ -149,6 +167,13 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
 .cst-ti { font-size: clamp(18px, 2.4vw, 27px); font-weight: 900; margin-top: 5px; letter-spacing: -.01em; }
 .cst-stage { position: relative; }
 .cst-svg { display: block; width: 100%; height: auto; }
+.cst-fs { position: absolute; top: 16px; right: 16px; z-index: 5; display: inline-flex; align-items: center; gap: 7px; background: rgba(16,33,58,.8); border: 1px solid #27406a; color: #bcd0ef; font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 10px; cursor: pointer; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.cst-fs:hover { background: rgba(26,48,78,.95); color: #fff; }
+.cst-fs-ic { font-size: 14px; line-height: 1; }
+/* Plein écran : la constellation remplit l'écran */
+.cst:fullscreen, .cst.cst-fsmode { display: flex; flex-direction: column; width: 100vw; height: 100vh; border-radius: 0; background: #05080f; }
+.cst:fullscreen .cst-stage, .cst.cst-fsmode .cst-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.cst:fullscreen .cst-svg, .cst.cst-fsmode .cst-svg { width: 100%; height: 100%; }
 .cst-node { cursor: pointer; }
 .cst-node:hover circle:nth-child(2) { fill-opacity: .5; }
 .cst-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: rgba(8, 14, 26, .95); border: 1px solid #273b5c; border-radius: 10px; padding: 8px 11px; min-width: 150px; pointer-events: none; z-index: 6; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
