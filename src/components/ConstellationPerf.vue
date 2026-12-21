@@ -132,6 +132,7 @@ const tipPos = computed(() => {
     <button class="cst-fs" @click="toggleFs" :title="isFs ? 'Quitter le plein écran' : 'Afficher en plein écran'">
       <span class="cst-fs-ic">{{ isFs ? '✕' : '⛶' }}</span>{{ isFs ? 'Quitter' : 'Plein écran' }}
     </button>
+    <div class="cst-tools"><slot name="controls" /></div>
 
     <div class="cst-stage">
       <svg :viewBox="viewBox" class="cst-svg" preserveAspectRatio="xMidYMid meet">
@@ -171,6 +172,8 @@ const tipPos = computed(() => {
         </g>
       </svg>
 
+      <div v-if="!nodes.length" class="cst-empty">Aucune donnée à afficher pour ces filtres.</div>
+
       <div v-if="hovered" class="cst-tip" :style="tipPos">
         <div class="cst-tip-n">{{ hovered.label }}</div>
         <div class="cst-tip-v"><b>{{ hovered.display != null ? hovered.display : hovered.value }}</b> {{ metricLabel }}</div>
@@ -204,6 +207,14 @@ const tipPos = computed(() => {
 .cst-fs { position: absolute; top: 16px; right: 16px; z-index: 5; display: inline-flex; align-items: center; gap: 7px; background: rgba(16,33,58,.8); border: 1px solid #27406a; color: #bcd0ef; font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 10px; cursor: pointer; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .cst-fs:hover { background: rgba(26,48,78,.95); color: #fff; }
 .cst-fs-ic { font-size: 14px; line-height: 1; }
+.cst-tools { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 62%; }
+.cst-tools :slotted(select) { padding: 7px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,.18); background: rgba(16,28,48,.82); color: #e9eefc; font: inherit; font-size: 13px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: pointer; }
+.cst-tools :slotted(select:focus) { outline: none; border-color: #2dd4bf; }
+.cst-tools :slotted(select) option { color: #0f172a; }
+.cst-tools :slotted(button) { padding: 7px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,.18); background: rgba(16,28,48,.82); color: #bcd0ef; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.cst-tools :slotted(button:hover) { color: #fff; border-color: rgba(255,255,255,.35); }
+.cst-tools :slotted(span) { color: #9fb0cf; font-size: 12px; font-weight: 700; }
+.cst-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #93a4c4; font-weight: 600; font-size: 15px; pointer-events: none; }
 /* Plein écran : la constellation remplit l'écran */
 .cst:fullscreen, .cst.cst-fsmode { display: flex; flex-direction: column; width: 100vw; height: 100vh; border-radius: 0; background: #05080f; }
 .cst:fullscreen .cst-stage, .cst.cst-fsmode .cst-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }

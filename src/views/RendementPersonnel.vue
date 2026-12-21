@@ -296,15 +296,8 @@ function exporterPDF() {
   <div class="perf">
     <PageHeader title="Performance du personnel" subtitle="Rendement, TRS (global et technique) et indicateurs par rôle, par personne — à partir des saisies TRS (Fait par, Vérifié par, Superviseur de shift)." tone="teal" />
 
-    <div v-if="!chargement && evalues.length" class="rp-cstbar">
-      <span class="rp-cstlab">Constellation</span>
-      <select v-model="cstAtelier"><option value="">Tous les ateliers</option><option v-for="a in cstAteliersOpts" :key="a" :value="a">{{ a }}</option></select>
-      <select v-model="cstFonction"><option value="">Toutes les fonctions</option><option v-for="f in cstFonctionsOpts" :key="f" :value="f">{{ f }}</option></select>
-      <button v-if="cstAtelier || cstFonction" class="rp-cstclear" @click="cstAtelier = ''; cstFonction = ''">✕ Réinitialiser</button>
-      <span class="rp-cstn">{{ nodesC.length }} personne{{ nodesC.length > 1 ? 's' : '' }}</span>
-    </div>
     <ConstellationPerf
-      v-if="!chargement && evalues.length && nodesC.length"
+      v-if="!chargement && evalues.length"
       class="rp-constell"
       eyebrow="PRODTRACK · PERSONNEL"
       title="Performance du personnel — constellation"
@@ -314,8 +307,14 @@ function exporterPDF() {
       :counters="countersC"
       :headline="headlineC"
       :top-label="topLabelC"
-    />
-    <div v-else-if="!chargement && evalues.length" class="rp-cstempty">Aucune personne pour ces filtres.</div>
+    >
+      <template #controls>
+        <select v-model="cstAtelier"><option value="">Tous les ateliers</option><option v-for="a in cstAteliersOpts" :key="a" :value="a">{{ a }}</option></select>
+        <select v-model="cstFonction"><option value="">Toutes les fonctions</option><option v-for="f in cstFonctionsOpts" :key="f" :value="f">{{ f }}</option></select>
+        <button v-if="cstAtelier || cstFonction" @click="cstAtelier = ''; cstFonction = ''" title="Réinitialiser les filtres">✕</button>
+        <span>{{ nodesC.length }} pers.</span>
+      </template>
+    </ConstellationPerf>
     <p v-if="msg" class="alert">{{ msg }}</p>
 
     <div class="pf-bar">
