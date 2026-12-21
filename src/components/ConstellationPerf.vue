@@ -19,6 +19,7 @@ const emit = defineEmits(['select'])
 
 const W = 1200, H = 620
 const CX = W / 2, CY = H * 0.46
+const AX = 1.62   // étirement horizontal : disposition « paysage » qui couvre les écrans larges
 const hovered = ref(null)
 
 // Plein écran (API Fullscreen) sur la carte constellation
@@ -71,7 +72,7 @@ const layout = computed(() => {
   // sont répartis sur un arc large et 1 à 3 anneaux pour éviter le chevauchement.
   groups.forEach((g, gi) => {
     const ang = G === 1 ? -90 : (-90 + gi * (360 / G))
-    const px = CX + Math.cos(d2r(ang)) * 162, py = CY + Math.sin(d2r(ang)) * 162
+    const px = CX + Math.cos(d2r(ang)) * 162 * AX, py = CY + Math.sin(d2r(ang)) * 162
     polesArr.push({ ...g, x: px, y: py })
     linksArr.push({ x1: CX, y1: CY, x2: px, y2: py, c: g.color, w: 1.8, o: .55 })
     const mine = props.nodes.filter(n => n.groupKey === g.key)
@@ -85,7 +86,7 @@ const layout = computed(() => {
       const t = perRing <= 1 ? 0.5 : idx / (perRing - 1)
       const a = ang - half + 2 * half * t + ring * (2 * half / Math.max(1, perRing)) * 0.33
       const R = 250 + ring * 70
-      const x = CX + Math.cos(d2r(a)) * R, y = CY + Math.sin(d2r(a)) * R
+      const x = CX + Math.cos(d2r(a)) * R * AX, y = CY + Math.sin(d2r(a)) * R
       const rr = 7 + Math.sqrt((Number(nd.value) || 0) / valueMax.value) * 20
       linksArr.push({ x1: px, y1: py, x2: x, y2: y, c: g.color, w: 1, o: .28 })
       nodesArr.push({ ...nd, x, y, r: rr, c: g.color })
