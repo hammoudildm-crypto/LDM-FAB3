@@ -64,22 +64,30 @@ const colorOf = computed(() => { const m = {}; for (const g of props.groups) m[g
 
 // Positions : chaque groupe = un pôle réparti en cercle ; ses nœuds sur un arc autour du pôle.
 const layout = computed(() => {
-  const G = props.groups.length || 1
+  const groups = props.groups
+  const G = groups.length || 1
   const polesArr = [], linksArr = [], nodesArr = []
-  props.groups.forEach((g, gi) => {
-    const ang = -90 + gi * (360 / G)
-    const px = CX + Math.cos(d2r(ang)) * 165, py = CY + Math.sin(d2r(ang)) * 165
-    polesArr.push({ ...g, x: px, y: py, ang })
+  // Pôles régulièrement espacés (labels bien séparés) ; les nœuds de chaque groupe
+  // sont répartis sur un arc large et 1 à 3 anneaux pour éviter le chevauchement.
+  groups.forEach((g, gi) => {
+    const ang = G === 1 ? -90 : (-90 + gi * (360 / G))
+    const px = CX + Math.cos(d2r(ang)) * 162, py = CY + Math.sin(d2r(ang)) * 162
+    polesArr.push({ ...g, x: px, y: py })
     linksArr.push({ x1: CX, y1: CY, x2: px, y2: py, c: g.color, w: 1.8, o: .55 })
     const mine = props.nodes.filter(n => n.groupKey === g.key)
     const n = mine.length
-    const spread = G === 1 ? 168 : Math.min(74, 16 + n * 9)
+    const rings = n > 16 ? 3 : (n > 7 ? 2 : 1)
+    const perRing = Math.ceil(n / rings)
+    const half = n <= 1 ? 0 : Math.min(G === 1 ? 172 : 132, 20 + perRing * 12)
     mine.forEach((nd, i) => {
-      const off = n === 1 ? 0 : (-spread + (2 * spread) * (i / (n - 1)))
-      const a = ang + off, R = 288 + ((i % 2) ? 30 : -6)
+      const ring = i % rings
+      const idx = Math.floor(i / rings)
+      const t = perRing <= 1 ? 0.5 : idx / (perRing - 1)
+      const a = ang - half + 2 * half * t + ring * (2 * half / Math.max(1, perRing)) * 0.33
+      const R = 250 + ring * 70
       const x = CX + Math.cos(d2r(a)) * R, y = CY + Math.sin(d2r(a)) * R
-      const rr = 7 + Math.sqrt((Number(nd.value) || 0) / valueMax.value) * 22
-      linksArr.push({ x1: px, y1: py, x2: x, y2: y, c: g.color, w: 1, o: .32 })
+      const rr = 7 + Math.sqrt((Number(nd.value) || 0) / valueMax.value) * 20
+      linksArr.push({ x1: px, y1: py, x2: x, y2: y, c: g.color, w: 1, o: .28 })
       nodesArr.push({ ...nd, x, y, r: rr, c: g.color })
     })
   })
@@ -139,7 +147,7 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
         <circle v-for="(c, i) in core" :key="'c' + i" :cx="c.x" :cy="c.y" :r="c.r" fill="#eaf1ff" :opacity="c.o" />
         <!-- nœuds -->
         <g v-for="(n, i) in layout.nodes" :key="'n' + i" class="cst-node" @mouseenter="hovered = n" @mouseleave="hovered = null" @click="emit('select', n)">
-          <circle :cx="n.x" :cy="n.y" :r="n.r * 2" :fill="n.c" opacity=".14" />
+          <circle :cx="n.x" :cy="n.y" :r="n.r * 1.7" :fill="n.c" opacity=".13" />
           <circle :cx="n.x" :cy="n.y" :r="n.r" :fill="n.c" fill-opacity=".30" :stroke="n.c" stroke-width="1.8" filter="url(#cstGlow)" />
           <circle :cx="n.x" :cy="n.y" r="3" fill="#fff" />
         </g>
