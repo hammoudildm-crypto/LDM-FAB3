@@ -17,6 +17,9 @@
         </div>
         <div class="f"><label>Du</label><input type="date" v-model="dateDu" /></div>
         <div class="f"><label>Au</label><input type="date" v-model="dateAu" /></div>
+        <div class="f" v-if="produitSel && lotsDispo.length"><label>Lot</label>
+          <select v-model="lotSel"><option value="">Tous</option><option v-for="l in lotsDispo" :key="l" :value="l">{{ l }}</option></select>
+        </div>
         <button v-if="dateDu || dateAu" class="btn ghost sm" @click="dateDu=''; dateAu=''">Toute période</button>
         <button v-if="produitSel && mesuresFiltrees.length" class="btn sm" style="margin-left:auto" @click="exporterPDF">📄 Exporter la revue (PDF)</button>
       </div>
@@ -32,6 +35,32 @@
           <div class="kpi" :class="tauxGlobal >= 95 ? 'good' : 'warn'"><div class="kv">{{ tauxGlobal.toFixed(1) }}%</div><div class="kl">Conformité</div></div>
           <div class="kpi" :class="{ bad: nbHors > 0 }"><div class="kv">{{ nbHors }}</div><div class="kl">Hors spec</div></div>
         </div>
+
+        <section v-if="lotSel && ficheLot.length" class="lot-panel">
+          <div class="lot-head">
+            <h3 class="sec-titre">Paramètres du lot <b>{{ lotSel }}</b></h3>
+            <div class="lot-sum">
+              <span class="ls-chip ok">{{ ficheLotStats.conformes }}/{{ ficheLotStats.numeriques }} conformes</span>
+              <span class="ls-chip" :class="ficheLotStats.horsSpec ? 'ko' : 'ok'">{{ ficheLotStats.horsSpec }} hors spec</span>
+              <button class="btn ghost sm" @click="lotSel = ''">✕ Tous les lots</button>
+            </div>
+          </div>
+          <div class="lot-tbl-wrap">
+            <table class="lot-tbl">
+              <thead><tr><th>Phase</th><th>Paramètre</th><th class="r">Valeur</th><th>Spéc</th><th class="r">Écart cible</th><th>Verdict</th></tr></thead>
+              <tbody>
+                <tr v-for="r in ficheLot" :key="r.id" :class="{ ko: r.ko }">
+                  <td class="ph">{{ r.phase }}<span v-if="r.etape" class="et"> · {{ r.etape }}</span></td>
+                  <td class="nom">{{ r.nom }} <span v-if="r.bool" class="tag-bool">ON/OFF</span><span v-else-if="r.unite" class="u">({{ r.unite }})</span></td>
+                  <td class="r" :class="{ 'val-ko': r.ko }">{{ r.valeur }}<span v-if="!r.bool && r.n > 1" class="nmoy"> · moy. {{ r.n }}</span></td>
+                  <td class="lim">{{ r.spec }}</td>
+                  <td class="r">{{ (r.bool || r.ecart == null) ? '—' : ((r.ecart > 0 ? '+' : '') + fmtNum(r.ecart)) }}</td>
+                  <td><span class="verdict" :class="r.bool ? 'v-na' : (r.ko ? 'v-ko' : 'v-ok')">{{ r.bool ? 'ON/OFF' : (r.ko ? 'Hors spec' : 'Conforme') }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         <div class="psplit">
           <div class="psplit-left">
@@ -137,7 +166,7 @@
               <template v-if="chartData.yLsl != null"><line :x1="chartData.mL" :y1="chartData.yLsl" :x2="chartData.W - chartData.mR" :y2="chartData.yLsl" class="l-spec" /><text :x="chartData.W - chartData.mR" :y="chartData.yLsl + 13" class="lbl-spec">Min {{ chartData.lsl }}</text></template>
               <line v-if="chartData.yCible != null" :x1="chartData.mL" :y1="chartData.yCible" :x2="chartData.W - chartData.mR" :y2="chartData.yCible" class="l-cible" />
               <path :d="chartData.path" class="l-data" />
-              <circle v-for="(pt, i) in chartData.pts" :key="i" :cx="pt.x" :cy="pt.y" r="4.5" :class="pt.ko ? 'pt-ko' : 'pt-ok'"><title>{{ pt.lot }} : {{ pt.v }}</title></circle>
+              <circle v-for="(pt, i) in chartData.pts" :key="i" :cx="pt.x" :cy="pt.y" :r="lotSel && pt.lot === lotSel ? 7 : 4.5" :class="[pt.ko ? 'pt-ko' : 'pt-ok', { 'pt-sel': lotSel && pt.lot === lotSel }]"><title>{{ pt.lot }} : {{ pt.v }}</title></circle>
               <g v-for="(pt, i) in chartData.pts" :key="'ll' + i"><text v-if="i % chartData.step === 0" :x="pt.x" :y="chartData.H - chartData.mB + 11" class="lot-lbl" :transform="'rotate(-45 ' + pt.x + ' ' + (chartData.H - chartData.mB + 11) + ')'">{{ pt.lot }}</text></g>
               <text :x="chartData.mL - 6" :y="chartData.mT + 5" class="ax">{{ chartData.ymax.toFixed(1) }}</text>
               <text :x="chartData.mL - 6" :y="chartData.H - chartData.mB + 4" class="ax">{{ chartData.ymin.toFixed(1) }}</text>
@@ -494,6 +523,45 @@ function limTxt(mn, mx) { if (mn == null && mx == null) return '—'; return (mn
 const fmtNum = (v) => (v == null || v === '' || Number.isNaN(Number(v))) ? '—' : parseFloat(Number(v).toFixed(6)).toString()
 function stats(vals) { const n = vals.length; const mean = vals.reduce((a, b) => a + b, 0) / n; const variance = n > 1 ? vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) : 0; return { n, mean, std: Math.sqrt(variance), min: Math.min(...vals), max: Math.max(...vals) } }
 function cpkCalc(mean, std, lsl, usl) { if (std <= 0 || (lsl == null && usl == null)) return { cp: null, cpk: null }; const cp = (lsl != null && usl != null) ? (usl - lsl) / (6 * std) : null; const cpu = usl != null ? (usl - mean) / (3 * std) : Infinity; const cpl = lsl != null ? (mean - lsl) / (3 * std) : Infinity; const cpk = Math.min(cpu, cpl); return { cp, cpk: cpk === Infinity ? null : cpk } }
+
+// ---- Filtre par lot : visualiser les paramètres d'un lot précis ----
+const lotSel = ref('')
+const lotsDispo = computed(() => {
+  const s = new Set()
+  for (const m of mesuresPlat.value) if (m.numero_lot) s.add(m.numero_lot)
+  return [...s].sort((a, b) => String(b).localeCompare(String(a), undefined, { numeric: true }))
+})
+const ficheLot = computed(() => {
+  if (!lotSel.value) return []
+  const byId = {}; for (const p of paramsLog.value) byId[p.id] = p
+  const grp = {}
+  for (const m of mesuresPlat.value) {
+    if ((m.numero_lot || '') !== lotSel.value) continue
+    const v = Number(m.valeur); if (Number.isNaN(v)) continue
+    ;(grp[m.parametre_id] = grp[m.parametre_id] || []).push(v)
+  }
+  const rows = []
+  for (const pid in grp) {
+    const p = byId[pid]; if (!p) continue
+    const vals = grp[pid]
+    const lsl = effMin(p), usl = effMax(p), cible = effCible(p)
+    if (p.bool) {
+      const nOn = vals.filter(x => x > 0).length
+      rows.push({ id: pid, phase: p.phase || '', etape: p.etape || '', nom: p.nom, unite: '', bool: true, valeur: `${nOn} ON / ${vals.length - nOn} OFF`, spec: p.etat_attendu ? 'Att. ' + p.etat_attendu : 'ON/OFF', ecart: null, ko: false, n: vals.length })
+    } else {
+      const mean = stats(vals).mean
+      const ko = horsSpecVal(mean, lsl, usl)
+      rows.push({ id: pid, phase: p.phase || '', etape: p.etape || '', nom: p.nom, unite: uniteEff(p), bool: false, valeur: fmtNum(mean), spec: limTxt(lsl, usl), ecart: (cible != null ? mean - cible : null), ko, n: vals.length })
+    }
+  }
+  rows.sort((a, b) => (a.phase || '').localeCompare(b.phase || '') || (a.etape || '').localeCompare(b.etape || '') || a.nom.localeCompare(b.nom))
+  return rows
+})
+const ficheLotStats = computed(() => {
+  const num = ficheLot.value.filter(r => !r.bool)
+  const ko = num.filter(r => r.ko).length
+  return { total: ficheLot.value.length, numeriques: num.length, conformes: num.length - ko, horsSpec: ko }
+})
 
 const paramById = computed(() => { const m = {}; for (const p of paramsLog.value) m[p.id] = p; return m })
 
@@ -1289,6 +1357,29 @@ ${matHtml}
 .trend .l-data { fill: none; stroke: #0ea5e9; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .trend .pt-ok { fill: #0ea5e9; stroke: #fff; stroke-width: 1.5; }
 .trend .pt-ko { fill: #dc2626; stroke: #fff; stroke-width: 1.5; }
+.trend .pt-sel { fill: #f59e0b; stroke: #fff; stroke-width: 2.5; }
+/* Panneau « Paramètres du lot » */
+.lot-panel { margin: 14px 0 6px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 12px 14px; }
+.lot-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.lot-head .sec-titre { margin: 0; }
+.lot-sum { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.ls-chip { font-size: 12px; font-weight: 800; padding: 4px 11px; border-radius: 999px; }
+.ls-chip.ok { background: #dcfce7; color: #15803d; }
+.ls-chip.ko { background: #fee2e2; color: #b91c1c; }
+.lot-tbl-wrap { overflow-x: auto; }
+.lot-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lot-tbl th { text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #64748b; padding: 6px 10px; border-bottom: 1px solid #e2e8f0; }
+.lot-tbl th.r { text-align: right; }
+.lot-tbl td { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; }
+.lot-tbl td.r { text-align: right; }
+.lot-tbl tr.ko td { background: #fff7f7; }
+.lot-tbl .ph { color: #475569; font-size: 12px; white-space: nowrap; }
+.lot-tbl .ph .et { color: #94a3b8; }
+.lot-tbl .nom { font-weight: 700; color: #0f172a; }
+.lot-tbl .nom .u { color: #94a3b8; font-weight: 500; }
+.lot-tbl .lim { color: #475569; white-space: nowrap; }
+.lot-tbl .val-ko { color: #b91c1c; font-weight: 800; }
+.lot-tbl .nmoy { color: #94a3b8; font-weight: 500; font-size: 11px; }
 .trend .pt-ring { fill: none; stroke: #dc2626; stroke-width: 1.5; opacity: .5; }
 .trend .ax { fill: #94a3b8; font-size: 11px; text-anchor: end; font-weight: 600; }
 .trend .lot-lbl { fill: #94a3b8; font-size: 9px; text-anchor: end; font-weight: 600; }
