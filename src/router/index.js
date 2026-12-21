@@ -9,6 +9,7 @@ const routes = [
   { path: '/cockpit', name: 'cockpit', component: () => import('../views/CockpitDirection.vue') },
   { path: '/alertes', name: 'alertes', component: () => import('../views/Alertes.vue') },
   { path: '/tableau-de-bord', name: 'tableau-de-bord', component: () => import('../views/TableauBord.vue') },
+  { path: '/vue-ensemble', name: 'vue-ensemble', component: () => import('../views/VueEnsemble.vue') },
   { path: '/temps-reel', name: 'temps-reel', component: () => import('../views/SuiviTempsReel.vue') },
   { path: '/realisation-pdp', name: 'realisation-pdp', component: () => import('../views/RealisationPDP.vue') },
   { path: '/planning-equipements', name: 'planning-equipements', component: () => import('../views/PlanningEquipements.vue') },

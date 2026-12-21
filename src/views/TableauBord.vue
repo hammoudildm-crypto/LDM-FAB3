@@ -5,6 +5,7 @@
         <h1 class="tb-title">Tableau de bord</h1>
         <p class="tb-sub">Production par catégorie et par lot — boîtes & chiffre d'affaires</p>
       </div>
+      <RouterLink to="/vue-ensemble" class="tb-vue-btn" title="Ouvrir la vue d'ensemble (constellation plein écran)">⛶ Vue d'ensemble</RouterLink>
       <div class="tb-year">
         <label>Année</label>
         <select v-model.number="annee">
@@ -1019,6 +1020,8 @@ const tileCols = computed(() => balancedCols(kpisMesure.value.length, 5))
 <style scoped>
 .tb { padding: 26px 34px 50px; max-width: 1600px; margin: 0 auto; color: #1e293b; font-family: 'Segoe UI', system-ui, sans-serif; }
 .tb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+.tb-vue-btn { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(180deg, #0f172a, #0b1322); border: 1px solid #243a63; color: #cfe0ff; font-size: 13px; font-weight: 700; padding: 9px 15px; border-radius: 11px; text-decoration: none; box-shadow: 0 2px 10px rgba(8,12,22,.18); }
+.tb-vue-btn:hover { border-color: #2dd4bf; color: #fff; box-shadow: 0 0 0 3px rgba(45,212,191,.12); }
 .tb-title { margin: 0; font-size: 24px; font-weight: 800; color: #0f172a; }
 .tb-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
 .tb-year { display: flex; align-items: center; gap: 8px; }
