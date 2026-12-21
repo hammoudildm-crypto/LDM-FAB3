@@ -41,8 +41,8 @@ function mkRnd(seed) { let s = seed || 1; return () => { s = (s * 1103515245 + 1
 const d2r = a => a * Math.PI / 180
 
 const stars = computed(() => {
-  const r = mkRnd(424242); const out = []
-  for (let i = 0; i < 130; i++) out.push({ x: r() * W, y: r() * H, r: r() * 1.7 + .3, o: r() * .55 + .1 })
+  const f = frame.value; const r = mkRnd(424242); const out = []
+  for (let i = 0; i < 150; i++) out.push({ x: f.x + r() * f.w, y: f.y + r() * f.h, r: r() * 1.7 + .3, o: r() * .55 + .1 })
   return out
 })
 const deco = computed(() => {
@@ -86,6 +86,21 @@ const layout = computed(() => {
   return { poles: polesArr, links: linksArr, nodes: nodesArr }
 })
 
+// Cadre auto-ajusté : englobe tous les nœuds (halo), pôles et libellés → rien n'est coupé
+const frame = computed(() => {
+  let minX = CX - 80, minY = CY - 80, maxX = CX + 80, maxY = CY + 80
+  for (const n of layout.value.nodes) { const e = n.r * 2; minX = Math.min(minX, n.x - e); maxX = Math.max(maxX, n.x + e); minY = Math.min(minY, n.y - e); maxY = Math.max(maxY, n.y + e) }
+  for (const p of layout.value.poles) {
+    const lw = Math.max(30, (p.label || '').length * 4.3 + 18)
+    minX = Math.min(minX, p.x - lw); maxX = Math.max(maxX, p.x + lw)
+    minY = Math.min(minY, p.y - 30); maxY = Math.max(maxY, p.y + 58)
+  }
+  const pad = 26
+  const x = Math.round(minX - pad), y = Math.round(minY - pad)
+  return { x, y, w: Math.round(maxX + pad - x), h: Math.round(maxY + pad - y) }
+})
+const viewBox = computed(() => `${frame.value.x} ${frame.value.y} ${frame.value.w} ${frame.value.h}`)
+
 const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100) + '%', top: (hovered.value.y / H * 100) + '%' } : {})
 </script>
 
@@ -100,7 +115,7 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
     </button>
 
     <div class="cst-stage">
-      <svg :viewBox="`0 0 ${W} ${H}`" class="cst-svg" preserveAspectRatio="xMidYMid meet">
+      <svg :viewBox="viewBox" class="cst-svg" preserveAspectRatio="xMidYMid meet">
         <defs>
           <filter id="cstGlow" x="-120%" y="-120%" width="340%" height="340%">
             <feGaussianBlur stdDeviation="5" result="b" />
@@ -110,7 +125,7 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
             <stop offset="0%" stop-color="#101d33" /><stop offset="58%" stop-color="#091223" /><stop offset="100%" stop-color="#05080f" />
           </radialGradient>
         </defs>
-        <rect :width="W" :height="H" fill="url(#cstBg)" />
+        <rect :x="frame.x" :y="frame.y" :width="frame.w" :height="frame.h" fill="url(#cstBg)" />
         <!-- étoiles + déco -->
         <circle v-for="(s, i) in stars" :key="'s' + i" :cx="s.x" :cy="s.y" :r="s.r" fill="#d4e4ff" :opacity="s.o" />
         <template v-for="(d, i) in deco" :key="'d' + i">
