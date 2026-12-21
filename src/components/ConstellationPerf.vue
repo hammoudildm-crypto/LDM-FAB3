@@ -213,6 +213,7 @@ const tipPos = computed(() => {
 .cst-tools :slotted(select) option { color: #0f172a; }
 .cst-tools :slotted(button) { padding: 7px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,.18); background: rgba(16,28,48,.82); color: #bcd0ef; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .cst-tools :slotted(button:hover) { color: #fff; border-color: rgba(255,255,255,.35); }
+.cst-tools :slotted(button.on) { background: #2dd4bf; border-color: #2dd4bf; color: #06241f; }
 .cst-tools :slotted(span) { color: #9fb0cf; font-size: 12px; font-weight: 700; }
 .cst-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #93a4c4; font-weight: 600; font-size: 15px; pointer-events: none; }
 /* Plein écran : la constellation remplit l'écran */

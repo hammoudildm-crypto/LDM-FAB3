@@ -98,23 +98,23 @@ const eyebrowTxt = computed(() => `PRODTRACK · QUALITÉ · ${anneeSel.value ===
     <div v-else-if="tableManquante" class="pv-info warn">Table « superviseurs » ou « ordres_fabrication » introuvable. Lance les migrations puis recharge.</div>
     <div v-else-if="msg" class="pv-info warn">{{ msg }}</div>
     <div v-else-if="!superviseursCoches.length" class="pv-info">Aucun vérificateur coché pour la vérification.</div>
-    <template v-else>
-      <div class="pv-bar">
-        <span class="pv-lab">Année</span>
-        <button v-for="y in anneesDispo" :key="y" class="pv-chip" :class="{ on: anneeSel === y }" @click="anneeSel = y">{{ y }}</button>
-        <button class="pv-chip" :class="{ on: anneeSel === 'tout' }" @click="anneeSel = 'tout'">Tout</button>
-      </div>
-      <ConstellationPerf
-        :eyebrow="eyebrowTxt"
-        title="Performance des vérificateurs"
-        metric-label="dossiers vérifiés"
-        :groups="groups"
-        :nodes="nodes"
-        :counters="counters"
-        :headline="headline"
-        :top-label="topLabel"
-      />
-    </template>
+    <ConstellationPerf
+      v-else
+      :eyebrow="eyebrowTxt"
+      title="Performance des vérificateurs"
+      metric-label="dossiers vérifiés"
+      :groups="groups"
+      :nodes="nodes"
+      :counters="counters"
+      :headline="headline"
+      :top-label="topLabel"
+    >
+      <template #controls>
+        <span>Année</span>
+        <button v-for="y in anneesDispo" :key="y" :class="{ on: anneeSel === y }" @click="anneeSel = y">{{ y }}</button>
+        <button :class="{ on: anneeSel === 'tout' }" @click="anneeSel = 'tout'">Tout</button>
+      </template>
+    </ConstellationPerf>
   </div>
 </template>
 
