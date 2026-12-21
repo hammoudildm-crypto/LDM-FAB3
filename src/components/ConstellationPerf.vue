@@ -109,7 +109,17 @@ const frame = computed(() => {
 })
 const viewBox = computed(() => `${frame.value.x} ${frame.value.y} ${frame.value.w} ${frame.value.h}`)
 
-const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100) + '%', top: (hovered.value.y / H * 100) + '%' } : {})
+// Position de l'info au survol, toujours maintenue à l'intérieur du cadre
+const tipPos = computed(() => {
+  const n = hovered.value; if (!n) return {}
+  const f = frame.value
+  const rx = (n.x - f.x) / f.w, ry = (n.y - f.y) / f.h
+  let tx = '-50%'
+  if (rx < 0.16) tx = '0'
+  else if (rx > 0.84) tx = '-100%'
+  const ty = ry < 0.26 ? '14px' : 'calc(-100% - 14px)'
+  return { left: (rx * 100) + '%', top: (ry * 100) + '%', transform: `translate(${tx}, ${ty})` }
+})
 </script>
 
 <template>
@@ -199,7 +209,7 @@ const tipPos = computed(() => hovered.value ? { left: (hovered.value.x / W * 100
 .cst:fullscreen .cst-svg, .cst.cst-fsmode .cst-svg { width: 100%; height: 100%; }
 .cst-node { cursor: pointer; }
 .cst-node:hover circle:nth-child(2) { fill-opacity: .5; }
-.cst-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: rgba(8, 14, 26, .95); border: 1px solid #273b5c; border-radius: 10px; padding: 8px 11px; min-width: 150px; pointer-events: none; z-index: 6; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.cst-tip { position: absolute; background: rgba(8, 14, 26, .95); border: 1px solid #273b5c; border-radius: 10px; padding: 8px 11px; min-width: 150px; pointer-events: none; z-index: 6; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
 .cst-tip-n { font-size: 13px; font-weight: 800; }
 .cst-tip-v { font-size: 12.5px; color: #aebbd4; margin-top: 2px; }
 .cst-tip-v b { color: #fff; font-size: 15px; }

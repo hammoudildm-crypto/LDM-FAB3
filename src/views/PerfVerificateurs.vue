@@ -63,19 +63,21 @@ const stats = computed(() => {
   return { verif, attente }
 })
 
-// Couleur stable par périmètre
+// On n'affiche que les vérificateurs cochés (disponibles pour la vérification)
+const superviseursCoches = computed(() => superviseurs.value.filter(s => (s.nom || '').trim() && s.disponible !== false))
+
+// Couleur stable par périmètre (uniquement ceux qui ont au moins un vérificateur coché)
 const perimetres = computed(() => {
-  const set = [...new Set(superviseurs.value.map(s => (s.perimetre || '').trim() || 'Sans périmètre'))]
+  const set = [...new Set(superviseursCoches.value.map(s => (s.perimetre || '').trim() || 'Sans périmètre'))]
   return set.sort((a, b) => a.localeCompare(b, 'fr'))
 })
 const groups = computed(() => perimetres.value.map((p, i) => ({ key: p, label: p, color: PALETTE[i % PALETTE.length] })))
 
-const nodes = computed(() => superviseurs.value
-  .filter(s => (s.nom || '').trim())
+const nodes = computed(() => superviseursCoches.value
   .map(s => {
     const nom = s.nom.trim()
     const v = stats.value.verif[nom] || 0, a = stats.value.attente[nom] || 0
-    return { label: nom, groupKey: (s.perimetre || '').trim() || 'Sans périmètre', value: v, sub: `${a} en attente · ${s.disponible === false ? 'indisponible' : 'disponible'}` }
+    return { label: nom, groupKey: (s.perimetre || '').trim() || 'Sans périmètre', value: v, sub: `${a} en attente` }
   }))
 
 const totalVerifies = computed(() => nodes.value.reduce((s, n) => s + n.value, 0))
@@ -95,7 +97,7 @@ const eyebrowTxt = computed(() => `PRODTRACK · QUALITÉ · ${anneeSel.value ===
     <div v-if="chargement" class="pv-info">Chargement de la performance des vérificateurs…</div>
     <div v-else-if="tableManquante" class="pv-info warn">Table « superviseurs » ou « ordres_fabrication » introuvable. Lance les migrations puis recharge.</div>
     <div v-else-if="msg" class="pv-info warn">{{ msg }}</div>
-    <div v-else-if="!superviseurs.length" class="pv-info">Aucun vérificateur à afficher.</div>
+    <div v-else-if="!superviseursCoches.length" class="pv-info">Aucun vérificateur coché pour la vérification.</div>
     <template v-else>
       <div class="pv-bar">
         <span class="pv-lab">Année</span>
