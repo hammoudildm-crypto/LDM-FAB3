@@ -385,8 +385,19 @@ function reset() {
 
 // Chargement produits / configs / historique
 async function charger() {
-  const rp = await supabase.from('produits').select('id, code_pf, designation').order('code_pf')
-  if (!rp.error) produits.value = rp.data || []
+  // PostgREST plafonne chaque requête à 1000 lignes. La table produits dépasse
+  // 1000 → sans pagination, les produits en fin de tri code_pf (dont certains PF
+  // comme Irbezart) étaient coupés et restaient introuvables dans le sélecteur.
+  const taille = 1000
+  let debut = 0, tous = []
+  for (;;) {
+    const rp = await supabase.from('produits').select('id, code_pf, designation').order('code_pf').range(debut, debut + taille - 1)
+    if (rp.error) break
+    tous = tous.concat(rp.data || [])
+    if (!rp.data || rp.data.length < taille) break
+    debut += taille
+  }
+  produits.value = tous
   await chargerConfigs()
   await chargerHistorique()
 }
