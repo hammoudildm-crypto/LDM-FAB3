@@ -52,10 +52,8 @@ const PHASE_REF = { granulation_sechage: 'IF PFSER14 · v04 · AQ-SOP-108-02/FRM
 // -------------------------------------------------------------------
 const TEMPLATES = {
   granulation_sechage: [
-    { nom: 'Mélange à sec — Matières', code: '12.1.1', type: 'checklist', visas: OP_SUP,
-      col: 'Introduire les matières dans le granulateur mélangeur', items: [
-        'Lactose Monohydraté 140 (GRANULAC 140) F2', 'GLICLAZIDE (SERVIER)', 'Maltodextrin (Lycatab DSH)',
-        'Hydroxypropylméthylcellulose K 100 SR (HPMC K 100 SR) F1', 'PREMIX'] },
+    { nom: 'Mélange à sec — Matières', code: '12.1.1', type: 'checklist', visas: OP_SUP, source: 'formule', phase: 'granulation_sechage',
+      col: 'Matières introduites dans le granulateur (depuis la formule du produit)', items: [] },
     { nom: 'Mélange à sec — Paramètres', code: '12.1', type: 'ponctuel', visas: OP_SUP, params: [
       { nom: 'Fermeture du granulateur mélangeur vérifiée', bool: true, consigne: 'Oui' },
       { nom: 'Mélange démarré avec les paramètres ci-dessous', bool: true, consigne: 'Oui' },
@@ -141,6 +139,19 @@ const etatA = computed(() => etatParPhase[phaseActive.value] || [])
 const refA = computed(() => PHASE_REF[phaseActive.value] || '')
 function aTemplate(k) { return !!TEMPLATES[k] }
 
+// ---- nomenclature : matières issues de la formule du produit, par phase ----
+const produitFormule = ref({ formule: [], formuleP: [] })
+const matieresParPhase = computed(() => {
+  const m = {}
+  const add = (phase, de) => { const d = String(de || '').trim(); if (!d) return; (m[phase] = m[phase] || []).push(d) }
+  for (const x of (produitFormule.value.formule || [])) { if (x && x.c === '/') continue; add((x && x.etape) || 'granulation_sechage', x && x.de) }
+  for (const x of (produitFormule.value.formuleP || [])) { if (x && x.c === '/') continue; add((x && x.etape) || 'pelliculage', x && x.de) }
+  for (const k in m) m[k] = [...new Set(m[k])]
+  return m
+})
+// items d'une étape checklist : dynamiques (formule) ou statiques
+function itemsOf(e) { return e.source === 'formule' ? (matieresParPhase.value[e.phase] || []) : (e.items || []) }
+
 function etatVideFor(modele) {
   return modele.map(e => {
     const base = { operateur: '', verificateur: '', observation: '' }
@@ -198,7 +209,7 @@ function dureeOk(ei) { const e = modeleA.value[ei]; if (!e.duree) return null; c
 function bilan(ei) {
   const e = modeleA.value[ei], st = etatA.value[ei]; let tot = 0, nc = 0
   const add = c => { if (c === true) tot++; if (c === false) { tot++; nc++ } }
-  if (e.type === 'checklist') e.items.forEach((it, ii) => add(chkConf(st.items[ii])))
+  if (e.type === 'checklist') itemsOf(e).forEach((it, ii) => add(chkConf(st.items[ii])))
   else if (e.type === 'periodique') st.releves.forEach(r => e.params.forEach((p, pi) => add(conforme(p, r.vals[pi]))))
   else e.params.forEach((p, pi) => add(conforme(p, st.vals[pi])))
   return { tot, nc }
@@ -221,11 +232,12 @@ async function fetchAllPaged(make) {
   for (;;) { const r = await make().range(from, from + step - 1); if (r.error || !r.data?.length) break; out = out.concat(r.data); if (r.data.length < step) break; from += step }
   return out
 }
-onMounted(async () => { produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, gamme').order('code_pf')) })
+onMounted(async () => { produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, gamme, formule, formuleP').order('code_pf')) })
 
 async function chargerProduit() {
   ofs.value = []; ofSel.value = ''; msg.value = ''
   const p = produits.value.find(x => String(x.id) === produitSel.value)
+  produitFormule.value = { formule: (p && p.formule) || [], formuleP: (p && p.formuleP) || [] }
   phasesGamme.value = resoudreGamme(p && p.gamme)
   initEtats()
   const withT = phasesGamme.value.find(e => TEMPLATES[e.k])
@@ -250,7 +262,8 @@ function fillEtat(modele, st, rows) {
       dataRows.forEach(x => { const h = x.heure || '—'; parH[h] = parH[h] || { heure: x.heure || '', vals: {} }; const pi = e.params.findIndex(p => p.nom === x.parametre); if (pi >= 0) parH[h].vals[pi] = val(x) })
       s.releves = Object.values(parH).sort((a, b) => String(a.heure).localeCompare(String(b.heure)))
     } else if (e.type === 'checklist') {
-      dataRows.forEach(x => { const ii = e.items.findIndex(it => it === x.parametre); if (ii >= 0) s.items[ii] = x.valeur_txt || '' })
+      const its = itemsOf(e)
+      dataRows.forEach(x => { const ii = its.findIndex(it => it === x.parametre); if (ii >= 0) s.items[ii] = x.valeur_txt || '' })
     } else {
       dataRows.forEach(x => { const pi = e.params.findIndex(p => p.nom === x.parametre); if (pi >= 0) s.vals[pi] = val(x) })
     }
@@ -280,7 +293,7 @@ function buildRows(modele, st, base, rows) {
     const st2 = st[ei]
     mkMeta(e.nom, '__operateur', st2.operateur); mkMeta(e.nom, '__verificateur', st2.verificateur); mkMeta(e.nom, '__observation', st2.observation)
     if (e.type === 'periodique') { mkMeta(e.nom, '__debut', st2.heureDebut); mkMeta(e.nom, '__fin', st2.heureFin); st2.releves.forEach(r => e.params.forEach((p, pi) => mkVal(e.nom, p, pi, r.heure, r.vals[pi]))) }
-    else if (e.type === 'checklist') { e.items.forEach((it, ii) => { const v = st2.items[ii]; if (v) rows.push({ ...base, etape: e.nom, parametre: it, valeur_txt: v, conforme: v === 'Oui', ordre: ii }) }) }
+    else if (e.type === 'checklist') { itemsOf(e).forEach((it, ii) => { const v = st2.items[ii]; if (v) rows.push({ ...base, etape: e.nom, parametre: it, valeur_txt: v, conforme: v === 'Oui', ordre: ii }) }) }
     else { e.params.forEach((p, pi) => mkVal(e.nom, p, pi, null, st2.vals[pi])) }
   })
 }
@@ -360,15 +373,18 @@ async function enregistrer() {
           </div>
           <p v-if="e.note" class="note">{{ e.note }}</p>
 
-          <table v-if="e.type === 'checklist'" class="grid">
-            <thead><tr><th class="pn">{{ e.col || 'Élément' }}</th><th class="cf">Réalisation</th></tr></thead>
-            <tbody>
-              <tr v-for="(it, ii) in e.items" :key="ii">
-                <td class="pn wrap">{{ it }}</td>
-                <td class="cf"><select v-model="etatA[ei].items[ii]" class="oui" :class="chkCls(etatA[ei].items[ii])"><option value="">—</option><option value="Oui">Oui</option><option value="Non">Non</option></select></td>
-              </tr>
-            </tbody>
-          </table>
+          <template v-if="e.type === 'checklist'">
+            <table v-if="itemsOf(e).length" class="grid">
+              <thead><tr><th class="pn">{{ e.col || 'Élément' }}</th><th class="cf">Réalisation</th></tr></thead>
+              <tbody>
+                <tr v-for="(it, ii) in itemsOf(e)" :key="ii">
+                  <td class="pn wrap">{{ it }}</td>
+                  <td class="cf"><select v-model="etatA[ei].items[ii]" class="oui" :class="chkCls(etatA[ei].items[ii])"><option value="">—</option><option value="Oui">Oui</option><option value="Non">Non</option></select></td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="note">Aucune matière dans la formule de ce produit. Renseigne-la dans « Gestion des produits → Formule » (colonne « étape d'introduction »).</p>
+          </template>
 
           <div v-else-if="e.type === 'periodique'" class="gridwrap">
             <table class="grid">

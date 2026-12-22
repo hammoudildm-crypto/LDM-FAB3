@@ -33,6 +33,15 @@ const nomsFiltres = computed(() => {
 })
 
 /* ---------- Modèle de formulaire ---------- */
+// Étapes d'introduction possibles d'une matière (pour router vers la bonne phase du relevé)
+const ETAPES_INTRO = [
+  { k: 'granulation_sechage', nom: 'Granulation (mélange à sec)' },
+  { k: 'melange_final', nom: 'Mélange final (lubrification)' },
+  { k: 'tamisage_melange', nom: 'Tamisage & Mélange' },
+  { k: 'compression', nom: 'Compression' },
+  { k: 'remplissage_gelules', nom: 'Remplissage gélules' },
+  { k: 'pelliculage', nom: 'Pelliculage' },
+]
 function produitVide () {
   return {
     entete: { produit: '', dci2: '', forme: 'Comprimé pelliculé', refSop: '', refIf: '', version: '', totalPages: 92, taillePoids: '', uniteDosee: '', uniteVente: '' },
@@ -40,7 +49,7 @@ function produitVide () {
     redacteurs: [{ nom: '', fonction: 'Superviseur Fabrication', visa: '' }],
     verificateurs: [{ nom: '', fonction: '', visa: '' }],
     approbateurs: [{ nom: '', fonction: '', visa: '' }],
-    formule: [{ c: '', de: '', qn: '', qt: '', qc: '' }],
+    formule: [{ c: '', de: '', qn: '', qt: '', qc: '', etape: '' }],
     formuleP: [],
     mats: [['', '']],
     exc: [['', '', '']],
@@ -73,7 +82,7 @@ function dupliquer (nom) { chargerForm(props.catalogue[nom]); f.entete.produit =
 
 /* ---------- Édition de collections ---------- */
 const addSig = (grp) => f[grp].push({ nom: '', fonction: '', visa: '' })
-const addFormule = (k) => f[k].push({ c: '', de: '', qn: '', qt: '', qc: '' })
+const addFormule = (k) => f[k].push({ c: '', de: '', qn: '', qt: '', qc: '', etape: '' })
 const addMat = () => f.mats.push(['', ''])
 const addExc = () => f.exc.push(['', '', ''])
 const addEquip = () => f.equip.push(['', ''])
@@ -209,11 +218,12 @@ function choisir (nom) { emit('selectionner', nom); emit('close') }
 
         <h3>Formule de fabrication <button class="gp-btn xs ghost" @click="addFormule('formule')">+ ligne</button></h3>
         <table class="gp-edit">
-          <thead><tr><th>Code</th><th>Désignation</th><th>Qté/unité dosée (mg)</th><th>Qté théo./lot (kg)</th><th>Qté corrigée/lot</th><th></th></tr></thead>
+          <thead><tr><th>Code</th><th>Désignation</th><th>Qté/unité dosée (mg)</th><th>Qté théo./lot (kg)</th><th>Qté corrigée/lot</th><th>Étape d'introduction</th><th></th></tr></thead>
           <tbody>
             <tr v-for="(r, i) in f.formule" :key="i">
               <td><input v-model="r.c" placeholder="MPPA… / MPEX…" /></td><td><input v-model="r.de" /></td>
               <td><input v-model="r.qn" /></td><td><input v-model="r.qt" /></td><td><input v-model="r.qc" /></td>
+              <td><select v-model="r.etape" class="gp-etp"><option value="">(auto : granulation)</option><option v-for="e in ETAPES_INTRO" :key="e.k" :value="e.k">{{ e.nom }}</option></select></td>
               <td><button class="gp-del" @click="del(f.formule, i)">✕</button></td>
             </tr>
           </tbody>
@@ -221,14 +231,15 @@ function choisir (nom) { emit('selectionner', nom); emit('close') }
 
         <h3>Formule de pelliculage <button class="gp-btn xs ghost" @click="addFormule('formuleP')">+ ligne</button></h3>
         <table class="gp-edit">
-          <thead><tr><th>Code</th><th>Désignation</th><th>Qté/unité dosée</th><th>Qté théo./lot</th><th>Qté corrigée/lot</th><th></th></tr></thead>
+          <thead><tr><th>Code</th><th>Désignation</th><th>Qté/unité dosée</th><th>Qté théo./lot</th><th>Qté corrigée/lot</th><th>Étape d'introduction</th><th></th></tr></thead>
           <tbody>
             <tr v-for="(r, i) in f.formuleP" :key="i">
               <td><input v-model="r.c" placeholder="MPEX… ou /" /></td><td><input v-model="r.de" /></td>
               <td><input v-model="r.qn" /></td><td><input v-model="r.qt" /></td><td><input v-model="r.qc" /></td>
+              <td><select v-model="r.etape" class="gp-etp"><option value="">(auto : pelliculage)</option><option v-for="e in ETAPES_INTRO" :key="e.k" :value="e.k">{{ e.nom }}</option></select></td>
               <td><button class="gp-del" @click="del(f.formuleP, i)">✕</button></td>
             </tr>
-            <tr v-if="!f.formuleP.length"><td colspan="6" class="gp-empty">Aucune (produit non pelliculé) — ajouter si besoin.</td></tr>
+            <tr v-if="!f.formuleP.length"><td colspan="7" class="gp-empty">Aucune (produit non pelliculé) — ajouter si besoin.</td></tr>
           </tbody>
         </table>
 
