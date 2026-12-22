@@ -39,7 +39,7 @@ function gammeToPhases(g) {
   for (const e of arr) { const d = matchPhase(e); if (d && !seen.has(d.k)) { seen.add(d.k); out.push(d) } }
   return out
 }
-function resoudreGamme(g) { const ph = gammeToPhases(g); return ph.length ? ph : gammeToPhases(GAMME_DEFAUT) }
+function resoudreGamme(opsG, refG) { let ph = gammeToPhases(opsG); if (!ph.length) ph = gammeToPhases(refG); return ph.length ? ph : gammeToPhases(GAMME_DEFAUT) }
 // Référence d'instruction par phase (affichée si présente)
 const PHASE_REF = { granulation_sechage: 'IF PFSER14 · v04 · AQ-SOP-108-02/FRM3' }
 
@@ -152,6 +152,19 @@ const matieresParPhase = computed(() => {
 // items d'une étape checklist : dynamiques (formule) ou statiques
 function itemsOf(e) { return e.source === 'formule' ? (matieresParPhase.value[e.phase] || []) : (e.items || []) }
 
+// fiches référentiel (produits_ref.contenu) : formule/formuleP par nom de produit
+const refParNom = ref({})
+function parseContenu(c) { if (!c) return {}; if (typeof c === 'string') { try { return JSON.parse(c) } catch (e) { return {} } } return c }
+async function chargerRef() {
+  try {
+    const r = await supabase.from('produits_ref').select('nom, contenu')
+    if (r.error || !Array.isArray(r.data)) return
+    const m = {}
+    for (const row of r.data) if (row && row.nom) m[slug(row.nom)] = parseContenu(row.contenu)
+    refParNom.value = m
+  } catch (e) { /* table absente : formule indisponible, invite affichée dans la checklist */ }
+}
+
 function etatVideFor(modele) {
   return modele.map(e => {
     const base = { operateur: '', verificateur: '', observation: '' }
@@ -232,13 +245,17 @@ async function fetchAllPaged(make) {
   for (;;) { const r = await make().range(from, from + step - 1); if (r.error || !r.data?.length) break; out = out.concat(r.data); if (r.data.length < step) break; from += step }
   return out
 }
-onMounted(async () => { produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, gamme, formule, formuleP').order('code_pf')) })
+onMounted(async () => {
+  produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, gamme').order('code_pf'))
+  await chargerRef()
+})
 
 async function chargerProduit() {
   ofs.value = []; ofSel.value = ''; msg.value = ''
   const p = produits.value.find(x => String(x.id) === produitSel.value)
-  produitFormule.value = { formule: (p && p.formule) || [], formuleP: (p && p.formuleP) || [] }
-  phasesGamme.value = resoudreGamme(p && p.gamme)
+  const fiche = p ? (refParNom.value[slug(p.designation)] || {}) : {}
+  produitFormule.value = { formule: fiche.formule || [], formuleP: fiche.formuleP || [] }
+  phasesGamme.value = resoudreGamme(p && p.gamme, fiche.gamme)
   initEtats()
   const withT = phasesGamme.value.find(e => TEMPLATES[e.k])
   phaseActive.value = (withT || phasesGamme.value[0] || {}).k || ''
