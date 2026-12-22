@@ -385,8 +385,31 @@ function reset() {
 
 // Chargement produits / configs / historique
 async function charger() {
-  const rp = await supabase.from('produits').select('id, code_pf, designation').order('code_pf')
-  if (!rp.error) produits.value = rp.data || []
+  // 1) Liste de base = requête d'origine (fiable). On NE vide JAMAIS la liste :
+  //    si cette requête échoue, on garde ce qu'on avait.
+  const base = await supabase.from('produits').select('id, code_pf, designation').order('code_pf')
+  let liste = (!base.error && Array.isArray(base.data)) ? base.data.slice() : produits.value
+  // 2) PostgREST plafonne à ~1000 lignes. S'il y a plus de produits, on récupère
+  //    la suite par pagination par clé (code_pf > dernier) — sans en-tête Range,
+  //    en N'AJOUTANT que des produits. Toute erreur ici conserve la liste de base.
+  const dernierDe = (arr) => (arr.length && arr[arr.length - 1] ? arr[arr.length - 1].code_pf : null)
+  if (liste.length >= 1000 && dernierDe(liste)) {
+    let dernier = dernierDe(liste)
+    for (let garde = 0; garde < 50; garde++) {
+      let r
+      try {
+        r = await supabase.from('produits').select('id, code_pf, designation')
+          .order('code_pf').gt('code_pf', dernier).limit(1000)
+      } catch (e) { break }
+      if (!r || r.error || !Array.isArray(r.data) || r.data.length === 0) break
+      liste = liste.concat(r.data)
+      const nd = dernierDe(r.data)
+      if (!nd || nd === dernier) break      // pas d'avancement → stop (anti-boucle)
+      dernier = nd
+      if (r.data.length < 1000) break
+    }
+  }
+  produits.value = liste
   await chargerConfigs()
   await chargerHistorique()
 }
