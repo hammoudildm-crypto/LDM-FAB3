@@ -33,6 +33,7 @@ const routes = [
   { path: '/pqr-saisie', name: 'pqr-saisie', component: () => import('../views/PqrSaisie.vue') },
   { path: '/pqr-tableau', name: 'pqr-tableau', component: () => import('../views/PqrDashboard.vue') },
   { path: '/pqr-validation', name: 'pqr-validation', component: () => import('../views/PqrValidation.vue') },
+  { path: '/parametres-process', name: 'parametres-process', component: () => import('../views/ParametresProcess.vue') },
   { path: '/formations', name: 'formations', component: () => import('../views/FormationReferentiel.vue') },
   { path: '/formations-enreg', name: 'formations-enreg', component: () => import('../views/FormationEnregistrements.vue') },
   { path: '/formations-matrice', name: 'formations-matrice', component: () => import('../views/FormationMatrice.vue') },
