@@ -80,6 +80,15 @@ async function basculerActif(u) {
   if (res.error) { erreur.value = res.error.message; return }
   await charger()
 }
+async function supprimerCompte(u) {
+  erreur.value = ''; message.value = ''
+  if (u.user_id === moiId.value) return
+  if (!confirm("Supprimer définitivement le compte « " + (u.email || 'utilisateur') + " » ?\n\nCette action est IRRÉVERSIBLE : le compte et son accès seront supprimés. Les données déjà saisies par ce compte ne sont pas effacées.\n\n(Astuce : pour simplement bloquer l'accès sans supprimer, utilise « Désactiver ».)")) return
+  const res = await supabase.rpc('supprimer_utilisateur', { p_user_id: u.user_id, p_email: u.email })
+  if (res.error) { erreur.value = res.error.message; return }
+  message.value = 'Compte supprimé : ' + (u.email || 'utilisateur') + '.'
+  await charger()
+}
 function labelRole(v) { const x = ROLES.find(z => z.v === clefNiveau(v)); return x ? x.l : (v || '—') }
 
 onMounted(charger)
@@ -121,7 +130,7 @@ onMounted(charger)
           </div>
           <table class="grid">
             <thead>
-              <tr><th>Utilisateur</th><th>Rôle</th><th>Actif</th><th>Dernier accès</th></tr>
+              <tr><th>Utilisateur</th><th>Rôle</th><th>Actif</th><th>Dernier accès</th><th>Compte</th></tr>
             </thead>
             <tbody>
               <tr v-for="u in users" :key="u.user_id">
@@ -142,8 +151,12 @@ onMounted(charger)
                   </button>
                 </td>
                 <td><span class="ac-badge" :class="fmtAcces(u.dernier_acces).cls">{{ fmtAcces(u.dernier_acces).txt }}</span></td>
+                <td>
+                  <button v-if="u.user_id !== moiId" class="link danger" @click="supprimerCompte(u)" title="Supprimer définitivement ce compte">🗑 Supprimer</button>
+                  <span v-else class="moi">—</span>
+                </td>
               </tr>
-              <tr v-if="!users.length && !chargement"><td colspan="4" class="empty">Aucun compte.</td></tr>
+              <tr v-if="!users.length && !chargement"><td colspan="5" class="empty">Aucun compte.</td></tr>
             </tbody>
           </table>
         </div>
