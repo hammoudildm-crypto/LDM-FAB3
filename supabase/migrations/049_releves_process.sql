@@ -29,6 +29,10 @@ create index if not exists releves_process_of on public.releves_process (of_id);
 create index if not exists releves_process_lot on public.releves_process (numero_lot);
 
 alter table public.releves_process enable row level security;
+drop policy if exists "sel" on public.releves_process;
+drop policy if exists "ins" on public.releves_process;
+drop policy if exists "upd" on public.releves_process;
+drop policy if exists "del" on public.releves_process;
 create policy "sel" on public.releves_process for select to authenticated using (true);
 create policy "ins" on public.releves_process for insert to authenticated with check (true);
 create policy "upd" on public.releves_process for update to authenticated using (true);
