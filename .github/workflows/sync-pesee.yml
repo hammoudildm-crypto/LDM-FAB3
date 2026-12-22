@@ -4,12 +4,10 @@ name: Sync Pesée → LDM-PESEE
 # synchronisée avec ProdTrack : dès que le composant du calcul de pesée change
 # ici, il est recopié à l'identique dans LDM-PESEE, qui se redéploie tout seul.
 #
-# Pré-requis (à faire UNE fois) :
-#  1. Ajouter la CLÉ PUBLIQUE comme "Deploy key" (avec accès en écriture) sur le
-#     dépôt hammoudildm-crypto/LDM-PESEE.
-#  2. Ajouter la CLÉ PRIVÉE correspondante comme secret de dépôt nommé
-#     PESEE_SYNC_KEY sur hammoudildm-crypto/LDM-FAB3.
-# (Clé de déploiement = indépendante du compte GitHub connecté au navigateur.)
+# Pré-requis (à faire UNE fois, connecté au compte propriétaire hammoudildm-crypto) :
+#  créer un secret de dépôt nommé PESEE_SYNC_TOKEN sur hammoudildm-crypto/LDM-FAB3,
+#  contenant un jeton GitHub fine-grained (resource owner = hammoudildm-crypto,
+#  dépôt = LDM-PESEE, permission "Contents: Read and write").
 
 on:
   push:
@@ -29,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: hammoudildm-crypto/LDM-PESEE
-          ssh-key: ${{ secrets.PESEE_SYNC_KEY }}
+          token: ${{ secrets.PESEE_SYNC_TOKEN }}
           path: pesee
 
       - name: Copier le composant Pesée
