@@ -13,6 +13,7 @@ const routes = [
   { path: '/temps-reel', name: 'temps-reel', component: () => import('../views/SuiviTempsReel.vue') },
   { path: '/realisation-pdp', name: 'realisation-pdp', component: () => import('../views/RealisationPDP.vue') },
   { path: '/planning-equipements', name: 'planning-equipements', component: () => import('../views/PlanningEquipements.vue') },
+  { path: '/planning-prev-realise', name: 'planning-prev-realise', component: () => import('../views/PlanningPrevRealise.vue') },
   { path: '/pdp-equipement', name: 'pdp-equipement', component: () => import('../views/PdpEquipement.vue') },
   { path: '/tableau-de-bord-classique', name: 'tb-classique', component: () => import('../views/Home.vue') },
   { path: '/accueil', redirect: '/' },
