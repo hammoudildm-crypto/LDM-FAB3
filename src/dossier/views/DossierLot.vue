@@ -473,34 +473,56 @@ onMounted(() => { lireLocal(); chargerProduitsApp(); chargerProduits(); charger(
         </label>
       </section>
 
-      <!-- Fractions par étape : répète une étape (ex. granulation) autant de fois que de fractions -->
-      <section v-if="d.produit && etapesProduit.length" class="card frbar">
-        <div class="fr-head">
-          <span class="fr-title">Fractions par étape</span>
-          <span class="fr-hint">Un lot traité en plusieurs fractions (ex. granulation) : l'étape est répétée pour couvrir chaque fraction.</span>
-        </div>
-        <div class="fr-steps">
-          <label v-for="e in etapesProduit" :key="e.k" class="fr-step">
-            <span class="fr-step-nom">{{ e.nom }}</span>
-            <span class="fr-step-ctrl">
-              <button type="button" class="fr-btn" :disabled="(d.fractions[e.k] || 1) <= 1" @click="majFractions(e.k, (d.fractions[e.k] || 1) - 1)">−</button>
-              <input class="fr-num" type="number" min="1" max="20" :value="d.fractions[e.k] || 1" @change="majFractions(e.k, $event.target.value)" />
-              <button type="button" class="fr-btn" @click="majFractions(e.k, (d.fractions[e.k] || 1) + 1)">+</button>
-              <span class="fr-unit">fraction{{ (d.fractions[e.k] || 1) > 1 ? 's' : '' }}</span>
-            </span>
-          </label>
-        </div>
-      </section>
+      
+    </div>
 
-      <section v-if="d.produit" class="card slim">
-        <label class="fld inline">Statut
-          <select v-model="d.statut" class="statut-sel"><option>Brouillon</option><option>En cours</option><option>Terminé</option><option>Libéré</option><option>Refusé</option></select>
-        </label>
-        <button class="btn ghost sm" @click="paramsOuverts = !paramsOuverts">{{ paramsOuverts ? 'Masquer' : 'Paramètres de l\'IF (AMM, signataires)' }}</button>
-        <button v-if="dossierId" class="btn ghost sm danger" @click="supprimer">Supprimer</button>
-      </section>
+    <!-- Gestionnaire de produits (modale) -->
+    <GestionProduits
+      v-if="gestionOuvert"
+      :catalogue="catalogue"
+      :perso="produitsPerso"
+      :sauver="sauverProduit"
+      :supprimer="supprimerProduit"
+      :table-absente="produitsTableAbsente"
+      @close="gestionOuvert = false"
+      @selectionner="appliquerProduit" />
 
-      <!-- Paramètres FIXES de l'IF (modifiable une fois) -->
+    <!-- État vide : aucun produit sélectionné -->
+    <div v-if="!d.produit" class="empty-state noprint">
+      <div class="es-ico">⌄</div>
+      <p class="es-title">Sélectionnez un produit dans la liste déroulante ci-dessus</p>
+      <p class="es-sub">La liste reprend les produits enregistrés dans l'application (Référentiels). Les étapes de fabrication se chargent selon la gamme du produit ; vous n'avez plus qu'à saisir les valeurs réelles du lot, puis imprimer. Un produit manquant s'ajoute dans les Référentiels de l'application.</p>
+      <button class="btn ghost sm" style="margin-top:14px" @click="gestionOuvert = true">⚙ Compléter les données IF (AMM, signataires, formule)</button>
+    </div>
+
+    <!-- Barre d'outils compacte : vues + fractions + réglages (écran uniquement) -->
+    <div v-if="d.produit" class="noprint dl-toolbar">
+      <div class="tb-tabs">
+        <button class="vt" :class="{ on: vue === 'form' }" @click="vue = 'form'">✎ Saisie du dossier</button>
+        <button class="vt" :class="{ on: vue === 'doc' }" @click="vue = 'doc'">🖨 Dossier imprimable</button>
+        <button class="vt build" @click="constructeurOuvert = true" title="Composer le formulaire de ce produit">✦ Constructeur</button>
+        <button v-if="modeleIntegre" class="vt" @click="chargerModeleIntegre" title="Recharger le formulaire modèle livré avec ce produit">↺ Modèle intégré</button>
+      </div>
+      <div v-if="etapesProduit.length" class="tb-frac">
+        <span class="tb-frac-l">Fractions :</span>
+        <span v-for="e in etapesProduit" :key="e.k" class="fchip">{{ e.nom }}
+          <span class="fstep">
+            <button type="button" class="fb" :disabled="(d.fractions[e.k] || 1) <= 1" @click="majFractions(e.k, (d.fractions[e.k] || 1) - 1)">−</button>
+            <span class="fn">{{ d.fractions[e.k] || 1 }}</span>
+            <button type="button" class="fb" @click="majFractions(e.k, (d.fractions[e.k] || 1) + 1)">+</button>
+          </span>
+        </span>
+      </div>
+      <span class="tb-grow"></span>
+      <label class="tb-statut">Statut
+        <select v-model="d.statut"><option>Brouillon</option><option>En cours</option><option>Terminé</option><option>Libéré</option><option>Refusé</option></select>
+      </label>
+      <button class="bsm" @click="paramsOuverts = !paramsOuverts">{{ paramsOuverts ? '✕ Paramètres IF' : '⚙ Paramètres IF' }}</button>
+      <button v-if="dossierId" class="bsm danger" @click="supprimer">Supprimer</button>
+      <span class="vt-note">« Imprimer » génère la vue active.</span>
+    </div>
+
+    <!-- Paramètres FIXES de l'IF (modifiable une fois) -->
       <section v-if="paramsOuverts && d.produit" class="card params">
         <h3>En-tête IF</h3>
         <div class="grid3">
@@ -533,35 +555,6 @@ onMounted(() => { lireLocal(); chargerProduitsApp(); chargerProduits(); charger(
           </div>
         </div>
       </section>
-    </div>
-
-    <!-- Gestionnaire de produits (modale) -->
-    <GestionProduits
-      v-if="gestionOuvert"
-      :catalogue="catalogue"
-      :perso="produitsPerso"
-      :sauver="sauverProduit"
-      :supprimer="supprimerProduit"
-      :table-absente="produitsTableAbsente"
-      @close="gestionOuvert = false"
-      @selectionner="appliquerProduit" />
-
-    <!-- État vide : aucun produit sélectionné -->
-    <div v-if="!d.produit" class="empty-state noprint">
-      <div class="es-ico">⌄</div>
-      <p class="es-title">Sélectionnez un produit dans la liste déroulante ci-dessus</p>
-      <p class="es-sub">La liste reprend les produits enregistrés dans l'application (Référentiels). Les étapes de fabrication se chargent selon la gamme du produit ; vous n'avez plus qu'à saisir les valeurs réelles du lot, puis imprimer. Un produit manquant s'ajoute dans les Référentiels de l'application.</p>
-      <button class="btn ghost sm" style="margin-top:14px" @click="gestionOuvert = true">⚙ Compléter les données IF (AMM, signataires, formule)</button>
-    </div>
-
-    <!-- Bascule de vue (écran uniquement) -->
-    <div v-if="d.produit" class="noprint vtoggle">
-      <button class="vt" :class="{ on: vue === 'form' }" @click="vue = 'form'">✎ Saisie du dossier</button>
-      <button class="vt" :class="{ on: vue === 'doc' }" @click="vue = 'doc'">🖨 Dossier imprimable</button>
-      <button class="vt build" @click="constructeurOuvert = true" title="Composer le formulaire de ce produit">✦ Constructeur</button>
-      <button v-if="modeleIntegre" class="vt" @click="chargerModeleIntegre" title="Recharger le formulaire modèle livré avec ce produit (ex. Pesée ROSUSTINE)">↺ Modèle intégré</button>
-      <span class="vt-note">« Imprimer » génère la vue active.</span>
-    </div>
 
     <!-- Vue 1 : formulaire configurable du produit -->
     <FormulaireDynamique v-if="d.produit && vue === 'form'" />
@@ -752,4 +745,24 @@ onMounted(() => { lireLocal(); chargerProduitsApp(); chargerProduits(); charger(
 .btn.danger { color: #be123c; border-color: #fecaca; }
 /* Les styles du document IF (.if-sheet, tables, .cell, pied…) sont globaux dans App.vue. */
 @media (max-width: 640px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+/* Barre d'outils compacte (affichage optimisé) */
+.dl-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;margin:10px 0}
+.tb-tabs{display:flex;gap:4px;background:#f1f5f9;border-radius:9px;padding:3px}
+.dl-toolbar .vt{font-size:13px;font-weight:650;border:none;background:none;color:#64748b;border-radius:7px;padding:7px 12px;cursor:pointer}
+.dl-toolbar .vt.on{background:#fff;color:#0891b2;box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:750}
+.dl-toolbar .vt.build{color:#7c3aed}
+.tb-frac{display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-left:1px solid #e2e8f0;padding-left:12px}
+.tb-frac-l{font-size:12px;font-weight:700;color:#475569}
+.fchip{display:inline-flex;align-items:center;gap:6px;background:#f8fafc;border:1px solid #e9edf3;border-radius:8px;padding:3px 6px 3px 10px;font-size:12px;font-weight:600;color:#334155}
+.fstep{display:inline-flex;align-items:center;gap:3px}
+.fb{width:20px;height:20px;border:1px solid #d7dce4;background:#fff;border-radius:5px;color:#475569;font-weight:700;font-size:13px;line-height:1;cursor:pointer}
+.fb:disabled{opacity:.4;cursor:default}
+.fn{font-weight:800;color:#0f172a;min-width:14px;text-align:center}
+.tb-grow{flex:1}
+.tb-statut{font-size:12px;font-weight:700;color:#64748b;display:inline-flex;align-items:center;gap:6px}
+.tb-statut select{border:1px solid #d7dce4;border-radius:7px;padding:5px 8px;font-size:12.5px}
+.dl-toolbar .bsm{font-size:12px;font-weight:600;border:1px solid #d7dce4;background:#fff;color:#475569;border-radius:7px;padding:6px 11px;cursor:pointer}
+.dl-toolbar .bsm.danger{color:#dc2626;border-color:#fecaca}
+.dl-toolbar .vt-note{font-size:11px;color:#94a3b8}
 </style>
