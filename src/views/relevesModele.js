@@ -46,9 +46,12 @@ export function consigneTxt(p) {
 
 // Matières de la formule, groupées par phase d'introduction.
 //  detail=false -> { phase: [désignation] } ; detail=true -> { phase: [{c,de,qt}] }
+// L'étape d'introduction « mélange final » (lubrification) fait partie de la
+// phase Tamisage & Mélange : on y route ses matières extragranulaires.
+const INTRO_MAP = { melange_final: 'tamisage_melange' }
 export function matieresParPhase(fiche, detail) {
   const m = {}
-  const add = (phase, x) => { const de = String((x && x.de) || '').trim(); if (!de) return; (m[phase] = m[phase] || []).push(detail ? { c: x.c || '', de, qt: x.qt || '' } : de) }
+  const add = (phase, x) => { const de = String((x && x.de) || '').trim(); if (!de) return; const ph = INTRO_MAP[phase] || phase; (m[ph] = m[ph] || []).push(detail ? { c: x.c || '', de, qt: x.qt || '' } : de) }
   for (const x of (fiche && fiche.formule || [])) { if (x && x.c === '/') continue; add((x && x.etape) || 'granulation_sechage', x) }
   for (const x of (fiche && fiche.formuleP || [])) { if (x && x.c === '/') continue; add((x && x.etape) || 'pelliculage', x) }
   if (!detail) for (const k in m) m[k] = [...new Set(m[k])]
@@ -126,5 +129,78 @@ export const TEMPLATES = {
       { nom: 'Vitesse calibreur', unite: 'RPM', min: 600, max: 1000, consigne: '800 ± 200' },
       { nom: 'Quantité retenue sur le tamis', unite: 'g', consigne: 'À noter' },
       { nom: 'Durée de calibrage', unite: 'min', min: 20, max: 30, consigne: '20 – 30' }] },
+  ],
+
+  // ---- Tamisage & Mélange final (pages 57-68) ----
+  tamisage_melange: [
+    { nom: 'Conditions environnementales (avant démarrage)', code: '3', type: 'ponctuel', visas: OP_SUP, params: [
+      { nom: 'Heure de relevé', heure: true, consigne: 'À noter' },
+      { nom: 'Température', unite: '°C', min: 15, max: 25, consigne: '15 – 25' },
+      { nom: 'Humidité relative', unite: '%', max: 60, consigne: '≤ 60' },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1, consigne: '≥ 1' }] },
+    { nom: 'Réception des matières (extragranulaires)', code: '10', type: 'checklist', visas: OP_SUP, source: 'formule', phase: 'tamisage_melange',
+      col: 'Matières du mélange final (depuis la formule — étape « mélange final »)', items: [] },
+    { nom: 'Mélange (dilution)', code: '12', type: 'ponctuel', visas: OP_SUP, note: 'Matières : granulé calibré + HPMC K 100 SR F2 (fractionner sur les 2 côtés du mélangeur en V).', params: [
+      { nom: 'Vitesse du mélangeur', unite: 'rpm', consigne: '8' },
+      { nom: 'Durée du mélange', unite: 'min', consigne: '26' },
+      { nom: 'Début du mélange', heure: true, consigne: 'À noter' },
+      { nom: 'Fin du mélange', heure: true, consigne: 'À noter' }] },
+    { nom: 'Tamisage du lubrifiant', code: '12.1', type: 'ponctuel', visas: OP_SUP, note: 'Tamisage manuel du stéarate de magnésium MF-3-V (après ajout d\'une pelle du mélange de dilution).', params: [
+      { nom: 'Ouverture de maille du tamis', unite: 'mm', consigne: '0,8' },
+      { nom: 'Quantité retenue sur le tamis', unite: 'g', consigne: 'À noter' },
+      { nom: 'Durée du tamisage', unite: 'min', min: 10, max: 20, consigne: '10 – 20' },
+      { nom: 'Heure de début', heure: true, consigne: 'À noter' },
+      { nom: 'Heure de fin', heure: true, consigne: 'À noter' }] },
+    { nom: 'Mélange final (lubrification)', code: '12.2', type: 'ponctuel', visas: OP_SUP, note: 'Mélange de dilution + stéarate de magnésium MF-3-V tamisé.', params: [
+      { nom: 'Vitesse du mélangeur', unite: 'rpm', consigne: '8' },
+      { nom: 'Durée du mélange', unite: 'min', consigne: '9' },
+      { nom: 'Début du mélange', heure: true, consigne: 'À noter' },
+      { nom: 'Fin du mélange', heure: true, consigne: 'À noter' }] },
+    { nom: 'Conditions au cours du process', code: '9', type: 'periodique', intervalle: 30, params: [
+      { nom: 'Température', unite: '°C', min: 15, max: 25 },
+      { nom: 'Humidité relative', unite: '%', max: 60 },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1 }] },
+    { nom: 'IPC — fin de mélange', code: 'IPC', type: 'ponctuel', params: [
+      { nom: 'Humidité résiduelle (mélange final)', unite: '%', min: 2, max: 3.5, consigne: '2,0 – 3,5' },
+      { nom: 'Densité tassée', unite: '', consigne: 'À noter' },
+      { nom: 'Granulométrie', unite: '', consigne: 'À noter' }] },
+  ],
+
+  // ---- Compression (pages 74-95) ----
+  compression: [
+    { nom: 'Conditions environnementales (avant démarrage)', code: '3', type: 'ponctuel', visas: OP_SUP, params: [
+      { nom: 'Heure de relevé', heure: true, consigne: 'À noter' },
+      { nom: 'Température', unite: '°C', min: 15, max: 25, consigne: '15 – 25' },
+      { nom: 'Humidité relative', unite: '%', max: 60, consigne: '≤ 60' },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1, consigne: '≥ 1' }] },
+    { nom: 'Paramètres physiques du comprimé', code: 'b', type: 'ponctuel', note: 'Comprimé oblong, sécable, gravé « DIA 60 » sur les 2 faces, blanc.', params: [
+      { nom: 'Masse cible du comprimé', unite: 'mg', consigne: '320' },
+      { nom: 'Dureté moyenne', unite: 'N', min: 60, max: 120, consigne: '60 – 120' },
+      { nom: 'Épaisseur', unite: 'mm', min: 3, max: 5, consigne: '3,0 – 5,0 (cible 4,0)' },
+      { nom: 'Longueur', unite: 'mm', consigne: '15' },
+      { nom: 'Largeur', unite: 'mm', consigne: '7' },
+      { nom: 'Friabilité', unite: '%', max: 1, consigne: '< 1 (pas de comprimés cassés)' }] },
+    { nom: 'Paramètres de compression', code: 'c', type: 'ponctuel', visas: OP_SUP, params: [
+      { nom: 'Force de compression', unite: 'kN', min: 18, max: 28, consigne: '18 – 28' },
+      { nom: 'Force de pré-compression', unite: 'kN', min: 1.5, max: 2.5, consigne: '1,5 – 2,5' },
+      { nom: 'Vitesse fill-o-matic', unite: 'rpm', consigne: '35' },
+      { nom: 'Hauteur tranche de compression', unite: 'mm', min: 1, max: 2, consigne: '1 – 2' },
+      { nom: 'Hauteur tranche de pré-compression', unite: 'mm', min: 2, max: 3, consigne: '2 – 3' },
+      { nom: 'Volume de remplissage', unite: 'mm', min: 5, max: 7, consigne: '5 – 7' },
+      { nom: 'Cadence', unite: '×1000 cps/h', consigne: '60' },
+      { nom: 'S-rel', unite: '%', max: 10, consigne: '< 10' }] },
+    { nom: 'Contrôle des comprimés au lancement', code: 'd', type: 'checklist', visas: OP_SUP, col: 'Contrôle à réaliser', items: [
+      'Aspect (21 comprimés)', 'Épaisseur Min–Max (21 comprimés)', 'Masse moyenne (20 comprimés)',
+      'Uniformité de masse (20 comprimés)', 'Dureté (21 comprimés)', 'Friabilité (21 comprimés)',
+      'Montage et intégrité des poinçons'] },
+    { nom: 'Conditions au cours du process', code: 'env', type: 'periodique', intervalle: 30, params: [
+      { nom: 'Température', unite: '°C', min: 15, max: 25 },
+      { nom: 'Humidité relative', unite: '%', max: 60 },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1 }] },
+    { nom: 'IPC — en cours de compression (toutes les 15 min)', code: '14', type: 'periodique', intervalle: 15, note: 'Friabilité à contrôler toutes les 2 h (< 1 %, pas de comprimés cassés).', params: [
+      { nom: 'Masse moyenne (20 cp)', unite: 'mg', consigne: '320' },
+      { nom: 'Aspect', unite: '', bool: true, consigne: 'Conforme' },
+      { nom: 'Dureté', unite: 'N', min: 60, max: 120 },
+      { nom: 'Épaisseur', unite: 'mm', min: 3, max: 5 }] },
   ],
 }
