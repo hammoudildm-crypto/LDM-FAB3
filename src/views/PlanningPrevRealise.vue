@@ -125,7 +125,7 @@ const lotsSemaine = computed(() => {
   // lots présents dans la référence de la semaine
   for (const r of refSemaine.value) if (r.ordre_id) ids.add(r.ordre_id)
   return [...ids].map(id => lotById.value[id]).filter(Boolean)
-    .sort((a, b) => (a.numero_lot || '').localeCompare(b.numero_lot || ''))
+    .sort((a, b) => String(a.numero_lot || '').localeCompare(String(b.numero_lot || '')))
 })
 
 /* ---------- Référence de la semaine courante ---------- */
@@ -137,7 +137,7 @@ const aReference = computed(() => refSemaine.value.length > 0)
 
 /* ---------- Route (phases) d'un lot ---------- */
 function routeGamme(lot) {
-  const g = (lot.produits && lot.produits.gamme || '').toLowerCase()
+  const g = String((lot.produits && lot.produits.gamme) || '').toLowerCase()
   const base = ['Pesée', 'Granulation et Séchage', 'Mélange']
   const mid = /g[ée]lule/.test(g) ? ['Remplissage Gélules'] : ['Compression', 'Pelliculage']
   return [...base, ...mid, 'Conditionnement']
