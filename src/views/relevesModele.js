@@ -204,3 +204,44 @@ export const TEMPLATES = {
       { nom: 'Épaisseur', unite: 'mm', min: 3, max: 5 }] },
   ],
 }
+
+// ---- Paramètres / tests personnalisés (table releves_parametres) ----
+function persoToParam(p) {
+  const o = { nom: p.parametre, unite: p.unite || '', perso: true }
+  const t = p.type_consigne
+  if (t === 'plage') { if (p.vmin != null) o.min = Number(p.vmin); if (p.vmax != null) o.max = Number(p.vmax); o.consigne = p.consigne_txt || (fmt(p.vmin) + ' – ' + fmt(p.vmax)) }
+  else if (t === 'max') { if (p.vmax != null) o.max = Number(p.vmax); o.consigne = p.consigne_txt || ('≤ ' + fmt(p.vmax)) }
+  else if (t === 'min') { if (p.vmin != null) o.min = Number(p.vmin); o.consigne = p.consigne_txt || ('≥ ' + fmt(p.vmin)) }
+  else if (t === 'bool') { o.bool = true; o.consigne = p.consigne_txt || 'Oui' }
+  else if (t === 'eq') { o.eq = p.valeur_txt || ''; o.consigne = p.consigne_txt || (p.valeur_txt || '') }
+  else { o.consigne = p.consigne_txt || (p.cible != null ? fmt(p.cible) : 'À noter') }
+  return o
+}
+// Fusionne le modèle intégré d'une phase avec les paramètres perso (ajoutés à une
+// étape existante, ou regroupés dans une nouvelle étape).
+export function fusionnerPhase(phaseKey, perso) {
+  const base = TEMPLATES[phaseKey] ? JSON.parse(JSON.stringify(TEMPLATES[phaseKey])) : []
+  const list = (perso || []).filter(p => p.phase === phaseKey && p.actif !== false).slice().sort((a, b) => (a.ordre || 0) - (b.ordre || 0))
+  if (!list.length) return base
+  const byEtape = {}
+  for (const p of list) { (byEtape[p.etape] = byEtape[p.etape] || []).push(p) }
+  for (const e of base) {
+    const g = byEtape[e.nom]
+    if (g && (e.type === 'ponctuel' || e.type === 'periodique')) { e.params = (e.params || []).concat(g.map(persoToParam)); delete byEtape[e.nom] }
+  }
+  for (const nom in byEtape) {
+    const g = byEtape[nom], per = g.find(x => x.periodique)
+    base.push(per
+      ? { nom, type: 'periodique', intervalle: per.intervalle || 30, perso: true, params: g.map(persoToParam) }
+      : { nom, type: 'ponctuel', perso: true, params: g.map(persoToParam) })
+  }
+  return base
+}
+// Liste des phases (clé + nom) pour l'éditeur de paramètres perso.
+export const PHASES_LISTE = PHASE_DEF.filter(d => d.k !== 'conditionnement').map(d => ({ k: d.k, nom: d.nom }))
+// Noms des étapes « intégrées » d'une phase auxquelles on peut rattacher un test.
+export function etapesIntegrees(phaseKey) {
+  return (TEMPLATES[phaseKey] || []).filter(e => e.type === 'ponctuel' || e.type === 'periodique').map(e => e.nom)
+}
+// Libellé de fréquence lisible (120 min -> « toutes les 2 h »).
+export function freqLabel(m) { return 'toutes les ' + (m % 60 === 0 ? (m / 60 + ' h') : (m + ' min')) }

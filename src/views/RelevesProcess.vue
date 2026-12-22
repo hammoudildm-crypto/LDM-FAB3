@@ -2,7 +2,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
-import { TEMPLATES, PHASE_REF, slug, resoudreGamme, fmt, consigneTxt, matieresParPhase as matieresFormule } from './relevesModele.js'
+import { TEMPLATES, PHASE_REF, slug, resoudreGamme, fmt, consigneTxt, matieresParPhase as matieresFormule, fusionnerPhase, freqLabel } from './relevesModele.js'
 
 // ===================================================================
 //  Relevé des paramètres en cours de process — type dossier de lot
@@ -23,10 +23,12 @@ const chargement = ref(false)
 const msg = ref('')
 const msgErr = ref(false)
 
-const modeleA = computed(() => TEMPLATES[phaseActive.value] || [])
+const persoParams = ref([])
+function modeleDe(k) { return fusionnerPhase(k, persoParams.value) }
+const modeleA = computed(() => modeleDe(phaseActive.value))
 const etatA = computed(() => etatParPhase[phaseActive.value] || [])
 const refA = computed(() => PHASE_REF[phaseActive.value] || '')
-function aTemplate(k) { return !!TEMPLATES[k] }
+function aTemplate(k) { return modeleDe(k).length > 0 }
 
 // ---- nomenclature : matières issues de la formule du produit, par phase ----
 const produitFormule = ref({ formule: [], formuleP: [] })
@@ -57,7 +59,7 @@ function etatVideFor(modele) {
 }
 function initEtats() {
   for (const k of Object.keys(etatParPhase)) delete etatParPhase[k]
-  for (const e of phasesGamme.value) if (TEMPLATES[e.k]) etatParPhase[e.k] = etatVideFor(TEMPLATES[e.k])
+  for (const e of phasesGamme.value) { const mod = modeleDe(e.k); if (mod.length) etatParPhase[e.k] = etatVideFor(mod) }
 }
 
 // ---- utilitaires ----
@@ -109,7 +111,7 @@ function bilan(ei) {
 }
 // la phase contient-elle au moins une valeur saisie ?
 function phaseRemplie(k) {
-  const st = etatParPhase[k], mod = TEMPLATES[k]; if (!st || !mod) return false
+  const st = etatParPhase[k], mod = modeleDe(k); if (!st || !mod.length) return false
   const plein = v => v != null && v !== ''
   return mod.some((e, ei) => {
     const s = st[ei]; if (!s) return false
@@ -125,9 +127,13 @@ async function fetchAllPaged(make) {
   for (;;) { const r = await make().range(from, from + step - 1); if (r.error || !r.data?.length) break; out = out.concat(r.data); if (r.data.length < step) break; from += step }
   return out
 }
+async function chargerPerso() {
+  try { const r = await supabase.from('releves_parametres').select('*'); if (!r.error && Array.isArray(r.data)) persoParams.value = r.data } catch (e) { /* table absente */ }
+}
 onMounted(async () => {
   produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, gamme').order('code_pf'))
   await chargerRef()
+  await chargerPerso()
 })
 
 async function chargerProduit() {
@@ -137,7 +143,7 @@ async function chargerProduit() {
   produitFormule.value = { formule: fiche.formule || [], formuleP: fiche.formuleP || [] }
   phasesGamme.value = resoudreGamme(p && p.gamme, fiche.gamme)
   initEtats()
-  const withT = phasesGamme.value.find(e => TEMPLATES[e.k])
+  const withT = phasesGamme.value.find(e => aTemplate(e.k))
   phaseActive.value = (withT || phasesGamme.value[0] || {}).k || ''
   if (!produitSel.value) return
   const r = await supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication').eq('produit_id', Number(produitSel.value)).order('date_fin_fabrication', { ascending: false })
@@ -175,7 +181,7 @@ async function chargerLot() {
   chargement.value = false
   const data = r.data || []
   const dt = data.find(x => x.date_etape)?.date_etape; if (dt) dateJour.value = dt
-  for (const e of phasesGamme.value) { const mod = TEMPLATES[e.k]; if (!mod) continue; fillEtat(mod, etatParPhase[e.k], data.filter(x => x.phase === e.k)) }
+  for (const e of phasesGamme.value) { const mod = modeleDe(e.k); if (!mod.length) continue; fillEtat(mod, etatParPhase[e.k], data.filter(x => x.phase === e.k)) }
 }
 
 // construit les lignes d'une phase pour l'insert
@@ -201,12 +207,12 @@ async function enregistrer() {
   chargement.value = true; msg.value = ''
   const base0 = { of_id: of.id, numero_lot: of.numero_lot, produit_id: Number(produitSel.value) || null, date_etape: dateJour.value }
   const rows = []
-  for (const e of phasesGamme.value) { const mod = TEMPLATES[e.k]; if (!mod) continue; buildRows(mod, etatParPhase[e.k], { ...base0, phase: e.k }, rows) }
+  for (const e of phasesGamme.value) { const mod = modeleDe(e.k); if (!mod.length) continue; buildRows(mod, etatParPhase[e.k], { ...base0, phase: e.k }, rows) }
   const del = await supabase.from('releves_process').delete().eq('of_id', of.id)
   if (del.error) { chargement.value = false; msg.value = 'Erreur : ' + del.error.message; msgErr.value = true; return }
   if (rows.length) { const ins = await supabase.from('releves_process').insert(rows); if (ins.error) { chargement.value = false; msg.value = 'Erreur : ' + ins.error.message; msgErr.value = true; return } }
   chargement.value = false; msgErr.value = false
-  msg.value = 'Enregistré : ' + (of.numero_lot || ('OF ' + of.id)) + ' · ' + rows.filter(r => !r.parametre.startsWith('__')).length + ' valeur(s) sur ' + phasesGamme.value.filter(e => TEMPLATES[e.k]).length + ' phase(s).'
+  msg.value = 'Enregistré : ' + (of.numero_lot || ('OF ' + of.id)) + ' · ' + rows.filter(r => !r.parametre.startsWith('__')).length + ' valeur(s) sur ' + phasesGamme.value.filter(e => aTemplate(e.k)).length + ' phase(s).'
 }
 </script>
 
@@ -264,7 +270,7 @@ async function enregistrer() {
           <div class="ct">
             <span class="code" v-if="e.code">{{ e.code }}</span>
             {{ e.nom }}
-            <span class="badge" :class="e.type">{{ e.type === 'periodique' ? 'Relevés chaque ' + e.intervalle + ' min' : e.type === 'checklist' ? 'Checklist' : 'Valeurs ponctuelles' }}</span>
+            <span class="badge" :class="e.type">{{ e.type === 'periodique' ? 'Relevés ' + freqLabel(e.intervalle) : e.type === 'checklist' ? 'Checklist' : 'Valeurs ponctuelles' }}</span>
             <span v-if="e.optionnel" class="badge opt">Si nécessaire</span>
             <span v-if="bilan(ei).tot" class="bilan" :class="{ bad: bilan(ei).nc }">{{ bilan(ei).nc ? bilan(ei).nc + ' non conforme(s)' : 'Conforme' }}</span>
           </div>

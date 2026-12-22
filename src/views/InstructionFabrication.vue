@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { supabase } from '../supabase'
 import PageHeader from '../components/PageHeader.vue'
-import { TEMPLATES, PHASE_REF, slug, resoudreGamme, consigneTxt, matieresParPhase as matieresFormule } from './relevesModele.js'
+import { TEMPLATES, PHASE_REF, slug, resoudreGamme, consigneTxt, matieresParPhase as matieresFormule, fusionnerPhase, freqLabel } from './relevesModele.js'
 
 // ===================================================================
 //  Instruction de Fabrication — document maître (lecture seule)
@@ -17,10 +17,12 @@ const refParNom = ref({})
 const phasesGamme = ref([])
 const phaseActive = ref('')
 
-const modeleA = computed(() => TEMPLATES[phaseActive.value] || [])
+const persoParams = ref([])
+function modeleDe(k) { return fusionnerPhase(k, persoParams.value) }
+const modeleA = computed(() => modeleDe(phaseActive.value))
 const refA = computed(() => PHASE_REF[phaseActive.value] || '')
 const matDetail = computed(() => matieresFormule(fiche.value, true))
-function aTemplate(k) { return !!TEMPLATES[k] }
+function aTemplate(k) { return modeleDe(k).length > 0 }
 function itemsOf(e) { return e.source === 'formule' ? (matDetail.value[e.phase] || []) : (e.items || []) }
 function visa(e, i) { return (e.visas && e.visas[i]) || (i === 0 ? 'Fait par' : 'Vérifié par') }
 
@@ -45,6 +47,7 @@ async function chargerRef() {
 onMounted(async () => {
   produits.value = await fetchAllPaged(() => supabase.from('produits').select('id, code_pf, designation, forme, gamme').order('code_pf'))
   await chargerRef()
+  try { const r = await supabase.from('releves_parametres').select('*'); if (!r.error && Array.isArray(r.data)) persoParams.value = r.data } catch (e) { /* table absente */ }
 })
 
 async function chargerProduit() {
@@ -52,7 +55,7 @@ async function chargerProduit() {
   const p = produitRow.value
   fiche.value = refParNom.value[slug(p.designation || '')] || {}
   phasesGamme.value = resoudreGamme(p.gamme, fiche.value.gamme)
-  const withT = phasesGamme.value.find(e => TEMPLATES[e.k])
+  const withT = phasesGamme.value.find(e => aTemplate(e.k))
   phaseActive.value = (withT || phasesGamme.value[0] || {}).k || ''
   if (!produitSel.value) return
   const r = await supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication').eq('produit_id', Number(produitSel.value)).order('date_fin_fabrication', { ascending: false })
@@ -124,7 +127,7 @@ function imprimer() { window.print() }
             <span class="code" v-if="e.code">{{ e.code }}</span>{{ e.nom }}
             <span class="badge" :class="e.type">{{ e.source === 'formule' ? 'Nomenclature' : 'Consignes' }}</span>
             <span v-if="e.optionnel" class="badge opt">Si nécessaire</span>
-            <span v-if="e.type === 'periodique'" class="perio">Relevé toutes les {{ e.intervalle }} min</span>
+            <span v-if="e.type === 'periodique'" class="perio">Relevé {{ freqLabel(e.intervalle) }}</span>
           </div>
           <p v-if="e.note" class="note">{{ e.note }}</p>
 
