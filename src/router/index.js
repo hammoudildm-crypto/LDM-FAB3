@@ -34,6 +34,7 @@ const routes = [
   { path: '/pqr-tableau', name: 'pqr-tableau', component: () => import('../views/PqrDashboard.vue') },
   { path: '/pqr-validation', name: 'pqr-validation', component: () => import('../views/PqrValidation.vue') },
   { path: '/parametres-process', name: 'parametres-process', component: () => import('../views/ParametresProcess.vue') },
+  { path: '/releves-process', name: 'releves-process', component: () => import('../views/RelevesProcess.vue') },
   { path: '/formations', name: 'formations', component: () => import('../views/FormationReferentiel.vue') },
   { path: '/formations-enreg', name: 'formations-enreg', component: () => import('../views/FormationEnregistrements.vue') },
   { path: '/formations-matrice', name: 'formations-matrice', component: () => import('../views/FormationMatrice.vue') },
