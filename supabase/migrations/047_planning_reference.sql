@@ -34,6 +34,13 @@ create index if not exists planning_reference_sem
 
 alter table public.planning_reference enable row level security;
 
+-- Policies créées de façon idempotente : relancer la migration ne lève plus
+-- d'erreur "policy already exists" (42710).
+drop policy if exists "sel" on public.planning_reference;
+drop policy if exists "ins" on public.planning_reference;
+drop policy if exists "upd" on public.planning_reference;
+drop policy if exists "del" on public.planning_reference;
+
 create policy "sel" on public.planning_reference for select to authenticated using (true);
 create policy "ins" on public.planning_reference for insert to authenticated with check (true);
 create policy "upd" on public.planning_reference for update to authenticated using (true);
