@@ -415,7 +415,7 @@ async function enregistrerJour() {
   for (const pk of aEnreg) {
     const p = jour[pk]
     const payload = {
-      equipement_id: equipId.value, produit_id: p.produitId, date: dateSel.value, poste: pk,
+      equipement_id: equipId.value, produit_id: p.produitId, date: dateSel.value, poste: pk, actif: true,
       temps_ouverture_min: Number(p.temps_ouverture_min) || 0,
       production_realisee: Number(p.production_realisee) || 0,
       rebuts: Number(p.rebuts) || 0, commentaire: p.commentaire || null
@@ -428,7 +428,10 @@ async function enregistrerJour() {
       if (!colVdl.value && (m[0] === 'arret_vdlg_min' || m[0] === 'arret_vdlp_min')) continue
       payload[m[0]] = Number(p[m[0]]) || 0
     }
-    const { data: exist } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', pk).eq('actif', true).limit(1)
+    // On réutilise la ligne existante (active OU désactivée) : la contrainte
+    // unique (équipement, date, poste) ignore `actif`, donc insérer par-dessus
+    // une saisie supprimée lèverait un doublon. On met à jour et on réactive.
+    const { data: exist } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', pk).limit(1)
     const r = (exist && exist.length) ? await supabase.from('trs_postes').update(payload).eq('id', exist[0].id) : await supabase.from('trs_postes').insert(payload)
     if (r.error) { msg.value = 'Poste ' + pk + ' : ' + r.error.message; return }
     n++
@@ -446,7 +449,7 @@ async function enregistrer() {
   if (!cadenceObj.value) { msg.value = "Ce produit sur cet équipement n'a pas de mode/cadence défini — renseigne-le dans Référentiels › Cadences."; return }
   if ((cadenceMode.value === 'debit' || cadenceMode.value === 'temps') && !cadence.value) { msg.value = "Renseigner la cadence dans Référentiels › Cadences."; return }
   const payload = {
-    equipement_id: equipId.value, produit_id: produitId.value, date: dateSel.value, poste: Number(poste.value),
+    equipement_id: equipId.value, produit_id: produitId.value, date: dateSel.value, poste: Number(poste.value), actif: true,
     temps_ouverture_min: Number(form.temps_ouverture_min) || 0,
     production_realisee: Number(form.production_realisee) || 0,
     rebuts: Number(form.rebuts) || 0, commentaire: form.commentaire || null
@@ -461,8 +464,10 @@ async function enregistrer() {
     if (!colVdl.value && (m[0] === 'arret_vdlg_min' || m[0] === 'arret_vdlp_min')) continue
     payload[m[0]] = Number(form[m[0]]) || 0
   }
-  // Anti-doublon : une seule saisie active par (équipement, date, poste) — on met à jour l'existante, sinon on insère.
-  const { data: exist, error: eErr } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', Number(poste.value)).eq('actif', true).limit(1)
+  // Anti-doublon : la contrainte unique (équipement, date, poste) ignore `actif`.
+  // On cherche donc la ligne existante active OU désactivée, puis on la met à
+  // jour et on la réactive (payload.actif = true) — sinon on insère.
+  const { data: exist, error: eErr } = await supabase.from('trs_postes').select('id').eq('equipement_id', equipId.value).eq('date', dateSel.value).eq('poste', Number(poste.value)).limit(1)
   if (eErr) { msg.value = eErr.message; return }
   const r = (exist && exist.length) ? await supabase.from('trs_postes').update(payload).eq('id', exist[0].id) : await supabase.from('trs_postes').insert(payload)
   if (r.error) { msg.value = r.error.message; return }
