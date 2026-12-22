@@ -1,0 +1,47 @@
+name: Sync Pesée → LDM-PESEE
+
+# Garde l'appli séparée "Pesée — Calcul API / Excipient" (dépôt LDM-PESEE)
+# synchronisée avec ProdTrack : dès que le composant du calcul de pesée change
+# ici, il est recopié à l'identique dans LDM-PESEE, qui se redéploie tout seul.
+#
+# Pré-requis (à faire UNE fois) : créer un secret de dépôt nommé PESEE_SYNC_TOKEN
+# contenant un jeton GitHub (fine-grained) avec accès "Contents: Read and write"
+# sur le dépôt hammoudildm-crypto/LDM-PESEE.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/views/CalculPesee.vue'
+  workflow_dispatch: {}   # permet aussi un lancement manuel depuis l'onglet Actions
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer ProdTrack (source)
+        uses: actions/checkout@v4
+
+      - name: Récupérer LDM-PESEE (cible)
+        uses: actions/checkout@v4
+        with:
+          repository: hammoudildm-crypto/LDM-PESEE
+          token: ${{ secrets.PESEE_SYNC_TOKEN }}
+          path: pesee
+
+      - name: Copier le composant Pesée
+        run: cp src/views/CalculPesee.vue pesee/src/views/CalculPesee.vue
+
+      - name: Commit & push si changement
+        working-directory: pesee
+        run: |
+          git config user.name "pesee-sync-bot"
+          git config user.email "pesee-sync-bot@users.noreply.github.com"
+          if git diff --quiet -- src/views/CalculPesee.vue; then
+            echo "Pesée déjà à jour — rien à synchroniser."
+          else
+            git add src/views/CalculPesee.vue
+            git commit -m "Sync Pesée depuis ProdTrack (${GITHUB_SHA})"
+            git push
+            echo "Pesée synchronisée → LDM-PESEE se redéploie."
+          fi
