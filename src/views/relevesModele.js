@@ -62,6 +62,42 @@ export function matieresParPhase(fiche, detail) {
 //  TEMPLATES : modèle de paramètres par clé de phase.
 // -------------------------------------------------------------------
 export const TEMPLATES = {
+  // ---- Pesée (version allégée — le détail des pesées est dans l'eBMR) ----
+  pesee: [
+    { nom: 'Opérations préliminaires', code: '1', type: 'checklist', visas: OP_SUP,
+      col: 'Vérifications avant démarrage', items: [
+        'Vide de ligne — salle et équipements libérés du produit précédent',
+        'Nettoyage des équipements et locaux (étiquettes « Nettoyé »)',
+        'Documents de l\'instruction de fabrication présents',
+        'Habillage spécifique / réglementaire du personnel',
+        'Absence de plaies ouvertes ou maladies contagieuses chez le personnel',
+        'Vérification journalière des balances',
+        'Intégrité et propreté des contenants des matières premières',
+        'Autorisation AQ de démarrage obtenue'] },
+    { nom: 'Conditions environnementales (avant démarrage)', code: '2', type: 'ponctuel', visas: OP_SUP, params: [
+      { nom: 'N° de salle de pesée', consigne: 'À noter' },
+      { nom: 'Heure de démarrage', heure: true, consigne: 'À noter' },
+      { nom: 'Température', unite: '°C', min: 15, max: 25, consigne: '15 – 25' },
+      { nom: 'Humidité relative', unite: '%', max: 60, consigne: '≤ 60' },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1, consigne: '≥ 1' }] },
+    { nom: 'Équipements & étalonnage des balances', code: '3', type: 'checklist', visas: OP_SUP,
+      col: 'Vérifications des équipements', items: [
+        'Balance de pesée — fonctionnement à vide conforme',
+        'Balance de pesée — statut de qualification conforme',
+        'Étalonnage de la balance effectué le jour même',
+        'Références des balances notées dans le dossier de lot'] },
+    { nom: 'Réception des matières premières', code: '4', type: 'checklist', source: 'formule', phase: 'pesee', visas: OP_SUP,
+      col: 'Matières reçues (depuis la formule du produit) — contenant intègre, étiquette « Accepté »', items: [] },
+    { nom: 'Conditions au cours du process', code: '5', type: 'periodique', intervalle: 30, params: [
+      { nom: 'Température', unite: '°C', min: 15, max: 25 },
+      { nom: 'Humidité relative', unite: '%', max: 60 },
+      { nom: 'Différence de pression', unite: 'mmH₂O', min: 1 }] },
+    { nom: 'Validation de fin de pesée', code: '6', type: 'ponctuel', visas: OP_SUP, params: [
+      { nom: 'Heure de fin de pesée', heure: true, consigne: 'À noter' },
+      { nom: 'Pesée détaillée réalisée dans l\'eBMR / Calcul de pesée', bool: true, consigne: 'Oui' },
+      { nom: 'Bilan massique conforme', bool: true, consigne: 'Oui' }] },
+  ],
+
   granulation_sechage: [
     { nom: 'Mélange à sec — Matières', code: '12.1.1', type: 'checklist', visas: OP_SUP, source: 'formule', phase: 'granulation_sechage',
       col: 'Matières introduites dans le granulateur (depuis la formule du produit)', items: [] },
