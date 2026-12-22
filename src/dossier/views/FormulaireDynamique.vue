@@ -172,7 +172,7 @@ function designer (sec, role) {
           <span v-if="secCtrl(sec)" class="fd-sec-ct">{{ secCtrl(sec) }} contrôle{{ secCtrl(sec) > 1 ? 's' : '' }}</span>
         </div>
 
-        <div class="fd-fields" :class="{ two: sec.cols === 2 }">
+        <div class="fd-fields" :class="{ two: sec.cols !== 1 }">
         <div v-for="ch in sec.champs" :key="ch.id" class="fd-champ" :class="{ tab: ch.type === 'tableau' || ch.type === 'note' || ch.type === 'fichier' || ch.type === 'checklist' }">
           <!-- Note / consignes (lecture seule) -->
           <template v-if="ch.type === 'note'">
@@ -329,7 +329,7 @@ function designer (sec, role) {
 .fd { color: #1b2733; }
 
 /* En-tête compact du dossier */
-.fd-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; background: #fff; border: 1px solid #e6edf3; border-left: 4px solid #0e7490; border-radius: 12px; padding: 9px 14px; margin-bottom: 10px; }
+.fd-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; background: #fff; border: 1px solid #e6edf3; border-left: 4px solid #0e7490; border-radius: 12px; padding: 8px 14px; margin-bottom: 8px; }
 .fd-head-prod { font-size: 15px; font-weight: 800; color: #0f2a37; line-height: 1.2; }
 .fd-head-forme { font-weight: 600; color: #64748b; font-size: 13px; }
 .fd-head-ref { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11.5px; color: #64748b; margin-top: 3px; }
@@ -371,14 +371,14 @@ function designer (sec, role) {
 .hud-bar { height: 100%; background: #fff; transition: width .35s ease; }
 
 /* Section */
-.fd-sec { background: #fff; border: 1px solid #e6edf3; border-radius: 12px; padding: 2px 14px 10px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
-.fd-sec-head { display: flex; align-items: center; gap: 10px; padding: 9px 0 8px; margin-bottom: 4px; border-bottom: 2px solid #ecf1f6; }
+.fd-sec { background: #fff; border: 1px solid #e6edf3; border-radius: 12px; padding: 2px 14px 7px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.fd-sec-head { display: flex; align-items: center; gap: 10px; padding: 6px 0 5px; margin-bottom: 3px; border-bottom: 2px solid #ecf1f6; }
 .fd-sec-no { flex: none; width: 26px; height: 26px; border-radius: 8px; background: #0e7490; color: #fff; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .fd-sec-t { margin: 0; font-size: 13.5px; font-weight: 800; color: #0f2a37; flex: 1; }
 .fd-sec-ct { flex: none; font-size: 10.5px; font-weight: 700; color: #0e7490; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
 
 /* Ligne champ : libellé à gauche, contrôle à droite */
-.fd-champ { display: grid; grid-template-columns: 1fr; gap: 5px; padding: 6px 0; border-bottom: 1px solid #f3f6f9; }
+.fd-champ { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 4px 0; border-bottom: 1px solid #f3f6f9; }
 .fd-champ:last-child { border-bottom: 0; }
 .fd-lbl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fd-lbl-t { font-size: 13px; font-weight: 600; color: #263445; line-height: 1.35; }
@@ -498,7 +498,7 @@ function designer (sec, role) {
    répartissent sur 2 colonnes (libellé au-dessus) ; notes, tableaux et pièces
    jointes restent sur toute la largeur. */
 @media (min-width: 680px) {
-  .fd-fields.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
+  .fd-fields.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; row-gap: 1px; align-items: start; }
   .fd-fields.two .fd-champ.tab { grid-column: 1 / -1; }
   .fd-fields.two .fd-champ:not(.tab) { grid-template-columns: 1fr; align-items: stretch; gap: 6px; }
   .fd-fields.two .fd-champ:not(.tab) .fd-ctrl { justify-content: flex-start; }
