@@ -8,18 +8,38 @@ import PageHeader from '../components/PageHeader.vue'
 //  Phases pilotées par la GAMME du produit (produits.gamme).
 // ===================================================================
 
-// Catalogue officiel des étapes de fabrication (aligné sur dossier/produitsRef.js)
-const ETAPES_FAB = [
-  { k: 'pesee', nom: 'Pesée' },
-  { k: 'granulation_sechage', nom: 'Granulation & Séchage' },
-  { k: 'tamisage_melange', nom: 'Tamisage & Mélange' },
-  { k: 'compression', nom: 'Compression' },
-  { k: 'remplissage_gelules', nom: 'Remplissage des gélules' },
-  { k: 'pelliculage', nom: 'Pelliculage' },
-  { k: 'melange_creme_pommade', nom: 'Mélange crème & pommade' },
+// Catalogue des phases de fabrication. La gamme d'un produit (produits.gamme)
+// peut stocker soit la clé, soit le nom de la phase (selon la fiche) : on
+// reconnaît les deux, accents et granulation/séchage fusionnés compris.
+const PHASE_DEF = [
+  { k: 'pesee', nom: 'Pesée', alias: ['pesee'] },
+  { k: 'granulation_sechage', nom: 'Granulation & Séchage', alias: ['granulation et sechage', 'granulation & sechage', 'granulation sechage', 'granulation', 'sechage'] },
+  { k: 'tamisage_melange', nom: 'Tamisage & Mélange', alias: ['tamisage et melange', 'tamisage & melange', 'tamisage melange', 'melange', 'tamisage'] },
+  { k: 'compression', nom: 'Compression', alias: ['compression'] },
+  { k: 'remplissage_gelules', nom: 'Remplissage des gélules', alias: ['remplissage des gelules', 'remplissage gelules', 'remplissage', 'gelules', 'gelule'] },
+  { k: 'pelliculage', nom: 'Pelliculage', alias: ['pelliculage'] },
+  { k: 'melange_creme_pommade', nom: 'Mélange crème & pommade', alias: ['melange creme pommade', 'melange creme & pommade', 'creme', 'pommade'] },
+  { k: 'conditionnement', nom: 'Conditionnement', alias: ['conditionnement'] },
 ]
 const GAMME_DEFAUT = ['pesee', 'tamisage_melange', 'compression', 'pelliculage']
 const OP_SUP = ['Opérateur', 'Superviseur']
+
+function slug(s) { return String(s).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ') }
+// une entrée de gamme (clé, nom ou objet) -> { k, nom }
+function matchPhase(entry) {
+  const s = slug(typeof entry === 'object' && entry ? (entry.k || entry.key || entry.nom || entry.name || '') : entry)
+  if (!s) return null
+  for (const d of PHASE_DEF) if (d.k === s || d.alias.includes(s)) return { k: d.k, nom: d.nom }
+  return { k: 'autre:' + s, nom: (typeof entry === 'string' ? entry : s) }  // phase hors catalogue : affichée telle quelle
+}
+// gamme (array de clés/noms, string séparée, ou vide) -> [{k, nom}] sans doublon
+function gammeToPhases(g) {
+  let arr = Array.isArray(g) ? g : (typeof g === 'string' && g.trim() ? g.split(/[,;|]/) : [])
+  const seen = new Set(), out = []
+  for (const e of arr) { const d = matchPhase(e); if (d && !seen.has(d.k)) { seen.add(d.k); out.push(d) } }
+  return out
+}
+function resoudreGamme(g) { const ph = gammeToPhases(g); return ph.length ? ph : gammeToPhases(GAMME_DEFAUT) }
 // Référence d'instruction par phase (affichée si présente)
 const PHASE_REF = { granulation_sechage: 'IF PFSER14 · v04 · AQ-SOP-108-02/FRM3' }
 
@@ -109,14 +129,13 @@ const produitSel = ref('')
 const ofs = ref([])
 const ofSel = ref('')
 const dateJour = ref(new Date().toISOString().slice(0, 10))
-const gammeKeys = ref([])
+const phasesGamme = ref([])          // [{ k, nom }] selon la gamme du produit
 const phaseActive = ref('')
-const etatParPhase = reactive({})   // { cléPhase: [ état par étape ] }
+const etatParPhase = reactive({})    // { cléPhase: [ état par étape ] }
 const chargement = ref(false)
 const msg = ref('')
 const msgErr = ref(false)
 
-const phasesGamme = computed(() => ETAPES_FAB.filter(e => gammeKeys.value.includes(e.k)))
 const modeleA = computed(() => TEMPLATES[phaseActive.value] || [])
 const etatA = computed(() => etatParPhase[phaseActive.value] || [])
 const refA = computed(() => PHASE_REF[phaseActive.value] || '')
@@ -207,9 +226,7 @@ onMounted(async () => { produits.value = await fetchAllPaged(() => supabase.from
 async function chargerProduit() {
   ofs.value = []; ofSel.value = ''; msg.value = ''
   const p = produits.value.find(x => String(x.id) === produitSel.value)
-  let g = p && p.gamme
-  if (!Array.isArray(g) || !g.length) g = GAMME_DEFAUT
-  gammeKeys.value = g
+  phasesGamme.value = resoudreGamme(p && p.gamme)
   initEtats()
   const withT = phasesGamme.value.find(e => TEMPLATES[e.k])
   phaseActive.value = (withT || phasesGamme.value[0] || {}).k || ''
