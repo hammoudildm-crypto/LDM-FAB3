@@ -134,4 +134,27 @@ router.beforeEach(async (to) => {
   return true
 })
 
+// Auto-récupération après un déploiement. Quand une nouvelle version est en
+// ligne, les « chunks » d'une page changent de nom ; l'import dynamique d'une
+// page ouverte depuis un onglet plus ancien échoue alors et laisserait la zone
+// de contenu BLANCHE (le routeur, sans ce gestionnaire, n'affiche rien). On
+// recharge une seule fois pour récupérer le bundle frais, puis on reprend la
+// navigation là où elle allait.
+router.onError((err, to) => {
+  const msg = String((err && err.message) || err || '')
+  if (/dynamically imported module|Failed to fetch dynamically|Importing a module script failed|error loading dynamically|ChunkLoadError|Unable to preload/i.test(msg)) {
+    const cible = (to && to.fullPath) || location.hash || '/'
+    try {
+      if (sessionStorage.getItem('pt_reload_chunk') !== cible) {
+        sessionStorage.setItem('pt_reload_chunk', cible)
+        const u = new URL(location.href); u.searchParams.set('v', String(Date.now())); location.replace(u.toString())
+        return
+      }
+    } catch (e) { /* stockage indisponible : on tente un reload simple */ location.reload(); return }
+  }
+})
+// Navigation réussie → on lève le verrou anti-boucle pour laisser un futur
+// déploiement déclencher à nouveau un rechargement si nécessaire.
+router.afterEach(() => { try { sessionStorage.removeItem('pt_reload_chunk') } catch (e) {} })
+
 export default router
