@@ -36,6 +36,7 @@ const routes = [
   { path: '/parametres-process', name: 'parametres-process', component: () => import('../views/ParametresProcess.vue') },
   { path: '/releves-process', name: 'releves-process', component: () => import('../views/RelevesProcess.vue') },
   { path: '/instruction-fabrication', name: 'instruction-fabrication', component: () => import('../views/InstructionFabrication.vue') },
+  { path: '/nomenclatures', name: 'nomenclatures', component: () => import('../views/Nomenclatures.vue') },
   { path: '/formations', name: 'formations', component: () => import('../views/FormationReferentiel.vue') },
   { path: '/formations-enreg', name: 'formations-enreg', component: () => import('../views/FormationEnregistrements.vue') },
   { path: '/formations-matrice', name: 'formations-matrice', component: () => import('../views/FormationMatrice.vue') },
