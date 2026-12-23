@@ -12,6 +12,11 @@ import { getCadences } from '../referentiels'
 // et technique) et des indicateurs propres à son rôle. Aucune nouvelle table :
 // lecture de trs_postes + cadences_produit + organigramme + ateliers + equipements.
 
+// Visibilité de la constellation (mémorisée dans localStorage).
+const CSTEL_LS = 'ldm_perf_cstVisible'
+const cstVisible = ref(localStorage.getItem(CSTEL_LS) !== '0')
+function toggleCst() { cstVisible.value = !cstVisible.value; try { localStorage.setItem(CSTEL_LS, cstVisible.value ? '1' : '0') } catch (e) { /* ignore */ } }
+
 const postes = ref([])
 const cadences = ref([])
 const personnel = ref([])
@@ -294,10 +299,14 @@ function exporterPDF() {
 
 <template>
   <div class="perf">
-    <PageHeader title="Performance du personnel" subtitle="Rendement, TRS (global et technique) et indicateurs par rôle, par personne — à partir des saisies TRS (Fait par, Vérifié par, Superviseur de shift)." tone="teal" />
+    <PageHeader title="Performance du personnel" subtitle="Rendement, TRS (global et technique) et indicateurs par rôle, par personne — à partir des saisies TRS (Fait par, Vérifié par, Superviseur de shift)." tone="teal">
+      <button class="rp-cst-tgl" :class="{ off: !cstVisible }" @click="toggleCst" :title="cstVisible ? 'Masquer la constellation' : 'Afficher la constellation'">
+        {{ cstVisible ? '★ Constellation visible' : '★ Constellation masquée' }}
+      </button>
+    </PageHeader>
 
     <ConstellationPerf
-      v-if="!chargement && evalues.length"
+      v-if="cstVisible && !chargement && evalues.length"
       class="rp-constell"
       eyebrow="PRODTRACK · PERSONNEL"
       title="Performance du personnel — constellation"
@@ -451,6 +460,9 @@ function exporterPDF() {
 <style scoped>
 .perf { max-width: 1760px; margin: 0 auto; padding: 6px 4px 24px; }
 .rp-constell { margin-bottom: 16px; }
+.rp-cst-tgl { font: inherit; font-size: 12.5px; font-weight: 700; color: #0f766e; background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 9px; padding: 7px 13px; cursor: pointer; white-space: nowrap; }
+.rp-cst-tgl:hover { background: #cffafe; }
+.rp-cst-tgl.off { color: #64748b; background: #f1f5f9; border-color: #e2e8f0; }
 .rp-cstbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; }
 .rp-cstlab { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #64748b; }
 .rp-cstbar select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 13px; background: #fff; color: #0f172a; }
