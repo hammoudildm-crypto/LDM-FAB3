@@ -370,28 +370,52 @@ const joursMois = computed(() => {
 const joursAvecData = computed(() => joursMois.value.some(j => j.nb > 0))
 const trsMoyenMois = computed(() => { const a = joursMois.value.filter(j => j.nb > 0); return a.length ? a.reduce((s, j) => s + j.trs, 0) / a.length : 0 })
 
-// Shifts (postes 3×8) non remplis sur le mois en cours, jours déjà terminés.
+// Shifts (postes 3×8) non remplis sur le mois en cours, affichés sous chaque barre du TRS journalier.
 // Régime usine : 3×8 du samedi 22:00 au jeudi 22:00 ; week-end (ven–sam) 2×8 06:00–22:00
-// → nuits travaillées : sam, dim, lun, mar, mer ; jeudi nuit et vendredi nuit au repos.
-// Postes attendus par jour de semaine (getDay : 0=dim … 6=sam).
-const POSTES_ATTENDUS_JOUR = [3, 3, 3, 3, 2, 2, 3]
-const shiftsManquants = computed(() => {
+// Une nuit (22:00 → 06:00) porte la date de sa FIN : la nuit de samedi 22:00 à dimanche 06:00
+// est saisie au dimanche → nuits datées dim à jeu ; pas de nuit datée vendredi ni samedi
+// (même règle que « Saisie TRS »). Nuit attendue par jour (getDay : 0=dim … 6=sam).
+const NUIT_ATTENDUE_JOUR = [true, true, true, true, true, false, false]
+const JOURS_SEM = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']
+const SHIFT_ETAT_LIB = { ok: 'rempli', manque: 'NON REMPLI', repos: 'repos', attente: 'pas encore saisi', hors: 'hors période affichée' }
+// Un shift est rempli dès qu'une saisie existe, quel que soit le produit : le filtre produit
+// est donc ignoré ici (sinon un shift tourné sur un autre produit passerait pour non rempli).
+const shiftsMois = computed(() => {
   const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), tdy = now.getDate()
-  const rempli = {}   // jour -> Set(postes saisis), selon les filtres actifs
-  for (const s of postesFiltres.value) {
-    const dt = new Date(s.date)
-    if (dt.getFullYear() !== y || dt.getMonth() !== mo) continue
-    const p = Number(s.poste) || 0; if (!p) continue
-    const d = dt.getDate(); (rempli[d] || (rempli[d] = new Set())).add(p)
+  const pad = (n) => String(n).padStart(2, '0')
+  const saisis = {}   // 'AAAA-MM-JJ|poste' -> Set(équipements saisis)
+  for (const s of postes.value) {
+    if (deptFiltre.value && deptOf(s.equipement_id) !== deptFiltre.value) continue
+    if (equipFiltre.value && s.equipement_id !== equipFiltre.value) continue
+    const k = String(s.date).slice(0, 10) + '|' + Number(s.poste)
+    ;(saisis[k] || (saisis[k] = new Set())).add(s.equipement_id)
   }
+  const out = []
+  for (let d = 1; d <= tdy; d++) {
+    const dow = new Date(y, mo, d).getDay(), ds = y + '-' + pad(mo + 1) + '-' + pad(d)
+    const horsPeriode = ds < du.value || ds > au.value   // jours non chargés : ne rien affirmer
+    const shifts = [1, 2, 3].map(p => {
+      const nb = saisis[ds + '|' + p] ? saisis[ds + '|' + p].size : 0
+      const attendu = p !== 3 || NUIT_ATTENDUE_JOUR[dow]
+      const etat = nb ? 'ok' : horsPeriode ? 'hors' : !attendu ? 'repos' : d === tdy ? 'attente' : 'manque'
+      return { poste: p, lib: POSTE_LIB[p], nb, attendu, etat }
+    })
+    out.push({ jour: d, date: ds, dow, clos: d < tdy && !horsPeriode, shifts, manquants: shifts.filter(x => x.etat === 'manque') })
+  }
+  return out
+})
+const shiftsManquants = computed(() => {
   let manquants = 0, attendus = 0
-  for (let d = 1; d < tdy; d++) {        // uniquement les jours déjà terminés
-    const att = POSTES_ATTENDUS_JOUR[new Date(y, mo, d).getDay()]
-    attendus += att
-    manquants += Math.max(0, att - (rempli[d] ? rempli[d].size : 0))
+  for (const j of shiftsMois.value) {
+    if (!j.clos) continue        // uniquement les jours déjà terminés
+    attendus += j.shifts.filter(x => x.attendu).length
+    manquants += j.manquants.length
   }
   return { manquants, attendus, remplis: attendus - manquants }
 })
+const joursIncomplets = computed(() => shiftsMois.value.filter(j => j.manquants.length))
+const listeShiftsOuverte = ref(false)
+const titreShifts = (j) => JOURS_SEM[j.dow] + ' ' + j.jour + '\n' + j.shifts.map(x => x.lib + ' : ' + SHIFT_ETAT_LIB[x.etat] + (x.nb && !equipFiltre.value ? ' (' + x.nb + ' équip.)' : '')).join('\n')
 
 // Drill-down du Pareto : cliquer un motif déplie les postes qui l'ont généré
 const detailMotif = ref('')
@@ -750,20 +774,29 @@ async function exporterPPTX() {
           <div class="jour-head">
             <h3 class="card-title">TRS journalier — {{ moisEnCoursLabel }}<span v-if="equipFiltre" class="flt"> — {{ equipFiltreCode }}</span><span v-if="produitFiltre" class="flt"> — {{ produitFiltreLabel }}</span></h3>
             <div class="jour-meta">
-              <span v-if="shiftsManquants.attendus" class="jour-miss" :class="shiftsManquants.manquants ? 'jm-warn' : 'jm-ok'"
-                :title="shiftsManquants.manquants + ' shift(s) sans saisie TRS sur ' + shiftsManquants.attendus + ' attendus (jours déjà terminés du mois). Régime 3×8 en semaine, 2×8 le week-end — jeudi et vendredi nuit au repos.' + (equipFiltre || produitFiltre || deptFiltre ? ' Selon les filtres actifs.' : '')">
-                <template v-if="shiftsManquants.manquants">⚠ {{ shiftsManquants.manquants }} shift{{ shiftsManquants.manquants > 1 ? 's' : '' }} non rempli{{ shiftsManquants.manquants > 1 ? 's' : '' }}</template>
-                <template v-else>✓ tous les shifts remplis</template>
-              </span>
+              <button v-if="shiftsManquants.manquants" type="button" class="jour-miss jm-warn" :aria-expanded="listeShiftsOuverte" @click="listeShiftsOuverte = !listeShiftsOuverte"
+                :title="shiftsManquants.manquants + ' shift(s) sans saisie TRS sur ' + shiftsManquants.attendus + ' attendus (jours déjà terminés). Cliquer pour voir la liste.'">⚠ {{ shiftsManquants.manquants }} shift{{ shiftsManquants.manquants > 1 ? 's' : '' }} non rempli{{ shiftsManquants.manquants > 1 ? 's' : '' }} / {{ shiftsManquants.attendus }} {{ listeShiftsOuverte ? '▾' : '▸' }}</button>
+              <span v-else-if="shiftsManquants.attendus" class="jour-miss jm-ok">✓ tous les shifts remplis</span>
               <span v-if="joursAvecData" class="jour-moy">moyenne {{ Math.round(trsMoyenMois * 100) }} %</span>
             </div>
           </div>
+          <div v-if="listeShiftsOuverte && joursIncomplets.length" class="sh-liste">
+            <span v-for="j in joursIncomplets" :key="j.jour" class="sh-item"><b>{{ JOURS_SEM[j.dow] }} {{ j.jour }}</b> — {{ j.manquants.map(x => x.lib).join(', ') }}</span>
+          </div>
           <div v-if="joursAvecData" class="jour-chart">
+            <div class="jc-axe" aria-hidden="true"><span>M</span><span>A</span><span>N</span></div>
             <div v-for="j in joursMois" :key="j.jour" class="jc-col" :title="j.nb ? ('Jour ' + j.jour + ' — TRS ' + Math.round(j.trs * 100) + '% · TRS tech. ' + Math.round(j.trsTech * 100) + '% · ' + j.nb + ' poste' + (j.nb > 1 ? 's' : '')) : ('Jour ' + j.jour + ' — aucune saisie')">
               <div class="jc-val" :style="j.nb ? { color: NIV_COL[niv(j.trs)] } : null">{{ j.nb ? Math.round(j.trs * 100) : '' }}</div>
               <div class="jc-bar-wrap"><div class="jc-bar" :style="{ height: (j.nb ? Math.max(3, j.trs * 100) : 0) + '%', background: j.nb ? NIV_COL[niv(j.trs)] : 'transparent' }"></div></div>
-              <div class="jc-lbl">{{ j.jour }}</div>
+              <div class="jc-shifts" role="img" :title="titreShifts(shiftsMois[j.jour - 1])" :aria-label="titreShifts(shiftsMois[j.jour - 1])">
+                <span v-for="x in shiftsMois[j.jour - 1].shifts" :key="x.poste" class="sh" :class="'sh-' + x.etat"></span>
+              </div>
+              <div class="jc-lbl" :class="{ 'jc-lbl-miss': shiftsMois[j.jour - 1].manquants.length }">{{ j.jour }}</div>
             </div>
+          </div>
+          <div v-if="joursAvecData" class="sh-leg">
+            <span><i class="sh sh-ok"></i>Rempli</span><span><i class="sh sh-manque"></i>Non rempli</span><span><i class="sh sh-attente"></i>Aujourd'hui, à saisir</span><span><i class="sh sh-repos"></i>Repos</span>
+            <span class="sh-leg-n">M matin · A après-midi · N nuit (datée du jour où elle se termine)<template v-if="!equipFiltre"> — rempli = au moins un équipement saisi</template></span>
           </div>
           <div v-else class="jour-empty">Aucune saisie en {{ moisEnCoursLabel }} sur cette sélection.</div>
         </section>
@@ -989,6 +1022,24 @@ async function exporterPPTX() {
 .jc-bar { width: 70%; max-width: 20px; border-radius: 3px 3px 0 0; min-height: 0; transition: height .2s; }
 .jc-col:hover .jc-bar { filter: brightness(1.08); }
 .jc-lbl { font-size: 9px; color: #94a3b8; margin-top: 4px; font-variant-numeric: tabular-nums; }
+/* Shifts remplis / non remplis : 3 cases (Matin, Après-midi, Nuit) sous chaque barre */
+button.jour-miss { font-family: inherit; cursor: pointer; }
+button.jour-miss:hover { background: #ffedd5; }
+.jc-axe { flex: 0 0 11px; display: flex; flex-direction: column; gap: 2px; margin-bottom: 17px; position: sticky; left: 0; background: #fff; z-index: 1; }
+.jc-axe span { height: 9px; line-height: 9px; font-size: 8.5px; font-weight: 700; color: #64748b; text-align: center; }
+.jc-shifts { width: 70%; max-width: 20px; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.sh { display: block; box-sizing: border-box; height: 9px; border-radius: 2px; border: 1px solid transparent; }
+.sh-ok { background: #94a3b8; }
+.sh-manque { border-color: #ea580c; background: repeating-linear-gradient(135deg, #fb923c 0 2px, #fff7ed 2px 4px); }
+.sh-attente { border: 1px dashed #94a3b8; }
+.sh-repos { background: linear-gradient(#cbd5e1, #cbd5e1) center / 6px 1px no-repeat; }
+.jc-lbl { line-height: 13px; height: 13px; }
+.jc-lbl-miss { color: #c2410c; font-weight: 800; }
+.sh-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 11px; color: #64748b; }
+.sh-leg > span { display: inline-flex; align-items: center; gap: 5px; }
+.sh-leg .sh { width: 14px; flex: none; }
+.sh-liste { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sh-item { font-size: 12px; color: #7c2d12; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 7px; padding: 3px 9px; }
 .jour-empty { font-size: 13px; color: #94a3b8; padding: 14px 0; text-align: center; }
 .dl-group { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .dl-btn { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; border-radius: 9px; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
