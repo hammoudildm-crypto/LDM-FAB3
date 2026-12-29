@@ -50,12 +50,47 @@ const message = ref('')
 const enCours = ref(false)
 const fichierInput = ref(null)
 const recherche = ref('')
+// Sélection du site de fabrication (filtre). 'tous' = aucun filtre.
+const siteSel = ref('tous')
+const SITES = [
+  { k: 'tous', nom: 'Tous les sites', c: '#64748b' },
+  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
+  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
+  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
+  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
+]
+// Classification heuristique d'un produit → site (basée sur code_pf + forme + désignation).
+function siteDe(p) {
+  const code = String(p.code_pf || '').toUpperCase()
+  const forme = String(p.forme || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const desig = String(p.designation || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  // 1. OTC : code commence par OTC, ou désignation marquée OTC
+  if (/^OTC/.test(code) || /\botc\b/.test(desig)) return 'otc'
+  // 2. Hormonal : code HOR, ou désignation / forme mentionnent hormone
+  if (/^HOR/.test(code) || /hormon|oestradiol|progesteron|estrogen|contracept/.test(desig)) return 'hormonal'
+  // 3. Forme sèche (test AVANT semi pour que « gélule » ne soit pas capté par /gel/)
+  if (/comprime|gelule|capsule|poudre|sachet|granule|effervescent/.test(forme)) return 'seche'
+  // 4. Semi-solide : forme = crème, gel, pommade, lotion, onguent
+  if (/creme|\bgel\b|pommade|lotion|onguent|baume|pate/.test(forme)) return 'semi'
+  return 'seche'  // repli
+}
+// Label et style du site d'un produit (badge).
+function siteInfo(p) { const s = SITES.find(x => x.k === siteDe(p)) || SITES[1]; return s }
+const nbParSite = computed(() => {
+  const m = { tous: produits.value.length, seche: 0, semi: 0, hormonal: 0, otc: 0 }
+  for (const p of produits.value) m[siteDe(p)]++
+  return m
+})
 const snapshotPrecedent = ref(null)   // {c, e} capturé avant un import/vidage, pour revenir en arrière
 const labelSnap = ref('')
 const produitsAffiches = computed(() => {
   const q = recherche.value.trim().toLowerCase()
-  if (!q) return produits.value
-  return produits.value.filter(p => (p.code_pf || '').toLowerCase().includes(q) || (p.designation || '').toLowerCase().includes(q))
+  const s = siteSel.value
+  return produits.value.filter(p => {
+    if (s !== 'tous' && siteDe(p) !== s) return false
+    if (!q) return true
+    return (p.code_pf || '').toLowerCase().includes(q) || (p.designation || '').toLowerCase().includes(q)
+  })
 })
 
 function initCellules() {
@@ -101,7 +136,7 @@ function viderTout() {
 async function chargerProduits() {
   erreur.value = ''
   const r = await supabase.from('produits')
-    .select('id, code_pf, designation, pcsu, donneurs_ordre(nom)')
+    .select('id, code_pf, designation, pcsu, forme, donneurs_ordre(nom)')
     .eq('actif', true).order('code_pf')
   if (r.error) { erreur.value = r.error.message; return }
   produits.value = r.data
@@ -375,9 +410,21 @@ watch(annee, chargerPlan)
     <p v-if="erreur" class="alert">{{ erreur }}</p>
     <p v-if="message" class="ok">{{ message }}</p>
 
+    <!-- Boutons de sélection du site de fabrication -->
+    <div v-if="produits.length" class="site-row">
+      <span class="site-lbl">Site :</span>
+      <button v-for="s in SITES" :key="s.k" type="button" class="site-btn"
+        :class="{ on: siteSel === s.k }"
+        :style="siteSel === s.k ? { background: s.c, borderColor: s.c, color: '#fff' } : { color: s.c, borderColor: s.c }"
+        @click="siteSel = s.k">
+        <span v-if="s.ic" class="site-ic">{{ s.ic }}</span>{{ s.nom }}
+        <span class="site-ct">{{ nbParSite[s.k] }}</span>
+      </button>
+    </div>
+
     <div v-if="produits.length" class="search-row">
       <input type="search" v-model="recherche" class="search-input" placeholder="Rechercher un produit (code ou désignation)…" />
-      <span v-if="recherche" class="search-count">{{ produitsAffiches.length }} produit(s) sur {{ produits.length }}</span>
+      <span v-if="recherche || siteSel !== 'tous'" class="search-count">{{ produitsAffiches.length }} produit(s) sur {{ produits.length }}</span>
     </div>
 
     <div v-if="!produits.length" class="empty-card">
@@ -451,6 +498,14 @@ watch(annee, chargerPlan)
 .btn.ghost.danger:hover:not(:disabled) { background: #fef2f2; }
 
 .empty-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; color: #475569; text-align: center; font-size: 15px; }
+.site-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.site-lbl { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #64748b; margin-right: 2px; }
+.site-btn { font: inherit; font-size: 13px; font-weight: 700; padding: 7px 13px; border: 1.5px solid; border-radius: 9px; background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background .12s, color .12s; }
+.site-btn:hover:not(.on) { background: #f8fafc; }
+.site-btn.on { box-shadow: 0 2px 8px rgba(2,6,23,.12); }
+.site-ic { font-size: 14px; line-height: 1; }
+.site-ct { background: rgba(255,255,255,.25); font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 10px; min-width: 22px; text-align: center; }
+.site-btn:not(.on) .site-ct { background: #f1f5f9; color: inherit; }
 .search-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .search-input { flex: 1; max-width: 360px; padding: 6px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 14px; }
 .search-input:focus { outline: 2px solid #0f766e; border-color: #0f766e; }
