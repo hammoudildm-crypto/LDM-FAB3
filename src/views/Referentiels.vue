@@ -12,6 +12,14 @@ const produits = ref([])
 const ateliers = ref([])
 const equipements = ref([])
 const PERIMETRES = ['Forme sèche', 'Forme sèche hormonale', 'Forme semi solide', 'Seringue']
+// Sites de fabrication du site principal LDM (configurés manuellement par produit).
+const SITES_FAB = [
+  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
+  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
+  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
+  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
+]
+function siteInfo(k) { return SITES_FAB.find(s => s.k === k) || null }
 const supList = ref([])
 const nouveauSup = ref('')
 const nouveauSupPerim = ref('')
@@ -120,11 +128,14 @@ function toggleGamme(ph) {
 const rechercheP = ref('')
 const filtreDonneurP = ref('')
 const filtreFormeP = ref('')
+const filtreSiteP = ref('')
 const produitsFiltres = computed(() => {
   const q = rechercheP.value.trim().toLowerCase()
   return produits.value.filter(p => {
     if (filtreDonneurP.value && String(p.donneur_ordre_id) !== String(filtreDonneurP.value)) return false
     if (filtreFormeP.value && (p.forme || '') !== filtreFormeP.value) return false
+    if (filtreSiteP.value === '__vide') { if (p.site) return false }
+    else if (filtreSiteP.value && (p.site || '') !== filtreSiteP.value) return false
     if (q) {
       const code = String(p.code_pf || '').toLowerCase()
       const desig = String(p.designation || '').toLowerCase()
@@ -140,12 +151,12 @@ function resetDO() { Object.assign(formDO, { id: null, code: '', nom: '', activi
 
 // --- Produit ---
 const formP = reactive({
-  id: null, code_pf: '', designation: '', forme: '', donneur_ordre_id: '',
+  id: null, code_pf: '', designation: '', forme: '', donneur_ordre_id: '', site: '',
   unites_par_boite: '', poids_unitaire_mg: '', poids_lot_kg: '', taille_lot: '', duree_vie_mois: '', holding_time_jours: '', holding_times: {}, apis_txt: '', nb_turbines: '', aql: '', pcsu: '', hormonal: false, gamme: []
 })
 function resetP() {
   Object.assign(formP, {
-    id: null, code_pf: '', designation: '', forme: '', donneur_ordre_id: '',
+    id: null, code_pf: '', designation: '', forme: '', donneur_ordre_id: '', site: '',
     unites_par_boite: '', poids_unitaire_mg: '', poids_lot_kg: '', taille_lot: '', duree_vie_mois: '', holding_time_jours: '', holding_times: {}, apis_txt: '', nb_turbines: '', aql: '', pcsu: '', hormonal: false, gamme: []
   })
 }
@@ -624,17 +635,18 @@ async function enregistrerP() {
     aql: formP.aql.trim() || null,
     pcsu: toNum(formP.pcsu),
     hormonal: !!formP.hormonal,
+    site: formP.site || null,
     gamme: normGammeR(formP.gamme)
   }
   // Enregistrement tolérant : si une colonne optionnelle manque encore côté base
-  // (holding_time_jours, holding_times, apis), on la retire et on réessaie.
+  // (holding_time_jours, holding_times, apis, site), on la retire et on réessaie.
   const doSave = (pl) => formP.id ? supabase.from('produits').update(pl).eq('id', formP.id) : supabase.from('produits').insert(pl)
   let pl = { ...payload }
   const stripped = []
   let res = await doSave(pl)
   while (res.error && res.error.message) {
     const m = res.error.message
-    const col = ['holding_time_jours', 'holding_times', 'apis', 'nb_turbines', 'hormonal'].find(c => (c in pl) && m.includes("'" + c + "'"))
+    const col = ['holding_time_jours', 'holding_times', 'apis', 'nb_turbines', 'hormonal', 'site'].find(c => (c in pl) && m.includes("'" + c + "'"))
     if (!col) break
     delete pl[col]; stripped.push(col); res = await doSave(pl)
   }
@@ -646,7 +658,7 @@ async function enregistrerP() {
 function modifierP(p) {
   Object.assign(formP, {
     id: p.id, code_pf: p.code_pf, designation: p.designation, forme: p.forme || '',
-    donneur_ordre_id: p.donneur_ordre_id || '',
+    donneur_ordre_id: p.donneur_ordre_id || '', site: p.site || '',
     unites_par_boite: p.unites_par_boite ?? '', poids_unitaire_mg: p.poids_unitaire_mg ?? '', poids_lot_kg: p.poids_lot_kg ?? '', taille_lot: p.taille_lot ?? '',
     duree_vie_mois: p.duree_vie_mois ?? '', holding_time_jours: p.holding_time_jours ?? '',
     holding_times: (p.holding_times && typeof p.holding_times === 'object') ? { ...p.holding_times } : {},
@@ -889,7 +901,13 @@ onMounted(async () => {
             <option v-for="f in FORMES" :key="f" :value="f">{{ f }}</option>
           </select>
         </label>
-        <label class="chk-hormonal" title="Produit du périmètre hormonal (site Hormones) — utilisé par le filtre de zone"><input type="checkbox" v-model="formP.hormonal" /> Hormonal (site Hormones)</label>
+        <label class="site-pick" title="Site de fabrication du produit (configuration manuelle — remplace la détection automatique dans le Plan directeur).">
+          <span>Site de fabrication</span>
+          <select v-model="formP.site" :class="'site-sel site-' + (formP.site || 'none')">
+            <option value="">— non renseigné —</option>
+            <option v-for="s in SITES_FAB" :key="s.k" :value="s.k">{{ s.ic }} {{ s.nom }}</option>
+          </select>
+        </label>
         <label>Donneur d'ordre
           <select v-model="formP.donneur_ordre_id">
             <option value="">—</option>
@@ -949,13 +967,18 @@ onMounted(async () => {
           <option value="">Toutes les formes</option>
           <option v-for="f in FORMES" :key="f" :value="f">{{ f }}</option>
         </select>
+        <select v-model="filtreSiteP" class="p-filtre">
+          <option value="">Tous les sites</option>
+          <option v-for="s in SITES_FAB" :key="s.k" :value="s.k">{{ s.ic }} {{ s.nom }}</option>
+          <option value="__vide">Site non renseigné</option>
+        </select>
         <span class="p-count">{{ produitsFiltres.length }} / {{ produits.length }}</span>
       </div>
       <div class="table-scroll">
         <table class="grid">
           <thead>
             <tr>
-              <th>Code PF</th><th>Désignation</th><th>Forme</th><th>Donneur d'ordre</th>
+              <th>Code PF</th><th>Désignation</th><th>Forme</th><th>Site</th><th>Donneur d'ordre</th>
               <th class="right">U/boîte</th><th class="right">Poids (mg)</th><th class="right">Poids lot (kg)</th><th class="right">Taille lot</th><th class="right">PCSU</th>
               <th class="right">Holding time</th>
               <th>API</th>
@@ -968,6 +991,12 @@ onMounted(async () => {
               <td class="mono">{{ p.code_pf }}</td>
               <td>{{ p.designation }}</td>
               <td>{{ p.forme || '—' }}</td>
+              <td>
+                <span v-if="siteInfo(p.site)" class="site-pastille" :style="{ background: siteInfo(p.site).c + '22', color: siteInfo(p.site).c, borderColor: siteInfo(p.site).c }">
+                  <span class="site-ic">{{ siteInfo(p.site).ic }}</span>{{ siteInfo(p.site).nom }}
+                </span>
+                <span v-else class="site-vide" title="Site non renseigné — à régler pour une classification correcte">—</span>
+              </td>
               <td>{{ p.donneurs_ordre ? p.donneurs_ordre.nom : '—' }}</td>
               <td class="right">{{ p.unites_par_boite ?? '—' }}</td>
               <td class="right">{{ p.poids_unitaire_mg ?? '—' }}</td>
@@ -987,7 +1016,7 @@ onMounted(async () => {
                 </template>
               </td>
             </tr>
-            <tr v-if="!produitsFiltres.length"><td colspan="13" class="empty">Aucun produit ne correspond aux filtres.</td></tr>
+            <tr v-if="!produitsFiltres.length"><td colspan="14" class="empty">Aucun produit ne correspond aux filtres.</td></tr>
           </tbody>
         </table>
       </div>
@@ -1296,6 +1325,16 @@ onMounted(async () => {
 .form-grid input:focus, .form-grid select:focus { outline: 2px solid #0f766e; outline-offset: 0; border-color: #0f766e; }
 .form-grid label.chk-hormonal { flex-direction: row; align-items: center; gap: 7px; font-size: 13px; }
 .form-grid label.chk-hormonal input { width: 16px; height: 16px; accent-color: #0d9488; padding: 0; }
+.form-grid label.site-pick > span:first-child { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 3px; }
+.form-grid label.site-pick .site-sel { font-size: 13px; font-weight: 650; padding: 7px 10px; border-radius: 9px; border: 1.5px solid #cbd5e1; cursor: pointer; }
+.form-grid label.site-pick .site-sel.site-seche { border-color: #0d9488; color: #0f766e; background: #f0fdfa; }
+.form-grid label.site-pick .site-sel.site-semi { border-color: #f59e0b; color: #92400e; background: #fffbeb; }
+.form-grid label.site-pick .site-sel.site-hormonal { border-color: #8b5cf6; color: #6d28d9; background: #faf5ff; }
+.form-grid label.site-pick .site-sel.site-otc { border-color: #0ea5e9; color: #075985; background: #f0f9ff; }
+.form-grid label.site-pick .site-sel.site-none { border-style: dashed; color: #94a3b8; background: #fafbfc; }
+.site-pastille { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 10px; border: 1px solid; white-space: nowrap; }
+.site-pastille .site-ic { font-size: 12px; line-height: 1; }
+.site-vide { color: #cbd5e1; font-weight: 700; }
 .form-actions { display: flex; gap: 8px; align-items: end; }
 
 .btn { background: #0f766e; color: #fff; border: 0; padding: 6px 13px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }

@@ -59,8 +59,12 @@ const SITES = [
   { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
   { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
 ]
-// Classification heuristique d'un produit → site (basée sur code_pf + forme + désignation).
+// Site d'un produit : si configuré manuellement (Référentiels → champ `site`), on
+// l'utilise ; sinon on retombe sur une classification heuristique (code_pf + forme
+// + désignation). Configuration manuelle recommandée pour éviter les confusions
+// entre forme sèche classique et hormonale (même forme pharmaceutique).
 function siteDe(p) {
+  if (p && typeof p.site === 'string' && p.site) return p.site
   const code = String(p.code_pf || '').toUpperCase()
   const forme = String(p.forme || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   const desig = String(p.designation || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -136,7 +140,7 @@ function viderTout() {
 async function chargerProduits() {
   erreur.value = ''
   const r = await supabase.from('produits')
-    .select('id, code_pf, designation, pcsu, forme, donneurs_ordre(nom)')
+    .select('id, code_pf, designation, pcsu, forme, site, donneurs_ordre(nom)')
     .eq('actif', true).order('code_pf')
   if (r.error) { erreur.value = r.error.message; return }
   produits.value = r.data
