@@ -585,34 +585,56 @@ function tendance(data, nMois) {
 }
 // Index de la série correspondant à l'année en cours, pour colorer sa barre du mois en cours
 const idxSerieAnneeCourante = computed(() => seriesChart.value.findIndex(s => s.label === String(anneeCourante)))
+// Styles par type de série, pour que Plan / Réalisation / Tendance soient
+// visuellement distincts quand on les affiche en même temps :
+//  - Réalisation : trait plein, épais (ancrage visuel principal)
+//  - Plan        : trait pointillé long
+//  - Tendance    : trait pointillé fin + transparence
 const seriesChart = computed(() => {
   const ans = ANNEES_COMP.filter(y => anneesActives.value.has(y))
-  const base = ans.map(y => ({
-    label: String(y), color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-    data: matriceChart.value[atelierSel.value][y]
-  }))
-  const out = [...base]
-  if (montrerTendance.value) {
-    for (const y of ans) out.push({
-      label: y + ' · tendance',
+  const out = []
+  // Réalisation (trait plein) — toujours affichée
+  for (const y of ans) {
+    out.push({
+      label: String(y) + ' · Réalisation',
       color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-      data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12),
-      dash: '4,3'
+      data: matriceChart.value[atelierSel.value][y],
+      width: 3
     })
   }
+  // Plan (pointillé long)
   if (montrerPlan.value) {
     for (const y of ans) {
       const plan = planParAtelierMoisAnnee(y)[atelierSel.value] || Array(12).fill(0)
       if (plan.some(v => v > 0)) out.push({
-        label: 'Plan ' + y,
+        label: String(y) + ' · Plan',
         color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
         data: plan,
-        dash: '6,4'
+        dash: '7,4',
+        width: 2.5
       })
     }
   }
+  // Tendance (pointillé fin, semi-transparent)
+  if (montrerTendance.value) {
+    for (const y of ans) out.push({
+      label: String(y) + ' · Tendance',
+      color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
+      data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12),
+      dash: '2,3',
+      width: 2,
+      opacity: 0.75
+    })
+  }
   return out
 })
+// Mode « Tout afficher » (Plan + Tendance) en un clic.
+const toutAfficher = computed(() => montrerPlan.value && montrerTendance.value)
+function basculerTout() {
+  const on = !toutAfficher.value
+  montrerPlan.value = on
+  montrerTendance.value = on
+}
 
 // --- Clic sur une barre : les lots de ce mois / cette année pour l'atelier ---
 const anneesChart = computed(() => ANNEES_COMP.filter(y => anneesActives.value.has(y)))
@@ -1275,7 +1297,15 @@ onMounted(charger)
           <span class="chart-toggles">
             <button type="button" class="ct-btn" :class="{ on: montrerPlan }" @click="montrerPlan = !montrerPlan" title="Superposer le plan mensuel (PDP) de chaque année active">📋 Plan</button>
             <button type="button" class="ct-btn" :class="{ on: montrerTendance }" @click="montrerTendance = !montrerTendance" title="Superposer la droite de tendance de chaque année active">📈 Tendance</button>
+            <button type="button" class="ct-btn ct-all" :class="{ on: toutAfficher }" @click="basculerTout" title="Afficher plan + tendance + réalisation ensemble pour toutes les années actives">★ Tout afficher</button>
           </span>
+        </div>
+        <!-- Légende des styles de ligne (visible quand une série en plus de la réalisation est affichée) -->
+        <div v-if="montrerPlan || montrerTendance" class="chart-legend">
+          <span class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="3"/></svg> <b>Réalisation</b> (trait plein)</span>
+          <span v-if="montrerPlan" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2.5" stroke-dasharray="7 4"/></svg> <b>Plan</b> (pointillé long)</span>
+          <span v-if="montrerTendance" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2" stroke-dasharray="2 3" opacity="0.75"/></svg> <b>Tendance</b> (pointillé fin)</span>
+          <span class="cl-item cl-note">· La couleur = l'année (voir filtre « Années »)</span>
         </div>
         <div class="chart-wrap">
           <MiniChart v-if="seriesChart.length" :series="seriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
@@ -1643,6 +1673,12 @@ table.grid tfoot td { border-top: 2px solid #e2e8f0; border-bottom: 0; backgroun
 .ct-btn { font: inherit; font-size: 11px; font-weight: 700; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 7px; padding: 4px 9px; cursor: pointer; }
 .ct-btn:hover { background: #e2e8f0; }
 .ct-btn.on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.ct-btn.ct-all { border-color: #c7d2fe; color: #4338ca; background: #eef2ff; }
+.ct-btn.ct-all.on { background: #4338ca; border-color: #4338ca; color: #fff; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 4px 0 2px; padding: 6px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 11px; color: #334155; }
+.cl-item { display: inline-flex; align-items: center; gap: 6px; }
+.cl-item b { font-weight: 700; }
+.cl-item.cl-note { color: #94a3b8; font-weight: 500; }
 .chart-wrap { margin-top: 2px; }
 
 @media (max-width: 700px) {

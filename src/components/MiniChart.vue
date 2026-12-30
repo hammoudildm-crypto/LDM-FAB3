@@ -86,7 +86,7 @@ const gl = [0, 0.25, 0.5, 0.75, 1]
         <template v-if="styleGraphe === 'aires'">
           <polygon v-for="(s, si) in series" :key="'a' + si" :points="area(s.data)" :fill="'url(#mc-g' + si + ')'" />
         </template>
-        <polyline v-for="(s, si) in series" :key="'l' + si" :points="pts(s.data)" fill="none" :stroke="s.color" :stroke-dasharray="s.dash ? '5 4' : ''" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline v-for="(s, si) in series" :key="'l' + si" :points="pts(s.data)" fill="none" :stroke="s.color" :stroke-dasharray="s.dash === true ? '5 4' : (s.dash || '')" :stroke-width="s.width || 3" stroke-linecap="round" stroke-linejoin="round" :opacity="s.opacity || 1" />
         <template v-for="(mo, i) in labels" :key="i">
           <template v-for="(s, si) in series" :key="'p' + si + '-' + i">
             <circle v-if="s.data[i] != null" :cx="x(i)" :cy="y(s.data[i])" r="3.3" :fill="colOf(s, s.data[i])" class="mc-pt"><title>{{ mo }} — {{ s.label }} : {{ format(s.data[i]) }}</title></circle>
