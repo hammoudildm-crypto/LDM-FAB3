@@ -193,7 +193,7 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
 .mc-pt { stroke: #fff; stroke-width: 1.5; cursor: pointer; }
 .mc-pt:hover { r: 5; }
 .lch-lbl { fill: #64748b; font-size: 13px; font-weight: 700; }
-.ch { display: flex; align-items: flex-end; gap: 3px; height: 200px; padding-top: 24px; }
+.ch { display: flex; align-items: flex-end; gap: 3px; aspect-ratio: 820 / 240; min-height: 200px; max-height: 420px; padding-top: 24px; box-sizing: border-box; }
 .ch-group { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; height: 100%; }
 .ch-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
 .ch-bar { position: relative; border-radius: 5px 5px 2px 2px; min-height: 2px; transition: height .45s cubic-bezier(.4,0,.2,1); background-image: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 55%); }
