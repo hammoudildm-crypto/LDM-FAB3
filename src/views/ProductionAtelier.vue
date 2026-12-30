@@ -119,7 +119,8 @@ async function charger() {
   if (!rc.error) conds.value = rc.data || []
   const rh = await fetchAllPaged(() => supabase.from('production_historique').select('annee, mois, etape, nb_lots'))
   if (!rh.error) hist.value = rh.data || []
-  let ro = await fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication, boites_fabriquees, quantite_theorique, produits(code_pf, designation, taille_lot, pcsu, forme, donneurs_ordre(nom, code))').eq('actif', true))
+  let ro = await fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication, boites_fabriquees, quantite_theorique, produits(code_pf, designation, taille_lot, pcsu, forme, site, donneurs_ordre(nom, code))').eq('actif', true))
+  if (ro.error && /site|donneur/i.test(ro.error.message || '')) ro = await fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication, boites_fabriquees, quantite_theorique, produits(code_pf, designation, taille_lot, pcsu, forme, donneurs_ordre(nom, code))').eq('actif', true))
   if (ro.error && /donneur/i.test(ro.error.message || '')) ro = await fetchAllPaged(() => supabase.from('ordres_fabrication').select('id, numero_lot, date_fin_fabrication, boites_fabriquees, quantite_theorique, produits(code_pf, designation, taille_lot, pcsu, forme)').eq('actif', true))
   if (!ro.error) ofs.value = ro.data || []
   const rhl = await fetchAllPaged(() => supabase.from('historique_lots_phases')
@@ -151,7 +152,9 @@ async function charger() {
   if (!rhm.error && rhm.data) for (const p of rhm.data) if (p.hormonal) hmm[p.code_pf] = true
   hormonalParCode.value = hmm
   let rpl = await fetchAllPaged(() => supabase.from('plan_production')
-    .select('annee, mois, quantite_planifiee, produits(id, gamme, taille_lot, pcsu, donneurs_ordre(nom))'))
+    .select('annee, mois, quantite_planifiee, produits(id, gamme, taille_lot, pcsu, forme, code_pf, designation, site, donneurs_ordre(nom))'))
+  if (rpl.error && /site|donneur/i.test(rpl.error.message || '')) rpl = await fetchAllPaged(() => supabase.from('plan_production')
+    .select('annee, mois, quantite_planifiee, produits(id, gamme, taille_lot, pcsu, forme, code_pf, designation, donneurs_ordre(nom))'))
   if (rpl.error && /donneur/i.test(rpl.error.message || '')) rpl = await fetchAllPaged(() => supabase.from('plan_production')
     .select('annee, mois, quantite_planifiee, produits(id, gamme, taille_lot, pcsu)'))
   if (!rpl.error) planRows.value = rpl.data || []   // table absente -> on reste sur le temps réel
@@ -826,6 +829,46 @@ function fmtValChart(n) {
   return Number(Math.round(n)).toLocaleString('fr-FR')
 }
 // --- KPIs de production (tous ateliers) : plan & réalisation, annuel & mois en cours, en lots/boîtes/CA ---
+// Filtre multi-sites (comme dans Plan directeur). Si vide = tous les sites.
+const SITES_KPI = [
+  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
+  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
+  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
+  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
+]
+const sitesKpi = ref(new Set())
+function toggleSiteKpi(k) {
+  const s = new Set(sitesKpi.value)
+  if (s.has(k)) s.delete(k); else s.add(k)
+  sitesKpi.value = s
+}
+function tousSitesKpi() { sitesKpi.value = new Set() }
+const nbSitesKpiSel = computed(() => sitesKpi.value.size)
+// Site d'un produit : champ manuel `site` si renseigné, sinon heuristique (forme + code).
+function siteDe(p) {
+  if (!p) return 'seche'
+  if (typeof p.site === 'string' && p.site) return p.site
+  const code = String(p.code_pf || '').toUpperCase()
+  const forme = String(p.forme || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const desig = String(p.designation || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (/^OTC/.test(code) || /\botc\b/.test(desig)) return 'otc'
+  if (/^HOR/.test(code) || /hormon|oestradiol|progesteron|estrogen|contracept/.test(desig)) return 'hormonal'
+  if (/comprime|gelule|capsule|poudre|sachet|granule|effervescent/.test(forme)) return 'seche'
+  if (/creme|\bgel\b|pommade|lotion|onguent|baume|pate/.test(forme)) return 'semi'
+  return 'seche'
+}
+function matchSiteKpi(p) { const sel = sitesKpi.value; return !sel.size || sel.has(siteDe(p)) }
+// Comptes par site, pour les badges des boutons.
+const nbProduitsParSite = computed(() => {
+  const m = { seche: 0, semi: 0, hormonal: 0, otc: 0 }
+  const vus = new Set()
+  for (const r of planRows.value) {
+    const p = r.produits; if (!p || !p.id || vus.has(p.id)) continue
+    vus.add(p.id); m[siteDe(p)]++
+  }
+  for (const o of ofs.value) { const p = o.produits; if (!p) continue; const id = p.id || p.code_pf; if (!id || vus.has(id)) continue; vus.add(id); m[siteDe(p)]++ }
+  return m
+})
 // Plan = PDP (plan_production) ; Réalisation = délivrable fabrication (Livraison Vrac), même calcul que la page.
 const planTotals = computed(() => {
   let aL = 0, aB = 0, aC = 0, mL = 0, mB = 0, mC = 0
@@ -833,6 +876,7 @@ const planTotals = computed(() => {
     if (Number(r.annee) !== anneeCourante) continue
     const pr = r.produits; if (!pr) continue
     if (partSel.value && (!pr.donneurs_ordre || pr.donneurs_ordre.nom !== partSel.value)) continue
+    if (!matchSiteKpi(pr)) continue
     const b = Number(r.quantite_planifiee || 0)
     const taille = Number(pr.taille_lot || 0), pcsu = Number(pr.pcsu || 0)
     const l = taille > 0 ? b / taille : 0, c = b * pcsu
@@ -841,10 +885,30 @@ const planTotals = computed(() => {
   }
   return { an: { lots: aL, boites: aB, ca: aC }, mois: { lots: mL, boites: mB, ca: mC } }
 })
+// Réalisation (année courante) : si sites filtrés, on repasse sur les ordres_fabrication
+// pour garantir le filtre par site (sinon l'historique agrégé n'a pas cette dimension).
 const realTotals = computed(() => {
-  const mk = (metric) => { const s = valeurs('Livraison Vrac', anneeCourante, metric); return { an: s.reduce((x, y) => x + y, 0), mois: s[moisCourant] || 0 } }
-  const L = mk('lots'), B = mk('boites'), C = mk('ca')
-  return { an: { lots: L.an, boites: B.an, ca: C.an }, mois: { lots: L.mois, boites: B.mois, ca: C.mois } }
+  const sel = sitesKpi.value
+  if (!sel.size) {
+    // Pas de filtre : on garde la source habituelle (historique + temps réel).
+    const mk = (metric) => { const s = valeurs('Livraison Vrac', anneeCourante, metric); return { an: s.reduce((x, y) => x + y, 0), mois: s[moisCourant] || 0 } }
+    const L = mk('lots'), B = mk('boites'), C = mk('ca')
+    return { an: { lots: L.an, boites: B.an, ca: C.an }, mois: { lots: L.mois, boites: B.mois, ca: C.mois } }
+  }
+  // Filtre sites actif : on reconstruit depuis les ordres_fabrication.
+  let aL = 0, aB = 0, aC = 0, mL = 0, mB = 0, mC = 0
+  for (const o of ofs.value) {
+    const d = o.date_fin_fabrication; if (!d) continue
+    const dt = new Date(d); if (dt.getFullYear() !== anneeCourante) continue
+    const p = o.produits; if (!p || !matchSiteKpi(p)) continue
+    if (partSel.value && (!p.donneurs_ordre || p.donneurs_ordre.nom !== partSel.value)) continue
+    const b = Number(o.boites_fabriquees || 0), pcsu = Number(p.pcsu || 0)
+    const l = 1 // 1 ordre = 1 lot
+    const c = b * pcsu
+    aL += l; aB += b; aC += c
+    if (dt.getMonth() === moisCourant) { mL += l; mB += b; mC += c }
+  }
+  return { an: { lots: aL, boites: aB, ca: aC }, mois: { lots: mL, boites: mB, ca: mC } }
 })
 // CA compact en DA pour les KPIs
 function fmtDA(n) {
@@ -1117,6 +1181,23 @@ onMounted(charger)
     <p v-if="chargement" class="muted">Chargement…</p>
 
     <template v-if="!chargement">
+
+      <!-- Barre de sélection des sites (multi) — pilote les 4 KPIs ci-dessous -->
+      <div class="pk-sites">
+        <span class="pk-sites-lbl">Sites :</span>
+        <button type="button" class="pk-sbtn" :class="{ on: !nbSitesKpiSel }"
+          :style="!nbSitesKpiSel ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : { color: '#64748b', borderColor: '#cbd5e1' }"
+          @click="tousSitesKpi">Tous</button>
+        <button v-for="s in SITES_KPI" :key="s.k" type="button" class="pk-sbtn"
+          :class="{ on: sitesKpi.has(s.k) }"
+          :style="sitesKpi.has(s.k) ? { background: s.c, borderColor: s.c, color: '#fff' } : { color: s.c, borderColor: s.c }"
+          @click="toggleSiteKpi(s.k)">
+          {{ s.ic }} {{ s.nom }}
+          <span class="pk-sbtn-ct">{{ nbProduitsParSite[s.k] }}</span>
+          <span v-if="sitesKpi.has(s.k)" style="margin-left:4px;font-weight:900">✓</span>
+        </button>
+        <span v-if="nbSitesKpiSel" class="pk-sites-info">— {{ nbSitesKpiSel }} site(s) sélectionné(s)</span>
+      </div>
 
       <section class="prod-kpis">
         <div class="pk-card pk-plan">
@@ -1491,6 +1572,13 @@ onMounted(charger)
 
 .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
 .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 6px 10px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.pk-sites { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 11px; margin: 0 0 8px; }
+.pk-sites-lbl { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+.pk-sbtn { font: inherit; font-size: 12.5px; font-weight: 700; padding: 5px 11px; border: 1.5px solid; border-radius: 8px; background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.pk-sbtn:hover:not(.on) { background: #f8fafc; }
+.pk-sbtn-ct { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 9px; min-width: 20px; text-align: center; background: rgba(255,255,255,.25); }
+.pk-sbtn:not(.on) .pk-sbtn-ct { background: #f1f5f9; color: inherit; }
+.pk-sites-info { font-size: 11.5px; color: #64748b; font-weight: 600; margin-left: 4px; }
 .prod-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 6px; }
 .pk-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 11px 14px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
 .pk-plan { border-top: 3px solid #94a3b8; }
