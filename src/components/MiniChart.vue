@@ -19,7 +19,11 @@ const props = defineProps({
   // Mise en avant du mois en cours : index dans `labels` (-1 = désactivé)
   currentIndex: { type: Number, default: -1 },
   // Série dont la barre est recolorée dans ce mois (-1 = aucune, seule la bande du mois s'affiche)
-  currentSerie: { type: Number, default: -1 }
+  currentSerie: { type: Number, default: -1 },
+  // Style imposé par le parent (optionnel) : 'courbes' | 'aires' | 'barres'.
+  // Si fourni, il supplante le choix utilisateur. Utile pour forcer un mode
+  // selon les séries affichées (ex. courbes quand plan/tendance actifs).
+  forceStyle: { type: String, default: '' }
 })
 function estEnCours(i, si) {
   return props.currentIndex >= 0 && i === props.currentIndex
@@ -34,8 +38,9 @@ if (props.prefKey) {
   styleLocal.value = v || chartStyle.value   // 1re ouverture : on part du style courant
 }
 const styleGraphe = computed({
-  get: () => (props.prefKey ? styleLocal.value : chartStyle.value),
+  get: () => props.forceStyle || (props.prefKey ? styleLocal.value : chartStyle.value),
   set: (v) => {
+    if (props.forceStyle) return   // style imposé : switch neutralisé
     if (!props.prefKey) { chartStyle.value = v; return }
     styleLocal.value = v
     try { localStorage.setItem('ldmfab-chart-' + props.prefKey, v) } catch (e) { /* ignore */ }
@@ -66,7 +71,7 @@ const gl = [0, 0.25, 0.5, 0.75, 1]
 
 <template>
   <div class="mc">
-    <div v-if="showSwitch" class="ch-switch">
+    <div v-if="showSwitch" class="ch-switch" :class="{ locked: forceStyle }" :title="forceStyle ? 'Style imposé par la vue (pointillés Plan/Tendance actifs)' : ''">
       <button :class="{ on: styleGraphe === 'courbes' }" @click="styleGraphe = 'courbes'">Courbes</button>
       <button :class="{ on: styleGraphe === 'aires' }" @click="styleGraphe = 'aires'">Aires</button>
       <button :class="{ on: styleGraphe === 'barres' }" @click="styleGraphe = 'barres'">Barres</button>
@@ -116,6 +121,8 @@ const gl = [0, 0.25, 0.5, 0.75, 1]
 <style scoped>
 .mc { width: 100%; }
 .ch-switch { display: inline-flex; gap: 2px; background: #f1f5f9; border-radius: 8px; padding: 3px; margin-bottom: 6px; }
+.ch-switch.locked { opacity: .6; }
+.ch-switch.locked button { cursor: not-allowed; }
 .ch-switch-spacer { height: 30px; margin-bottom: 6px; }
 .ch-switch button { background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 600; color: #64748b; padding: 5px 11px; border-radius: 6px; cursor: pointer; transition: background .15s ease, color .15s ease; }
 .ch-switch button.on { background: #fff; color: #0f766e; box-shadow: 0 1px 2px rgba(16,24,40,.08); }

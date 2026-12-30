@@ -1308,7 +1308,8 @@ onMounted(charger)
           <span class="cl-item cl-note">· La couleur = l'année (voir filtre « Années »)</span>
         </div>
         <div class="chart-wrap">
-          <MiniChart v-if="seriesChart.length" :series="seriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
+          <MiniChart v-if="seriesChart.length" :series="seriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" :force-style="(montrerPlan || montrerTendance) ? 'courbes' : ''" clickable @pick="ouvrirBarrePA" />
+          <p v-if="montrerPlan || montrerTendance" class="chart-mode-note">Mode Courbes forcé pour afficher les pointillés Plan / Tendance. Désactive-les pour revenir au choix Barres/Aires/Courbes.</p>
           <p v-else class="empty">Sélectionne au moins une année pour afficher le graphe.</p>
         </div>
         <p v-if="partSel" class="pa-filter-note">Filtre partenaire : <b>{{ partSel }}</b> · les années passées sans détail au lot conservent l'historique global (non ventilable par partenaire).</p>
@@ -1679,6 +1680,7 @@ table.grid tfoot td { border-top: 2px solid #e2e8f0; border-bottom: 0; backgroun
 .cl-item { display: inline-flex; align-items: center; gap: 6px; }
 .cl-item b { font-weight: 700; }
 .cl-item.cl-note { color: #94a3b8; font-weight: 500; }
+.chart-mode-note { font-size: 10.5px; color: #94a3b8; margin: 4px 0 0; font-style: italic; }
 .chart-wrap { margin-top: 2px; }
 
 @media (max-width: 700px) {
