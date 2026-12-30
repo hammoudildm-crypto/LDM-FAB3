@@ -1323,8 +1323,10 @@ onMounted(charger)
           <span class="cl-item cl-note">· La couleur = l'année (voir filtre « Années »)</span>
         </div>
         <div class="chart-wrap">
-          <MiniChart v-if="seriesChart.length" :series="seriesChart" :bg-series="bgSeriesChart" :line-series="lineSeriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
-          <p v-if="montrerPlan || montrerTendance" class="chart-mode-note">Plan et Tendance limités à l'année courante ({{ anneeCourante }}) pour garder le graphe lisible malgré la comparaison multi-années.</p>
+          <template v-if="seriesChart.length">
+            <MiniChart :series="seriesChart" :bg-series="bgSeriesChart" :line-series="lineSeriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
+            <p v-if="montrerPlan || montrerTendance" class="chart-mode-note">Plan et Tendance limités à l'année courante ({{ anneeCourante }}) pour garder le graphe lisible malgré la comparaison multi-années.</p>
+          </template>
           <p v-else class="empty">Sélectionne au moins une année pour afficher le graphe.</p>
         </div>
         <p v-if="partSel" class="pa-filter-note">Filtre partenaire : <b>{{ partSel }}</b> · les années passées sans détail au lot conservent l'historique global (non ventilable par partenaire).</p>
