@@ -924,15 +924,10 @@ const planTotals = computed(() => {
 })
 // Réalisation (année courante) : si sites filtrés, on repasse sur les ordres_fabrication
 // pour garantir le filtre par site (sinon l'historique agrégé n'a pas cette dimension).
+// Réalisation annuelle + mois courant : reconstruite depuis ordres_fabrication
+// (table de référence), avec ou sans filtre site.
+// Garantit la cohérence : KPI(Tous) = KPI(sèche) + KPI(semi) + KPI(hormonal) + KPI(otc).
 const realTotals = computed(() => {
-  const sel = sitesKpi.value
-  if (!sel.size) {
-    // Pas de filtre : on garde la source habituelle (historique + temps réel).
-    const mk = (metric) => { const s = valeurs('Livraison Vrac', anneeCourante, metric); return { an: s.reduce((x, y) => x + y, 0), mois: s[moisCourant] || 0 } }
-    const L = mk('lots'), B = mk('boites'), C = mk('ca')
-    return { an: { lots: L.an, boites: B.an, ca: C.an }, mois: { lots: L.mois, boites: B.mois, ca: C.mois } }
-  }
-  // Filtre sites actif : on reconstruit depuis les ordres_fabrication.
   let aL = 0, aB = 0, aC = 0, mL = 0, mB = 0, mC = 0
   for (const o of ofs.value) {
     const d = o.date_fin_fabrication; if (!d) continue
