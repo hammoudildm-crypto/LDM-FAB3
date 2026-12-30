@@ -55,9 +55,7 @@ const styleGraphe = computed({
 })
 const vfmt = computed(() => props.valueFormat || props.format)
 
-// viewBox : ratio ~820/170 ≈ 4.82 → pour une largeur affichée de ~1100 px, la hauteur
-// naturelle du SVG tombe autour de 230 px, cohérente avec le mode barres HTML (height: 230).
-const CH = { w: 820, h: 170, pl: 12, pr: 12, pt: 28, pb: 24 }
+const CH = { w: 820, h: 240, pl: 12, pr: 12, pt: 32, pb: 26 }
 const n = computed(() => props.labels.length)
 const bandW = computed(() => (CH.w - CH.pl - CH.pr) / Math.max(1, n.value - 1))
 const maxV = computed(() => props.max || Math.max(1, ...props.series.flatMap(s => s.data.map(v => Number(v) || 0))))
@@ -95,6 +93,17 @@ function barCX(i, si) {
 }
 function barY(v) { return y(v) }
 function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
+
+// Coordonnées en % (pour overlay SVG viewBox 0 0 100 100) utilisées par la
+// courbe de Tendance tracée par-dessus le mode barres HTML.
+function pctX(i) { const n2 = Math.max(1, n.value); return (i + 0.5) / n2 * 100 }
+function pctY(v) {
+  const vv = Math.max(minV.value, Math.min(Number(v), maxV.value))
+  const topPad = 12 // %, laisse de la place en haut pour les valeurs
+  const botPad = 10 // %, laisse de la place en bas pour les labels mois
+  return topPad + (1 - (vv - minV.value) / span.value) * (100 - topPad - botPad)
+}
+function pctPts(data) { return data.map((v, i) => v == null ? null : pctX(i) + ',' + pctY(v)).filter(Boolean).join(' ') }
 </script>
 
 <template>
@@ -133,42 +142,35 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
       </svg>
     </div>
 
-    <!-- Mode barres SVG unifié : avec ou sans superposition (fond pastel plan + lignes tendance) -->
-    <div v-else class="line-ch">
-      <svg :viewBox="'0 0 ' + CH.w + ' ' + CH.h" class="lch-svg">
-        <rect v-if="currentIndex >= 0" :x="x(currentIndex) - bandW / 2" :y="CH.pt" :width="bandW" :height="CH.h - CH.pt - CH.pb" class="lch-now" />
-        <line v-for="g in gl" :key="'gr' + g" :x1="CH.pl" :x2="CH.w - CH.pr" :y1="gridY(g)" :y2="gridY(g)" class="lch-grid" />
-        <!-- Barres de fond : Plan, pastel, un peu plus larges que la barre principale -->
-        <template v-for="(bgS, si) in bgSeries" :key="'bg' + si">
-          <template v-for="(v, i) in bgS.data" :key="'bgv' + si + '-' + i">
-            <rect v-if="v != null" :x="barCX(i, si) - barBgW()/2" :y="barY(v)" :width="barBgW()" :height="barHeight(v)" :fill="bgS.color" opacity="0.28" rx="2" ry="2"><title>{{ labels[i] }} — {{ bgS.label }} : {{ format(v) }}</title></rect>
+    <!-- Mode barres HTML (le rendu de référence choisi par l'utilisateur) : compact, barres
+         fines, labels mois en bas. Plan et Tendance sont superposés en overlay :
+         - Plan : barre pastel plus large positionnée en absolu DERRIÈRE la barre de Réalisation
+                  de la même année (via un div .ch-bar-bg sœur dans .ch-bars).
+         - Tendance : SVG absolute par-dessus TOUT le .ch, polyline en coordonnées 0-100 (%). -->
+    <div v-else class="ch">
+      <div v-for="(mo, i) in labels" :key="i" class="ch-group" :class="{ 'grp-now': i === currentIndex }">
+        <div class="ch-bars">
+          <template v-for="(s, si) in series" :key="si">
+            <div v-if="s.data[i] != null" class="ch-bar-slot" :style="{ width: (series.length === 1 ? 82 : Math.floor(84 / series.length)) + '%', maxWidth: (series.length === 1 ? 34 : Math.floor(72 / series.length)) + 'px' }">
+              <!-- Overlay Plan : barre pastel plus large, DERRIÈRE la barre principale -->
+              <div v-if="bgSeries[si] && bgSeries[si].data[i] != null" class="ch-bar-bg" :style="{ height: barH(bgSeries[si].data[i]), backgroundColor: bgSeries[si].color }" :title="mo + ' — ' + bgSeries[si].label + ' : ' + format(bgSeries[si].data[i])"></div>
+              <!-- Barre principale : Réalisation -->
+              <div class="ch-bar" :class="{ clic: clickable, 'bar-now': estEnCours(i, si) }" @click.stop="clickable && emit('pick', i, si)" :style="{ height: barH(s.data[i]), backgroundColor: colOf(s, s.data[i]) }" :title="mo + ' — ' + s.label + ' : ' + format(s.data[i]) + (estEnCours(i, si) ? ' (mois en cours, incomplet)' : '')"><span v-if="showValues && s.data[i]" class="ch-val" :class="{ rot: series.length > 1 }">{{ vfmt(s.data[i]) }}</span></div>
+            </div>
           </template>
-        </template>
-        <!-- Barres principales : Réalisation -->
-        <template v-for="(s, si) in series" :key="'bar' + si">
-          <template v-for="(v, i) in s.data" :key="'barv' + si + '-' + i">
-            <rect v-if="v != null" :x="barCX(i, si) - barMainW()/2" :y="barY(v)" :width="barMainW()" :height="barHeight(v)" :fill="colOf(s, v)" rx="2" ry="2" :class="{ 'bar-now-svg': estEnCours(i, si) }"><title>{{ labels[i] }} — {{ s.label }} : {{ format(v) }}{{ estEnCours(i, si) ? ' (mois en cours, incomplet)' : '' }}</title></rect>
-            <text v-if="showValues && v != null" :x="barCX(i, si)" :y="barY(v) - 5" text-anchor="middle" class="mc-val multi" :fill="s.color">{{ vfmt(v) }}</text>
+        </div>
+        <div class="ch-lbl">{{ mo }}</div>
+      </div>
+      <!-- Overlay Tendance : SVG positionné en absolu par-dessus le graphe -->
+      <svg v-if="lineSeries.length" class="ch-overlay-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <polyline v-for="(ls, li) in lineSeries" :key="'ovln' + li" :points="pctPts(ls.data)" fill="none" :stroke="ls.color" :stroke-dasharray="ls.dash === true ? '1 1' : '0.8 1.2'" stroke-width="0.4" :opacity="ls.opacity != null ? ls.opacity : 0.9" vector-effect="non-scaling-stroke" />
+        <template v-for="(ls, li) in lineSeries" :key="'ovp' + li">
+          <template v-for="(v, i) in ls.data" :key="'ovp' + li + '-' + i">
+            <circle v-if="v != null" :cx="pctX(i)" :cy="pctY(v)" r="0.6" :fill="ls.color" :opacity="ls.opacity != null ? ls.opacity : 0.9" vector-effect="non-scaling-stroke" />
           </template>
-        </template>
-        <!-- Lignes de tendance : lissées, par-dessus -->
-        <polyline v-for="(ls, li) in lineSeries" :key="'ln' + li" :points="pts(ls.data)" fill="none" :stroke="ls.color" :stroke-dasharray="ls.dash === true ? '5 4' : (ls.dash || '')" :stroke-width="ls.width || 2.5" stroke-linecap="round" stroke-linejoin="round" :opacity="ls.opacity != null ? ls.opacity : 1" />
-        <!-- Points sur la ligne de tendance -->
-        <template v-for="(ls, li) in lineSeries" :key="'lnp' + li">
-          <template v-for="(v, i) in ls.data" :key="'lnp' + li + '-' + i">
-            <circle v-if="v != null" :cx="x(i)" :cy="y(v)" r="2.6" :fill="ls.color" :opacity="ls.opacity != null ? ls.opacity : 1"><title>{{ labels[i] }} — {{ ls.label }} : {{ format(v) }}</title></circle>
-          </template>
-        </template>
-        <!-- Libellés mois -->
-        <text v-for="(mo, i) in labels" :key="'lb' + i" :x="x(i)" :y="CH.h - 8" text-anchor="middle" class="lch-lbl" :class="{ now: i === currentIndex }">{{ mo }}</text>
-        <template v-if="clickable">
-          <rect v-for="(mo, i) in labels" :key="'h' + i" :x="x(i) - bandW / 2" :y="CH.pt" :width="bandW" :height="CH.h - CH.pt - CH.pb" fill="transparent" class="mc-hit" @click="emit('pick', i)"><title>{{ mo }}</title></rect>
         </template>
       </svg>
     </div>
-
-    <!-- Le mode barres HTML historique a été remplacé par le rendu SVG unifié ci-dessus,
-         pour garantir la même dimension et la même apparence avec ou sans overlay. -->
   </div>
 </template>
 
@@ -180,13 +182,17 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
 .ch-switch-spacer { height: 30px; margin-bottom: 6px; }
 .ch-switch button { background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 600; color: #64748b; padding: 5px 11px; border-radius: 6px; cursor: pointer; transition: background .15s ease, color .15s ease; }
 .ch-switch button.on { background: #fff; color: #0f766e; box-shadow: 0 1px 2px rgba(16,24,40,.08); }
-.line-ch { width: 100%; height: 230px; }
-.lch-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.line-ch { width: 100%; }
+.lch-svg { width: 100%; height: auto; display: block; overflow: visible; }
 .lch-grid { stroke: #e2e8f0; stroke-width: 1; }
 .mc-pt { stroke: #fff; stroke-width: 1.5; cursor: pointer; }
 .mc-pt:hover { r: 5; }
 .lch-lbl { fill: #64748b; font-size: 13px; font-weight: 700; }
-.ch { display: flex; align-items: flex-end; gap: 3px; height: 230px; padding-top: 24px; box-sizing: border-box; }
+.ch { display: flex; align-items: flex-end; gap: 3px; height: 230px; padding-top: 24px; box-sizing: border-box; position: relative; }
+.ch-bar-slot { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; }
+.ch-bar-bg { position: absolute; left: -4px; right: -4px; bottom: 0; border-radius: 3px 3px 0 0; opacity: 0.28; pointer-events: none; z-index: 0; }
+.ch-bar-slot .ch-bar { position: relative; width: 100%; z-index: 1; }
+.ch-overlay-svg { position: absolute; left: 0; right: 0; top: 0; bottom: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 .ch-group { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; height: 100%; }
 .ch-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
 .ch-bar { position: relative; border-radius: 5px 5px 2px 2px; min-height: 2px; transition: height .45s cubic-bezier(.4,0,.2,1); background-image: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 55%); }
