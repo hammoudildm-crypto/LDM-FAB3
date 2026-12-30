@@ -535,6 +535,37 @@ function toggleAnnee(y) {
   anneesActives.value = s
 }
 const montrerTendance = ref(false)
+const montrerPlan = ref(false)
+// Plan mensuel par atelier pour une année y quelconque (généralisation de
+// planParAtelierMois à toutes les années). Utilisé pour superposer le plan
+// à la courbe du réalisé dans le graphe « Comparaison mensuelle par atelier ».
+function planParAtelierMoisAnnee(y) {
+  const res = {}
+  for (const ph of PHASES) res[ph] = Array(12).fill(0)
+  const parProduit = {}
+  for (const r of planRows.value) {
+    if (Number(r.annee) !== Number(y)) continue
+    const pr = r.produits; if (!pr || !pr.id) continue
+    if (partSel.value && (!pr.donneurs_ordre || pr.donneurs_ordre.nom !== partSel.value)) continue
+    const mi = Number(r.mois) - 1; if (mi < 0 || mi > 11) continue
+    if (!parProduit[pr.id]) parProduit[pr.id] = { gamme: Array.isArray(pr.gamme) ? pr.gamme : [], taille: Number(pr.taille_lot || 0), pcsu: Number(pr.pcsu || 0), mois: Array(12).fill(0) }
+    parProduit[pr.id].mois[mi] += Number(r.quantite_planifiee || 0)
+  }
+  for (const id in parProduit) {
+    const o = parProduit[id]; if (o.taille <= 0) continue
+    const gset = new Set(o.gamme.map(g => String(g).toLowerCase().trim()))
+    for (const ph of PHASES) {
+      const compte = (ph === 'Livraison Vrac' || ph === 'Conditionnement') ? true : gset.has(ph.toLowerCase())
+      if (!compte) continue
+      for (let mi = 0; mi < 12; mi++) {
+        const bo = o.mois[mi]; if (bo <= 0) continue
+        res[ph][mi] += metrique.value === 'boites' ? bo : (metrique.value === 'ca' ? bo * o.pcsu : bo / o.taille)
+      }
+    }
+  }
+  for (const ph of PHASES) res[ph] = res[ph].map(x => Math.round(x))
+  return res
+}
 // Droite de tendance (régression linéaire) sur les nMois premiers mois.
 function tendance(data, nMois) {
   const out = Array(12).fill(null)
@@ -557,13 +588,27 @@ const seriesChart = computed(() => {
     label: String(y), color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
     data: matriceChart.value[atelierSel.value][y]
   }))
-  if (!montrerTendance.value) return base
-  const trends = ans.map(y => ({
-    label: y + ' · tendance',
-    color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-    data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12)
-  }))
-  return [...base, ...trends]
+  const out = [...base]
+  if (montrerTendance.value) {
+    for (const y of ans) out.push({
+      label: y + ' · tendance',
+      color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
+      data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12),
+      dash: '4,3'
+    })
+  }
+  if (montrerPlan.value) {
+    for (const y of ans) {
+      const plan = planParAtelierMoisAnnee(y)[atelierSel.value] || Array(12).fill(0)
+      if (plan.some(v => v > 0)) out.push({
+        label: 'Plan ' + y,
+        color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
+        data: plan,
+        dash: '6,4'
+      })
+    }
+  }
+  return out
 })
 
 // --- Clic sur une barre : les lots de ce mois / cette année pour l'atelier ---
@@ -1145,7 +1190,12 @@ onMounted(charger)
         <div class="card-head">
           <h2 class="card-title">Comparaison mensuelle par atelier</h2>
         </div>
-        <div class="chart-titre">{{ atelierSel }} — {{ sousTitreChart }}</div>
+        <div class="chart-titre">{{ atelierSel }} — {{ sousTitreChart }}
+          <span class="chart-toggles">
+            <button type="button" class="ct-btn" :class="{ on: montrerPlan }" @click="montrerPlan = !montrerPlan" title="Superposer le plan mensuel (PDP) de chaque année active">📋 Plan</button>
+            <button type="button" class="ct-btn" :class="{ on: montrerTendance }" @click="montrerTendance = !montrerTendance" title="Superposer la droite de tendance de chaque année active">📈 Tendance</button>
+          </span>
+        </div>
         <div class="chart-wrap">
           <MiniChart v-if="seriesChart.length" :series="seriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
           <p v-else class="empty">Sélectionne au moins une année pour afficher le graphe.</p>
@@ -1500,7 +1550,11 @@ table.grid tfoot td { border-top: 2px solid #e2e8f0; border-bottom: 0; backgroun
 .btn-row button.on { background: #0f766e; border-color: #0f766e; color: #fff; }
 .an-dot { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .btn-row button.an-btn.on .an-dot { background: #fff; }
-.chart-titre { font-size: 12px; font-weight: 700; color: #0f766e; margin: 2px 0 1px; }
+.chart-titre { font-size: 12px; font-weight: 700; color: #0f766e; margin: 2px 0 1px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.chart-toggles { display: inline-flex; gap: 6px; }
+.ct-btn { font: inherit; font-size: 11px; font-weight: 700; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 7px; padding: 4px 9px; cursor: pointer; }
+.ct-btn:hover { background: #e2e8f0; }
+.ct-btn.on { background: #0f766e; border-color: #0f766e; color: #fff; }
 .chart-wrap { margin-top: 2px; }
 
 @media (max-width: 700px) {
