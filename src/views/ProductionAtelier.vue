@@ -931,7 +931,8 @@ const planTotals = computed(() => {
 //  - boites   = boites_fabriquees réellement saisies (réalisé effectif)
 // Garantit la cohérence : KPI(Tous) = KPI(sèche) + KPI(semi) + KPI(hormonal) + KPI(otc).
 const realTotals = computed(() => {
-  let aL = 0, aBth = 0, aBfab = 0, aC = 0, mL = 0, mBth = 0, mBfab = 0, mC = 0
+  let aL = 0, aBth = 0, aBfab = 0, aCth = 0, aC = 0
+  let mL = 0, mBth = 0, mBfab = 0, mCth = 0, mC = 0
   for (const o of ofs.value) {
     const d = o.date_fin_fabrication; if (!d) continue
     const dt = new Date(d); if (dt.getFullYear() !== anneeCourante) continue
@@ -941,13 +942,14 @@ const realTotals = computed(() => {
     const bfab = Number(o.boites_fabriquees || 0)
     const pcsu = Number(p.pcsu || 0)
     const l = 1 // 1 ordre = 1 lot
-    const c = bfab * pcsu
-    aL += l; aBth += bth; aBfab += bfab; aC += c
-    if (dt.getMonth() === moisCourant) { mL += l; mBth += bth; mBfab += bfab; mC += c }
+    const cth = bth * pcsu   // CA théorique (si tous les lots atteignaient leur taille cible)
+    const c = bfab * pcsu    // CA réel (basé sur les boîtes déclarées)
+    aL += l; aBth += bth; aBfab += bfab; aCth += cth; aC += c
+    if (dt.getMonth() === moisCourant) { mL += l; mBth += bth; mBfab += bfab; mCth += cth; mC += c }
   }
   return {
-    an:   { lots: aL, boitesTh: aBth, boites: aBfab, ca: aC },
-    mois: { lots: mL, boitesTh: mBth, boites: mBfab, ca: mC }
+    an:   { lots: aL, boitesTh: aBth, boites: aBfab, caTh: aCth, ca: aC },
+    mois: { lots: mL, boitesTh: mBth, boites: mBfab, caTh: mCth, ca: mC }
   }
 })
 // CA compact en DA pour les KPIs
@@ -1257,14 +1259,16 @@ onMounted(charger)
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(realTotals.an.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes théorique</span><span class="pk-v pk-th">{{ fmt(Math.round(realTotals.an.boitesTh)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes réelles déclarés</span><span class="pk-v">{{ fmt(Math.round(realTotals.an.boites)) }}</span></div>
-          <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(realTotals.an.ca) }}</span></div>
+          <div class="pk-row"><span class="pk-l">CA théorique</span><span class="pk-v pk-th">{{ fmtDA(realTotals.an.caTh) }}</span></div>
+          <div class="pk-row"><span class="pk-l">CA réel</span><span class="pk-v">{{ fmtDA(realTotals.an.ca) }}</span></div>
         </div>
         <div class="pk-card pk-real">
           <div class="pk-h">Réalisation du mois <span class="pk-sub">· {{ MOIS_LONG[moisCourant] }}</span></div>
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(realTotals.mois.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes théorique</span><span class="pk-v pk-th">{{ fmt(Math.round(realTotals.mois.boitesTh)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes réelles déclarés</span><span class="pk-v">{{ fmt(Math.round(realTotals.mois.boites)) }}</span></div>
-          <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(realTotals.mois.ca) }}</span></div>
+          <div class="pk-row"><span class="pk-l">CA théorique</span><span class="pk-v pk-th">{{ fmtDA(realTotals.mois.caTh) }}</span></div>
+          <div class="pk-row"><span class="pk-l">CA réel</span><span class="pk-v">{{ fmtDA(realTotals.mois.ca) }}</span></div>
         </div>
       </section>
       <p class="prod-kpis-note">Plan = PDP · Réalisation = délivrable fabrication (Livraison Vrac). CA nominal (boîtes × prix de cession).</p>
