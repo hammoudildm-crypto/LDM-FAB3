@@ -585,48 +585,47 @@ function tendance(data, nMois) {
 }
 // Index de la série correspondant à l'année en cours, pour colorer sa barre du mois en cours
 const idxSerieAnneeCourante = computed(() => seriesChart.value.findIndex(s => s.label === String(anneeCourante)))
-// Styles par type de série, pour que Plan / Réalisation / Tendance soient
-// visuellement distincts quand on les affiche en même temps :
-//  - Réalisation : trait plein, épais (ancrage visuel principal)
-//  - Plan        : trait pointillé long
-//  - Tendance    : trait pointillé fin + transparence
+// Séries principales : UNIQUEMENT la Réalisation (barres épaisses en mode Barres,
+// trait plein en mode Courbes/Aires).
 const seriesChart = computed(() => {
   const ans = ANNEES_COMP.filter(y => anneesActives.value.has(y))
-  const out = []
-  // Réalisation (trait plein) — toujours affichée
-  for (const y of ans) {
-    out.push({
-      label: String(y) + ' · Réalisation',
+  return ans.map(y => ({
+    label: String(y) + ' · Réalisation',
+    color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
+    data: matriceChart.value[atelierSel.value][y],
+    width: 3
+  }))
+})
+// Séries « fond » (Plan) : en mode Barres, s'affichent comme des barres pastel légèrement
+// plus larges derrière la barre de Réalisation de la même année (appariement par index).
+// En mode Courbes/Aires, s'affichent comme pointillés longs.
+const bgSeriesChart = computed(() => {
+  if (!montrerPlan.value) return []
+  const ans = ANNEES_COMP.filter(y => anneesActives.value.has(y))
+  return ans.map(y => {
+    const plan = planParAtelierMoisAnnee(y)[atelierSel.value] || Array(12).fill(0)
+    return {
+      label: String(y) + ' · Plan',
       color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-      data: matriceChart.value[atelierSel.value][y],
-      width: 3
-    })
-  }
-  // Plan (pointillé long)
-  if (montrerPlan.value) {
-    for (const y of ans) {
-      const plan = planParAtelierMoisAnnee(y)[atelierSel.value] || Array(12).fill(0)
-      if (plan.some(v => v > 0)) out.push({
-        label: String(y) + ' · Plan',
-        color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-        data: plan,
-        dash: '7,4',
-        width: 2.5
-      })
+      data: plan,
+      dash: '7,4',
+      width: 2.5
     }
-  }
-  // Tendance (pointillé fin, semi-transparent)
-  if (montrerTendance.value) {
-    for (const y of ans) out.push({
-      label: String(y) + ' · Tendance',
-      color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
-      data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12),
-      dash: '2,3',
-      width: 2,
-      opacity: 0.75
-    })
-  }
-  return out
+  })
+})
+// Séries « lignes superposées » (Tendance) : s'affichent par-dessus barres ou courbes,
+// en pointillé fin semi-transparent. Les données sont lissées (régression + moyenne mobile).
+const lineSeriesChart = computed(() => {
+  if (!montrerTendance.value) return []
+  const ans = ANNEES_COMP.filter(y => anneesActives.value.has(y))
+  return ans.map(y => ({
+    label: String(y) + ' · Tendance',
+    color: COULEURS_ANNEES[ANNEES_COMP.indexOf(y)] || '#0f766e',
+    data: tendance(matriceChart.value[atelierSel.value][y], y >= anneeCourante ? moisCourant : 12),
+    dash: '2,3',
+    width: 2,
+    opacity: 0.8
+  }))
 })
 // Mode « Tout afficher » (Plan + Tendance) en un clic.
 const toutAfficher = computed(() => montrerPlan.value && montrerTendance.value)
@@ -1302,14 +1301,15 @@ onMounted(charger)
         </div>
         <!-- Légende des styles de ligne (visible quand une série en plus de la réalisation est affichée) -->
         <div v-if="montrerPlan || montrerTendance" class="chart-legend">
-          <span class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="3"/></svg> <b>Réalisation</b> (trait plein)</span>
-          <span v-if="montrerPlan" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2.5" stroke-dasharray="7 4"/></svg> <b>Plan</b> (pointillé long)</span>
-          <span v-if="montrerTendance" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2" stroke-dasharray="2 3" opacity="0.75"/></svg> <b>Tendance</b> (pointillé fin)</span>
+          <span class="cl-item"><svg width="28" height="12"><rect x="2" y="1" width="24" height="10" fill="#0f172a"/></svg> <b>Réalisation</b> (barre pleine / trait plein)</span>
+          <span v-if="montrerPlan" class="cl-item"><svg width="28" height="12"><rect x="0" y="1" width="28" height="10" fill="#0f172a" opacity="0.28"/></svg> <b>Plan</b> (barre pastel plus large derrière / pointillé long en Courbes)</span>
+          <span v-if="montrerTendance" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2.5" stroke-dasharray="2 3" opacity="0.8"/></svg> <b>Tendance</b> (courbe lissée pointillée)</span>
           <span class="cl-item cl-note">· La couleur = l'année (voir filtre « Années »)</span>
         </div>
         <div class="chart-wrap">
-          <MiniChart v-if="seriesChart.length" :series="seriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" :force-style="(montrerPlan || montrerTendance) ? 'courbes' : ''" clickable @pick="ouvrirBarrePA" />
-          <p v-if="montrerPlan || montrerTendance" class="chart-mode-note">Mode Courbes forcé pour afficher les pointillés Plan / Tendance. Désactive-les pour revenir au choix Barres/Aires/Courbes.</p>
+          <MiniChart v-if="seriesChart.length" :series="seriesChart" :bg-series="bgSeriesChart" :line-series="lineSeriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
+          <p v-if="montrerPlan" class="chart-mode-note">Plan superposé en barres pastel derrière la Réalisation de la même année.</p>
+          <p v-if="montrerTendance" class="chart-mode-note">Tendance lissée affichée en courbe pointillée par-dessus les barres.</p>
           <p v-else class="empty">Sélectionne au moins une année pour afficher le graphe.</p>
         </div>
         <p v-if="partSel" class="pa-filter-note">Filtre partenaire : <b>{{ partSel }}</b> · les années passées sans détail au lot conservent l'historique global (non ventilable par partenaire).</p>

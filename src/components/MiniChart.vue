@@ -23,7 +23,14 @@ const props = defineProps({
   // Style imposé par le parent (optionnel) : 'courbes' | 'aires' | 'barres'.
   // Si fourni, il supplante le choix utilisateur. Utile pour forcer un mode
   // selon les séries affichées (ex. courbes quand plan/tendance actifs).
-  forceStyle: { type: String, default: '' }
+  forceStyle: { type: String, default: '' },
+  // Séries affichées comme barres de fond pastel, derrière les barres principales.
+  // Doivent être appariées à `series` (même longueur, même ordre). Utile pour superposer
+  // un Plan au Réalisé sans masquer la lecture.
+  bgSeries: { type: Array, default: () => [] },
+  // Séries affichées en polylines superposées (par-dessus barres ou courbes).
+  // Utile pour une droite de tendance lissée au-dessus des barres.
+  lineSeries: { type: Array, default: () => [] }
 })
 function estEnCours(i, si) {
   return props.currentIndex >= 0 && i === props.currentIndex
@@ -67,6 +74,25 @@ function area(data) {
 function barH(v) { const vv = Math.max(minV.value, Math.min(Number(v), maxV.value)); return ((vv - minV.value) / span.value * 100) + '%' }
 function colOf(s, v) { return (s.threshold != null && v != null && v < s.threshold && s.low) ? s.low : s.color }
 const gl = [0, 0.25, 0.5, 0.75, 1]
+
+// Mode barres SVG : utilisé dès qu'il y a des séries de fond (plan) ou de ligne (tendance)
+// à superposer sur les barres. Permet de poser plan et tendance sans casser la lecture.
+const hasOverlay = computed(() => props.bgSeries.length > 0 || props.lineSeries.length > 0)
+// Largeur disponible d'une "colonne" (groupe de barres pour un mois donné), en px SVG.
+const barGroupW = computed(() => Math.max(10, bandW.value * 0.78))
+// Largeur d'une barre principale, selon le nombre de séries côte à côte.
+function barMainW() { const nS = Math.max(1, props.series.length); return barGroupW.value / nS * 0.84 }
+// Largeur d'une barre de fond (pastel), un peu plus large pour « déborder » autour de la barre principale.
+function barBgW() { return barMainW() + 6 }
+// Centre X de la barre si dans le groupe du mois i.
+function barCX(i, si) {
+  const nS = Math.max(1, props.series.length)
+  const gw = barGroupW.value
+  const step = gw / nS
+  return x(i) - gw / 2 + step * (si + 0.5)
+}
+function barY(v) { return y(v) }
+function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
 </script>
 
 <template>
@@ -105,6 +131,41 @@ const gl = [0, 0.25, 0.5, 0.75, 1]
       </svg>
     </div>
 
+    <!-- Mode barres SVG avec superposition : fond pastel (plan) + lignes (tendance) -->
+    <div v-else-if="hasOverlay" class="line-ch">
+      <svg :viewBox="'0 0 ' + CH.w + ' ' + CH.h" class="lch-svg">
+        <rect v-if="currentIndex >= 0" :x="x(currentIndex) - bandW / 2" :y="CH.pt" :width="bandW" :height="CH.h - CH.pt - CH.pb" class="lch-now" />
+        <line v-for="g in gl" :key="'gr' + g" :x1="CH.pl" :x2="CH.w - CH.pr" :y1="gridY(g)" :y2="gridY(g)" class="lch-grid" />
+        <!-- Barres de fond : Plan, pastel, un peu plus larges que la barre principale -->
+        <template v-for="(bgS, si) in bgSeries" :key="'bg' + si">
+          <template v-for="(v, i) in bgS.data" :key="'bgv' + si + '-' + i">
+            <rect v-if="v != null" :x="barCX(i, si) - barBgW()/2" :y="barY(v)" :width="barBgW()" :height="barHeight(v)" :fill="bgS.color" opacity="0.28" rx="2" ry="2"><title>{{ labels[i] }} — {{ bgS.label }} : {{ format(v) }}</title></rect>
+          </template>
+        </template>
+        <!-- Barres principales : Réalisation -->
+        <template v-for="(s, si) in series" :key="'bar' + si">
+          <template v-for="(v, i) in s.data" :key="'barv' + si + '-' + i">
+            <rect v-if="v != null" :x="barCX(i, si) - barMainW()/2" :y="barY(v)" :width="barMainW()" :height="barHeight(v)" :fill="colOf(s, v)" rx="2" ry="2" :class="{ 'bar-now-svg': estEnCours(i, si) }"><title>{{ labels[i] }} — {{ s.label }} : {{ format(v) }}{{ estEnCours(i, si) ? ' (mois en cours, incomplet)' : '' }}</title></rect>
+            <text v-if="showValues && v != null" :x="barCX(i, si)" :y="barY(v) - 5" text-anchor="middle" class="mc-val multi" :fill="s.color">{{ vfmt(v) }}</text>
+          </template>
+        </template>
+        <!-- Lignes de tendance : lissées, par-dessus -->
+        <polyline v-for="(ls, li) in lineSeries" :key="'ln' + li" :points="pts(ls.data)" fill="none" :stroke="ls.color" :stroke-dasharray="ls.dash === true ? '5 4' : (ls.dash || '')" :stroke-width="ls.width || 2.5" stroke-linecap="round" stroke-linejoin="round" :opacity="ls.opacity != null ? ls.opacity : 1" />
+        <!-- Points sur la ligne de tendance -->
+        <template v-for="(ls, li) in lineSeries" :key="'lnp' + li">
+          <template v-for="(v, i) in ls.data" :key="'lnp' + li + '-' + i">
+            <circle v-if="v != null" :cx="x(i)" :cy="y(v)" r="2.6" :fill="ls.color" :opacity="ls.opacity != null ? ls.opacity : 1"><title>{{ labels[i] }} — {{ ls.label }} : {{ format(v) }}</title></circle>
+          </template>
+        </template>
+        <!-- Libellés mois -->
+        <text v-for="(mo, i) in labels" :key="'lb' + i" :x="x(i)" :y="CH.h - 8" text-anchor="middle" class="lch-lbl" :class="{ now: i === currentIndex }">{{ mo }}</text>
+        <template v-if="clickable">
+          <rect v-for="(mo, i) in labels" :key="'h' + i" :x="x(i) - bandW / 2" :y="CH.pt" :width="bandW" :height="CH.h - CH.pt - CH.pb" fill="transparent" class="mc-hit" @click="emit('pick', i)"><title>{{ mo }}</title></rect>
+        </template>
+      </svg>
+    </div>
+
+    <!-- Mode barres HTML classique : utilisé quand il n'y a ni fond ni ligne superposée -->
     <div v-else class="ch">
       <div v-for="(mo, i) in labels" :key="i" class="ch-group" :class="{ 'grp-now': i === currentIndex }">
         <div class="ch-bars">
