@@ -133,8 +133,8 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
       </svg>
     </div>
 
-    <!-- Mode barres SVG avec superposition : fond pastel (plan) + lignes (tendance) -->
-    <div v-else-if="hasOverlay" class="line-ch">
+    <!-- Mode barres SVG unifié : avec ou sans superposition (fond pastel plan + lignes tendance) -->
+    <div v-else class="line-ch">
       <svg :viewBox="'0 0 ' + CH.w + ' ' + CH.h" class="lch-svg">
         <rect v-if="currentIndex >= 0" :x="x(currentIndex) - bandW / 2" :y="CH.pt" :width="bandW" :height="CH.h - CH.pt - CH.pb" class="lch-now" />
         <line v-for="g in gl" :key="'gr' + g" :x1="CH.pl" :x2="CH.w - CH.pr" :y1="gridY(g)" :y2="gridY(g)" class="lch-grid" />
@@ -167,17 +167,8 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
       </svg>
     </div>
 
-    <!-- Mode barres HTML classique : utilisé quand il n'y a ni fond ni ligne superposée -->
-    <div v-else class="ch">
-      <div v-for="(mo, i) in labels" :key="i" class="ch-group" :class="{ 'grp-now': i === currentIndex }">
-        <div class="ch-bars">
-          <template v-for="(s, si) in series" :key="si">
-            <div v-if="s.data[i] != null" class="ch-bar" :class="{ clic: clickable, 'bar-now': estEnCours(i, si) }" @click.stop="clickable && emit('pick', i, si)" :style="{ height: barH(s.data[i]), backgroundColor: colOf(s, s.data[i]), width: (series.length === 1 ? 82 : Math.floor(84 / series.length)) + '%', maxWidth: (series.length === 1 ? 34 : Math.floor(72 / series.length)) + 'px' }" :title="mo + ' — ' + s.label + ' : ' + format(s.data[i]) + (estEnCours(i, si) ? ' (mois en cours, incomplet)' : '')"><span v-if="showValues && s.data[i]" class="ch-val" :class="{ rot: series.length > 1 }">{{ vfmt(s.data[i]) }}</span></div>
-          </template>
-        </div>
-        <div class="ch-lbl">{{ mo }}</div>
-      </div>
-    </div>
+    <!-- Le mode barres HTML historique a été remplacé par le rendu SVG unifié ci-dessus,
+         pour garantir la même dimension et la même apparence avec ou sans overlay. -->
   </div>
 </template>
 
