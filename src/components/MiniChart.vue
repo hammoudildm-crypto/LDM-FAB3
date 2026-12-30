@@ -55,7 +55,9 @@ const styleGraphe = computed({
 })
 const vfmt = computed(() => props.valueFormat || props.format)
 
-const CH = { w: 820, h: 240, pl: 12, pr: 12, pt: 32, pb: 26 }
+// viewBox : ratio ~820/170 ≈ 4.82 → pour une largeur affichée de ~1100 px, la hauteur
+// naturelle du SVG tombe autour de 230 px, cohérente avec le mode barres HTML (height: 230).
+const CH = { w: 820, h: 170, pl: 12, pr: 12, pt: 28, pb: 24 }
 const n = computed(() => props.labels.length)
 const bandW = computed(() => (CH.w - CH.pl - CH.pr) / Math.max(1, n.value - 1))
 const maxV = computed(() => props.max || Math.max(1, ...props.series.flatMap(s => s.data.map(v => Number(v) || 0))))
@@ -187,13 +189,13 @@ function barHeight(v) { return Math.max(0, CH.h - CH.pb - y(v)) }
 .ch-switch-spacer { height: 30px; margin-bottom: 6px; }
 .ch-switch button { background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 600; color: #64748b; padding: 5px 11px; border-radius: 6px; cursor: pointer; transition: background .15s ease, color .15s ease; }
 .ch-switch button.on { background: #fff; color: #0f766e; box-shadow: 0 1px 2px rgba(16,24,40,.08); }
-.line-ch { width: 100%; }
-.lch-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.line-ch { width: 100%; height: 230px; }
+.lch-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .lch-grid { stroke: #e2e8f0; stroke-width: 1; }
 .mc-pt { stroke: #fff; stroke-width: 1.5; cursor: pointer; }
 .mc-pt:hover { r: 5; }
 .lch-lbl { fill: #64748b; font-size: 13px; font-weight: 700; }
-.ch { display: flex; align-items: flex-end; gap: 3px; aspect-ratio: 820 / 240; min-height: 200px; max-height: 420px; padding-top: 24px; box-sizing: border-box; }
+.ch { display: flex; align-items: flex-end; gap: 3px; height: 230px; padding-top: 24px; box-sizing: border-box; }
 .ch-group { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; height: 100%; }
 .ch-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
 .ch-bar { position: relative; border-radius: 5px 5px 2px 2px; min-height: 2px; transition: height .45s cubic-bezier(.4,0,.2,1); background-image: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 55%); }
