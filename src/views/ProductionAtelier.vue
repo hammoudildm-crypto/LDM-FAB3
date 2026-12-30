@@ -1315,17 +1315,14 @@ onMounted(charger)
             <button type="button" class="ct-btn ct-all" :class="{ on: toutAfficher }" @click="basculerTout" title="Afficher plan + tendance + réalisation ensemble pour toutes les années actives">★ Tout afficher</button>
           </span>
         </div>
-        <!-- Légende des styles de ligne (visible quand une série en plus de la réalisation est affichée) -->
-        <div v-if="montrerPlan || montrerTendance" class="chart-legend">
-          <span class="cl-item"><svg width="28" height="12"><rect x="2" y="1" width="24" height="10" fill="#0f172a"/></svg> <b>Réalisation</b> (toutes les années)</span>
-          <span v-if="montrerPlan" class="cl-item"><svg width="28" height="12"><rect x="0" y="1" width="28" height="10" fill="#0f172a" opacity="0.28"/></svg> <b>Plan {{ anneeCourante }}</b> (barre pastel derrière)</span>
-          <span v-if="montrerTendance" class="cl-item"><svg width="28" height="10"><line x1="0" y1="5" x2="28" y2="5" stroke="#0f172a" stroke-width="2.5" stroke-dasharray="2 3" opacity="0.9"/></svg> <b>Tendance {{ anneeCourante }}</b> (courbe lissée)</span>
-          <span class="cl-item cl-note">· La couleur = l'année (voir filtre « Années »)</span>
-        </div>
+        <!-- Légende compacte : positionnée en haut à droite, ne réduit pas la hauteur du graphe -->
         <div class="chart-wrap">
+          <div v-if="montrerPlan || montrerTendance" class="chart-legend chart-legend-inline">
+            <span v-if="montrerPlan" class="cl-item"><svg width="20" height="10"><rect x="0" y="0" width="20" height="10" fill="#0f172a" opacity="0.28"/></svg> Plan {{ anneeCourante }}</span>
+            <span v-if="montrerTendance" class="cl-item"><svg width="20" height="8"><line x1="0" y1="4" x2="20" y2="4" stroke="#0f172a" stroke-width="2" stroke-dasharray="2 3" opacity="0.9"/></svg> Tendance {{ anneeCourante }}</span>
+          </div>
           <template v-if="seriesChart.length">
             <MiniChart :series="seriesChart" :bg-series="bgSeriesChart" :line-series="lineSeriesChart" :labels="MOIS" :show-switch="true" :show-values="true" :value-format="fmtValChart" :current-index="moisCourant" :current-serie="idxSerieAnneeCourante" clickable @pick="ouvrirBarrePA" />
-            <p v-if="montrerPlan || montrerTendance" class="chart-mode-note">Plan et Tendance limités à l'année courante ({{ anneeCourante }}) pour garder le graphe lisible malgré la comparaison multi-années.</p>
           </template>
           <p v-else class="empty">Sélectionne au moins une année pour afficher le graphe.</p>
         </div>
@@ -1698,7 +1695,9 @@ table.grid tfoot td { border-top: 2px solid #e2e8f0; border-bottom: 0; backgroun
 .cl-item b { font-weight: 700; }
 .cl-item.cl-note { color: #94a3b8; font-weight: 500; }
 .chart-mode-note { font-size: 10.5px; color: #94a3b8; margin: 4px 0 0; font-style: italic; }
-.chart-wrap { margin-top: 2px; }
+.chart-wrap { margin-top: 2px; position: relative; }
+.chart-legend-inline { position: absolute; top: 2px; right: 6px; z-index: 2; margin: 0; padding: 4px 8px; background: rgba(255,255,255,0.92); border: 1px solid #e2e8f0; border-radius: 6px; font-size: 10.5px; color: #475569; gap: 10px; flex-wrap: nowrap; }
+.chart-legend-inline .cl-item { display: inline-flex; align-items: center; gap: 4px; }
 
 @media (max-width: 700px) {
   .kpi-grid { grid-template-columns: 1fr; }
