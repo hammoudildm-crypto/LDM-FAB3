@@ -1256,14 +1256,14 @@ onMounted(charger)
           <div class="pk-h">Réalisation annuelle <span class="pk-sub">· {{ anneeCourante }}</span></div>
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(realTotals.an.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes théorique</span><span class="pk-v pk-th">{{ fmt(Math.round(realTotals.an.boitesTh)) }}</span></div>
-          <div class="pk-row"><span class="pk-l">Boîtes réelles</span><span class="pk-v">{{ fmt(Math.round(realTotals.an.boites)) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Boîtes réelles déclarés</span><span class="pk-v">{{ fmt(Math.round(realTotals.an.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(realTotals.an.ca) }}</span></div>
         </div>
         <div class="pk-card pk-real">
           <div class="pk-h">Réalisation du mois <span class="pk-sub">· {{ MOIS_LONG[moisCourant] }}</span></div>
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(realTotals.mois.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes théorique</span><span class="pk-v pk-th">{{ fmt(Math.round(realTotals.mois.boitesTh)) }}</span></div>
-          <div class="pk-row"><span class="pk-l">Boîtes réelles</span><span class="pk-v">{{ fmt(Math.round(realTotals.mois.boites)) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Boîtes réelles déclarés</span><span class="pk-v">{{ fmt(Math.round(realTotals.mois.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(realTotals.mois.ca) }}</span></div>
         </div>
       </section>
