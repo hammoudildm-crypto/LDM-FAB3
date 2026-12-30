@@ -50,15 +50,22 @@ const message = ref('')
 const enCours = ref(false)
 const fichierInput = ref(null)
 const recherche = ref('')
-// Sélection du site de fabrication (filtre). 'tous' = aucun filtre.
-const siteSel = ref('tous')
+// Sélection multiple des sites de fabrication (Set). Vide = tous les sites.
+const sitesSel = ref(new Set())
 const SITES = [
-  { k: 'tous', nom: 'Tous les sites', c: '#64748b' },
   { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
   { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
   { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
   { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
 ]
+// Bascule un site dans la sélection multiple.
+function toggleSite(k) {
+  const s = new Set(sitesSel.value)
+  if (s.has(k)) s.delete(k); else s.add(k)
+  sitesSel.value = s
+}
+function tousLesSites() { sitesSel.value = new Set() }
+const nbSitesSel = computed(() => sitesSel.value.size)
 // Site d'un produit : si configuré manuellement (Référentiels → champ `site`), on
 // l'utilise ; sinon on retombe sur une classification heuristique (code_pf + forme
 // + désignation). Configuration manuelle recommandée pour éviter les confusions
@@ -87,14 +94,23 @@ const nbParSite = computed(() => {
 })
 const snapshotPrecedent = ref(null)   // {c, e} capturé avant un import/vidage, pour revenir en arrière
 const labelSnap = ref('')
+// Produits filtrés par recherche ET sélection multi-sites.
+// La sélection vide (0 site coché) = « tous les sites ».
 const produitsAffiches = computed(() => {
   const q = recherche.value.trim().toLowerCase()
-  const s = siteSel.value
+  const sel = sitesSel.value
   return produits.value.filter(p => {
-    if (s !== 'tous' && siteDe(p) !== s) return false
+    if (sel.size > 0 && !sel.has(siteDe(p))) return false
     if (!q) return true
     return (p.code_pf || '').toLowerCase().includes(q) || (p.designation || '').toLowerCase().includes(q)
   })
+})
+// Produits filtrés par site uniquement (sans recherche) — base pour les KPIs,
+// pour qu'ils restent stables quand on tape dans la recherche.
+const produitsDuSite = computed(() => {
+  const sel = sitesSel.value
+  if (!sel.size) return produits.value
+  return produits.value.filter(p => sel.has(siteDe(p)))
 })
 
 function initCellules() {
@@ -175,9 +191,12 @@ function valeurLigne(p) {
   const pcsu = p.pcsu ? Number(p.pcsu) : 0
   return Math.round(totalLigne(p) * pcsu)
 }
-function totalMois(m) {
+// Total du mois m (toutes lignes). Un paramètre liste optionnel permet de
+// restreindre au périmètre filtré (site ou autre).
+function totalMois(m, liste) {
+  const L = liste || produits.value
   let t = 0
-  for (const p of produits.value) {
+  for (const p of L) {
     const v = cellules[p.id] ? cellules[p.id][m] : ''
     if (v !== '' && v != null) t += Number(v)
   }
@@ -185,21 +204,30 @@ function totalMois(m) {
 }
 const totalGeneral = computed(() => produits.value.reduce((s, p) => s + totalLigne(p), 0))
 const valeurGenerale = computed(() => produits.value.reduce((s, p) => s + valeurLigne(p), 0))
-// KPI du plan de l'année sélectionnée
+// KPI du plan de l'année — recalculés selon la sélection de sites.
+// `produitsDuSite` = produits du périmètre coché (ou tous si rien coché).
 const kpisPlan = computed(() => {
-  const nbPlanifies = produits.value.filter(p => totalLigne(p) > 0).length
-  const nbSansPlan = produits.value.length - nbPlanifies
+  const liste = produitsDuSite.value
+  const totSite = liste.reduce((s, p) => s + totalLigne(p), 0)
+  const valSite = liste.reduce((s, p) => s + valeurLigne(p), 0)
+  const nbPlanifies = liste.filter(p => totalLigne(p) > 0).length
+  const nbSansPlan = liste.length - nbPlanifies
   let moisPic = 0, valPic = 0
-  for (let m = 1; m <= 12; m++) { const v = totalMois(m); if (v > valPic) { valPic = v; moisPic = m } }
-  const moy = totalGeneral.value / 12
+  for (let m = 1; m <= 12; m++) { const v = totalMois(m, liste); if (v > valPic) { valPic = v; moisPic = m } }
+  const moy = totSite / 12
   const M = (n) => n >= 1e6 ? (n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M' : fmt(Math.round(n))
+  // Suffixe de libellé selon la sélection : « (3 sites) » ou « (Forme sèche) » ou rien.
+  const sel = sitesSel.value
+  let suffixe = ''
+  if (sel.size === 1) { const s = SITES.find(x => sel.has(x.k)); if (s) suffixe = ' · ' + s.ic + ' ' + s.nom }
+  else if (sel.size > 1) suffixe = ' · ' + sel.size + ' sites'
   return [
-    { v: M(totalGeneral.value), l: 'Boîtes planifiées ' + annee.value, tint: TINTS.indigo, ic: ICONS.box },
-    { v: M(valeurGenerale.value) + ' DA', l: 'Valeur du plan', tint: TINTS.emerald, ic: ICONS.money },
-    { v: fmt(nbPlanifies) + ' / ' + fmt(produits.value.length), l: 'Produits planifiés', tint: TINTS.blue, ic: ICONS.pill },
+    { v: M(totSite), l: 'Boîtes planifiées ' + annee.value + suffixe, tint: TINTS.indigo, ic: ICONS.box },
+    { v: M(valSite) + ' DA', l: 'Valeur du plan' + suffixe, tint: TINTS.emerald, ic: ICONS.money },
+    { v: fmt(nbPlanifies) + ' / ' + fmt(liste.length), l: 'Produits planifiés' + suffixe, tint: TINTS.blue, ic: ICONS.pill },
     { v: valPic ? MOIS[moisPic - 1] : '—', l: valPic ? ('Mois le plus chargé (' + M(valPic) + ')') : 'Mois le plus chargé', tint: TINTS.violet, ic: ICONS.calendar },
-    { v: M(moy), l: 'Moyenne mensuelle', tint: TINTS.teal, ic: ICONS.activity },
-    { v: fmt(nbSansPlan), l: 'Produits sans plan', tint: nbSansPlan ? TINTS.amber : TINTS.slate, ic: ICONS.alert },
+    { v: M(moy), l: 'Moyenne mensuelle' + suffixe, tint: TINTS.teal, ic: ICONS.activity },
+    { v: fmt(nbSansPlan), l: 'Produits sans plan' + suffixe, tint: nbSansPlan ? TINTS.amber : TINTS.slate, ic: ICONS.alert },
   ]
 })
 
@@ -414,21 +442,30 @@ watch(annee, chargerPlan)
     <p v-if="erreur" class="alert">{{ erreur }}</p>
     <p v-if="message" class="ok">{{ message }}</p>
 
-    <!-- Boutons de sélection du site de fabrication -->
+    <!-- Boutons de sélection des sites (multi-sélection). Aucune coche = tous les sites. -->
     <div v-if="produits.length" class="site-row">
-      <span class="site-lbl">Site :</span>
+      <span class="site-lbl">Sites :</span>
+      <button type="button" class="site-btn"
+        :class="{ on: !nbSitesSel }"
+        :style="!nbSitesSel ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : { color: '#64748b', borderColor: '#cbd5e1' }"
+        @click="tousLesSites">
+        Tous les sites
+        <span class="site-ct">{{ nbParSite.tous }}</span>
+      </button>
       <button v-for="s in SITES" :key="s.k" type="button" class="site-btn"
-        :class="{ on: siteSel === s.k }"
-        :style="siteSel === s.k ? { background: s.c, borderColor: s.c, color: '#fff' } : { color: s.c, borderColor: s.c }"
-        @click="siteSel = s.k">
+        :class="{ on: sitesSel.has(s.k) }"
+        :style="sitesSel.has(s.k) ? { background: s.c, borderColor: s.c, color: '#fff' } : { color: s.c, borderColor: s.c }"
+        @click="toggleSite(s.k)">
         <span v-if="s.ic" class="site-ic">{{ s.ic }}</span>{{ s.nom }}
         <span class="site-ct">{{ nbParSite[s.k] }}</span>
+        <span v-if="sitesSel.has(s.k)" class="site-chk">✓</span>
       </button>
+      <span v-if="nbSitesSel" class="site-info">{{ nbSitesSel }} site(s) sélectionné(s) · {{ produitsDuSite.length }} produits</span>
     </div>
 
     <div v-if="produits.length" class="search-row">
       <input type="search" v-model="recherche" class="search-input" placeholder="Rechercher un produit (code ou désignation)…" />
-      <span v-if="recherche || siteSel !== 'tous'" class="search-count">{{ produitsAffiches.length }} produit(s) sur {{ produits.length }}</span>
+      <span v-if="recherche || nbSitesSel" class="search-count">{{ produitsAffiches.length }} produit(s) sur {{ produits.length }}</span>
     </div>
 
     <div v-if="!produits.length" class="empty-card">
@@ -510,6 +547,8 @@ watch(annee, chargerPlan)
 .site-ic { font-size: 14px; line-height: 1; }
 .site-ct { background: rgba(255,255,255,.25); font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 10px; min-width: 22px; text-align: center; }
 .site-btn:not(.on) .site-ct { background: #f1f5f9; color: inherit; }
+.site-chk { font-size: 12px; font-weight: 900; }
+.site-info { margin-left: 8px; font-size: 12px; color: #64748b; font-weight: 600; }
 .search-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .search-input { flex: 1; max-width: 360px; padding: 6px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 14px; }
 .search-input:focus { outline: 2px solid #0f766e; border-color: #0f766e; }
