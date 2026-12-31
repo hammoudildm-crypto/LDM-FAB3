@@ -443,7 +443,7 @@ const queuePhase = computed(() => {
     const fabTerminee = !!o.date_fin_fabrication || !!(kDern && pl[kDern] && pl[kDern].statut === 'Terminé')
     // Statut AQL du vrac = verdict du contrôle AQL sur la dernière étape de fabrication
     const aqlVrac = (kDern && aqlParOrdrePhase.value[o.id]) ? (aqlParOrdrePhase.value[o.id][kDern] ?? null) : null
-    const base = { id: o.id, triage: triageIds.value.has(o.id), triageCond: triageCondIds.value.has(o.id), deviation: deviationIds.value.has(o.id), deviationCond: deviationCondIds.value.has(o.id), lot: o.numero_lot || '—', code: p.code_pf || '—', desig: p.designation || '', forme: p.forme || '', hormonal: estHormonal(p, o.produit_id), boites: Number(o.quantite_theorique || 0), lancement: o.date_lancement || null,
+    const base = { id: o.id, triage: triageIds.value.has(o.id), triageCond: triageCondIds.value.has(o.id), deviation: deviationIds.value.has(o.id), deviationCond: deviationCondIds.value.has(o.id), lot: o.numero_lot || '—', code: p.code_pf || '—', desig: p.designation || '', forme: p.forme || '', site: p.site || '', hormonal: estHormonal(p, o.produit_id), boites: Number(o.quantite_theorique || 0), lancement: o.date_lancement || null,
       validite: o.date_fin_validite || null, perime: (o.date_fin_validite && !fabTerminee) ? (new Date(o.date_fin_validite) < new Date()) : false,
       reserveId: o.equipement_id || null, reserveLabel: o.equipements ? (o.equipements.code + (o.equipements.nom ? ' — ' + o.equipements.nom : '')) : null, equipId: o.equipement_id || null, aqlVrac }
     if (directCond) {
@@ -496,33 +496,48 @@ const phasesParAtelier = computed(() => {
 const filtrePerime = ref(false)
 const filtreUrgent = ref(false)
 const SEUIL_URGENT = 15
-// Filtre par périmètre / zone (déduit de la forme du produit) — sélection multiple
-const perimSel = ref([])
-function toggleZone(k) { const i = perimSel.value.indexOf(k); if (i >= 0) perimSel.value.splice(i, 1); else perimSel.value.push(k) }
-function zoneSel(k) { return perimSel.value.includes(k) }
-const ZONES = [{ key: 'seche', label: 'Forme sèche' }, { key: 'seche_hormonale', label: 'Forme sèche hormonale' }, { key: 'semi', label: 'Forme semi solide' }, { key: 'seringue', label: 'Seringue' }, { key: 'autre', label: 'Autre' }]
-// Produits hormonaux reconnus par mot-clé (en plus du drapeau « hormonal » du référentiel)
-const HORMONAUX_KW = ['levothyrox', 'levothyroxine']
+// Filtre par site de fabrication (seche / semi / hormonal / otc / biologique / ...)
+// Liste chargée depuis sites_fabrication (migration 052) avec fallback sur les 4 historiques.
+const SITES_KPI_DEFAULT = [
+  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
+  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
+  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
+  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
+]
+const SITES_KPI = ref([...SITES_KPI_DEFAULT])
+async function chargerSitesKpi() {
+  const r = await supabase.from('sites_fabrication').select('code, nom, icone, couleur, ordre, actif').order('ordre', { ascending: true })
+  if (r.error) { SITES_KPI.value = [...SITES_KPI_DEFAULT]; return }
+  const liste = (r.data || []).filter(x => x.actif !== false).map(x => ({ k: x.code, nom: x.nom, ic: x.icone || '', c: x.couleur || '#64748b' }))
+  SITES_KPI.value = liste.length ? liste : [...SITES_KPI_DEFAULT]
+}
+const sitesKpi = ref(new Set())
+function toggleSiteKpi(k) { const s = new Set(sitesKpi.value); if (s.has(k)) s.delete(k); else s.add(k); sitesKpi.value = s }
+function tousSitesKpi() { sitesKpi.value = new Set() }
+const nbSitesKpiSel = computed(() => sitesKpi.value.size)
+// Mots-clés hormonaux pour l'heuristique
+const HORMONAUX_KW = ['levothyrox', 'levothyroxine', 'hormon', 'oestradiol', 'progesteron', 'estrogen', 'contracept']
 function estHormonal(p, pid) {
   if (pid != null && hormonalMap.value[pid]) return true
   if (!p) return false
   const s = ((p.designation || '') + ' ' + (p.code_pf || '')).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   return HORMONAUX_KW.some(k => s.includes(k))
 }
-function zoneForme(forme) {
-  const f = (forme || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-  if (!f) return 'autre'
-  if (/comprim|gelul|sachet|blister/.test(f)) return 'seche'
-  if (/pommade|crem|gel/.test(f)) return 'semi'
-  if (/seringue|injectable/.test(f)) return 'seringue'
-  return 'autre'
+// Détermine le site d'un lot à partir de son produit (champ p.site manuel prioritaire,
+// sinon heuristique code_pf + forme + désignation).
+function siteDuLot(l) {
+  if (l && typeof l.site === 'string' && l.site) return l.site
+  const c = String(l && l.code || '').toUpperCase()
+  const f = String(l && l.forme || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const d = String(l && l.desig || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  if (/^OTC/.test(c) || /\botc\b/.test(d)) return 'otc'
+  if (/^HOR/.test(c) || HORMONAUX_KW.some(k => d.includes(k) || c.toLowerCase().includes(k))) return 'hormonal'
+  if (l && l.hormonal) return 'hormonal'
+  if (/comprim|gelul|capsule|poudre|sachet|granule|effervescent|blister/.test(f)) return 'seche'
+  if (/creme|\bgel\b|pommade|lotion|onguent|baume|pate/.test(f)) return 'semi'
+  return 'seche'
 }
-function zoneDeLot(forme, hormonal) { const z = zoneForme(forme); return (hormonal && z === 'seche') ? 'seche_hormonale' : z }
-const zonesDispo = computed(() => {
-  const s = new Set()
-  for (const o of ofs.value) { const z = zoneDeLot(o.produits && o.produits.forme, estHormonal(o.produits, o.produit_id)); if (z) s.add(z) }
-  return ZONES.filter(z => s.has(z.key))
-})
+function matchSiteKpi(l) { const sel = sitesKpi.value; return !sel.size || sel.has(siteDuLot(l)) }
 function estUrgent(l) {
   if (l && l.perime) return true
   if (!l || !l.date) return false
@@ -533,7 +548,7 @@ function lotMatch(l) {
   if (rq && !((l.lot || "").toLowerCase().includes(rq) || (l.code || "").toLowerCase().includes(rq) || (l.desig || "").toLowerCase().includes(rq))) return false
   if (filtrePerime.value && !l.perime) return false
   if (filtreUrgent.value && !estUrgent(l)) return false
-  if (perimSel.value.length && !perimSel.value.includes(zoneDeLot(l.forme, l.hormonal))) return false
+  if (sitesKpi.value.size && !matchSiteKpi(l)) return false
   return true
 }
 
@@ -1418,7 +1433,7 @@ const kpis = computed(() => [
 
 onMounted(async () => {
   const r = await supabase.auth.getSession()
-  if (r.data && r.data.session) await charger()
+  if (r.data && r.data.session) { await chargerSitesKpi(); await charger() }
   else chargement.value = false
 })
 </script>
@@ -1451,10 +1466,18 @@ onMounted(async () => {
       <div v-show="ongletDispo === 'file'">
         <div class="searchbar searchbar-top">
           <input v-model="recherche" type="text" placeholder="Rechercher un lot ou un produit…" />
-          <div v-if="zonesDispo.length > 1" class="zone-filtre" title="Filtrer par périmètre / zone (plusieurs choix possibles)">
-            <span class="zone-lbl">Zones :</span>
-            <button v-for="z in zonesDispo" :key="z.key" type="button" class="zone-chip" :class="{ on: zoneSel(z.key) }" @click="toggleZone(z.key)">{{ z.label }}</button>
-            <button v-if="perimSel.length" type="button" class="zone-reset" @click="perimSel = []">Toutes</button>
+          <div class="pk-sites" title="Filtrer par site de fabrication (plusieurs choix possibles)">
+            <span class="pk-sites-lbl">Sites :</span>
+            <button type="button" class="pk-sbtn" :class="{ on: nbSitesKpiSel === 0 }" :style="nbSitesKpiSel === 0 ? { background: '#334155', borderColor: '#334155', color: '#fff' } : { color: '#334155', borderColor: '#cbd5e1' }" @click="tousSitesKpi">Tous</button>
+            <button
+              v-for="s in SITES_KPI" :key="s.k" type="button" class="pk-sbtn"
+              :class="{ on: sitesKpi.has(s.k) }"
+              :style="sitesKpi.has(s.k) ? { background: s.c, borderColor: s.c, color: '#fff' } : { color: s.c, borderColor: s.c }"
+              @click="toggleSiteKpi(s.k)"
+            >
+              <span style="font-size:14px">{{ s.ic }}</span> {{ s.nom }}
+              <span v-if="sitesKpi.has(s.k)" style="margin-left:4px;font-weight:900">✓</span>
+            </button>
           </div>
           <label class="filtre-chk"><input type="checkbox" v-model="filtreUrgent" /> Urgents (&gt;{{ SEUIL_URGENT }} j)</label>
           <label class="filtre-chk"><input type="checkbox" v-model="filtrePerime" /> OF périmés</label>
@@ -2385,6 +2408,11 @@ select:focus, input:focus { outline: none !important; border-color: #06b6d4 !imp
 .zone-chip { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 20px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .zone-chip:hover { border-color: #0891b2; }
 .zone-chip.on { background: #ecfeff; border-color: #0891b2; color: #0e7490; }
+/* Barre de filtre par site de fabrication (réplique du style de la page Production par atelier) */
+.pk-sites { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px 8px; }
+.pk-sites-lbl { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #64748b; margin-right: 2px; }
+.pk-sbtn { font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; border: 1.5px solid; border-radius: 7px; background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pk-sbtn:hover:not(.on) { background: #f8fafc; }
 .zone-reset { border: 0; background: transparent; color: #0891b2; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: underline; }
 .filtre-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #475569; cursor: pointer; white-space: nowrap; padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 20px; background: #fff; }
 .filtre-chk input { accent-color: #0891b2; width: 15px; height: 15px; }
