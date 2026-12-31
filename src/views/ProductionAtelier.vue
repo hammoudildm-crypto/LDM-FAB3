@@ -860,6 +860,20 @@ const sourceHistPA = computed(() => {
 })
 
 function fmt(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR') }
+// Pourcentage de réalisation/avancement : "72,8 %" (1 décimale, pas de valeur -> "—")
+function fmtPct(num, den) {
+  if (!den || den <= 0 || num == null) return '—'
+  const v = (Number(num) / Number(den)) * 100
+  return (Math.round(v * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %'
+}
+// Classe CSS selon le niveau du taux (couleur discrète) : <50 rouge, 50-80 orange, 80-100 vert, >100 vert foncé
+function pctCls(num, den) {
+  if (!den || den <= 0 || num == null) return ''
+  const v = Number(num) / Number(den) * 100
+  if (v < 50) return 'pk-pct-bad'
+  if (v < 80) return 'pk-pct-warn'
+  return 'pk-pct-ok'
+}
 // Lots en équivalent production réelle, arrondi à l'entier
 function fmtLots(n) { return n == null ? '—' : Math.round(Number(n)).toLocaleString('fr-FR') }
 // Valeur complète selon le type d'analyse (lots / boîtes = entier ; CA = montant en DA)
@@ -1273,12 +1287,16 @@ onMounted(async () => { await chargerSitesKpi(); await charger() })
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(planTotals.an.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes</span><span class="pk-v">{{ fmt(Math.round(planTotals.an.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(planTotals.an.ca) }}</span></div>
+          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.boites, planTotals.an.boites)" :title="'Boîtes réelles ÷ Boîtes plan'">{{ fmtPct(realTotals.an.boites, planTotals.an.boites) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.ca, planTotals.an.ca)" :title="'CA réel ÷ CA plan'">{{ fmtPct(realTotals.an.ca, planTotals.an.ca) }}</span></div>
         </div>
         <div class="pk-card pk-plan">
           <div class="pk-h">Plan du mois <span class="pk-sub">· {{ MOIS_LONG[moisCourant] }}</span></div>
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(planTotals.mois.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes</span><span class="pk-v">{{ fmt(Math.round(planTotals.mois.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(planTotals.mois.ca) }}</span></div>
+          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.boites, planTotals.mois.boites)" :title="'Boîtes réelles ÷ Boîtes plan mois'">{{ fmtPct(realTotals.mois.boites, planTotals.mois.boites) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.ca, planTotals.mois.ca)" :title="'CA réel ÷ CA plan mois'">{{ fmtPct(realTotals.mois.ca, planTotals.mois.ca) }}</span></div>
         </div>
         <div class="pk-card pk-real">
           <div class="pk-h">Réalisation annuelle <span class="pk-sub">· {{ anneeCourante }}</span></div>
@@ -1666,6 +1684,11 @@ onMounted(async () => { await chargerSitesKpi(); await charger() })
 .pk-v { font-size: 13.5px; font-weight: 800; color: #1e293b; font-variant-numeric: tabular-nums; text-align: right; }
 .pk-real .pk-v { color: #0f766e; }
 .pk-real .pk-v.pk-th { color: #64748b; font-weight: 700; font-size: 12.5px; }
+.pk-row-pct { border-top: 1px solid #e2e8f0; margin-top: 2px; padding-top: 3px; }
+.pk-v.pk-pct { font-size: 13px; }
+.pk-v.pk-pct-bad { color: #b91c1c; }
+.pk-v.pk-pct-warn { color: #b45309; }
+.pk-v.pk-pct-ok { color: #047857; }
 .prod-kpis-note { font-size: 10px; color: #94a3b8; margin: 0 0 8px; }
 @media (max-width: 900px) { .prod-kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 520px) { .prod-kpis { grid-template-columns: 1fr; } }

@@ -429,6 +429,18 @@ function fmtDAq(n) {
   if (v >= 1e6) return (Math.round(v / 1e5) / 10).toLocaleString('fr-FR') + ' M DA'
   return Math.round(v).toLocaleString('fr-FR') + ' DA'
 }
+function fmtPctQ(num, den) {
+  if (!den || den <= 0 || num == null) return '—'
+  const v = (Number(num) / Number(den)) * 100
+  return (Math.round(v * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %'
+}
+function pctClsQ(num, den) {
+  if (!den || den <= 0 || num == null) return ''
+  const v = Number(num) / Number(den) * 100
+  if (v < 50) return 'pqk-pct-bad'
+  if (v < 80) return 'pqk-pct-warn'
+  return 'pqk-pct-ok'
+}
 // Produit « direct conditionnement » (ex. seringues importées type Rebif) : pas d'étape de fabrication
 function estDirectCond(p) { return !!(p && String(p.forme || '').toLowerCase() === 'seringue') }
 const queuePhase = computed(() => {
@@ -1507,12 +1519,16 @@ onMounted(async () => {
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.an.lots)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.an.boites)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.plan.an.ca) }}</span></div>
+              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.boites, kpiProdQ.plan.an.boites)" :title="'Boîtes réelles ÷ Boîtes plan'">{{ fmtPctQ(kpiProdQ.real.an.boites, kpiProdQ.plan.an.boites) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.ca, kpiProdQ.plan.an.ca)" :title="'CA réel ÷ CA plan'">{{ fmtPctQ(kpiProdQ.real.an.ca, kpiProdQ.plan.an.ca) }}</span></div>
             </div>
             <div class="pqk-card pqk-plan">
               <div class="pqk-h">Plan du mois <span class="pqk-sub">· {{ moisNomCourant }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.mois.lots)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.mois.boites)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.plan.mois.ca) }}</span></div>
+              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.boites, kpiProdQ.plan.mois.boites)" :title="'Boîtes réelles ÷ Boîtes plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.boites, kpiProdQ.plan.mois.boites) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.ca, kpiProdQ.plan.mois.ca)" :title="'CA réel ÷ CA plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.ca, kpiProdQ.plan.mois.ca) }}</span></div>
             </div>
             <div class="pqk-card pqk-real">
               <div class="pqk-h">Réalisation annuelle <span class="pqk-sub">· {{ anneeCourante }}</span></div>
@@ -2140,6 +2156,11 @@ onMounted(async () => {
 .pqk-v { font-size: 15px; font-weight: 800; color: #1e293b; font-variant-numeric: tabular-nums; text-align: right; }
 .pqk-real .pqk-v { color: #0f766e; }
 .pqk-real .pqk-v.pqk-th { color: #64748b; font-weight: 700; font-size: 14px; }
+.pqk-row-pct { border-top: 1px solid #e2e8f0; margin-top: 2px; padding-top: 3px; }
+.pqk-v.pqk-pct { font-size: 14px; }
+.pqk-v.pqk-pct-bad { color: #b91c1c; }
+.pqk-v.pqk-pct-warn { color: #b45309; }
+.pqk-v.pqk-pct-ok { color: #047857; }
 .prodq-note { font-size: 10.5px; color: #94a3b8; margin: 0 0 14px; }
 @media (max-width: 900px) { .prodq-kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 520px) { .prodq-kpis { grid-template-columns: 1fr; } }
