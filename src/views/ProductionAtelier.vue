@@ -1287,16 +1287,16 @@ onMounted(async () => { await chargerSitesKpi(); await charger() })
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(planTotals.an.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes</span><span class="pk-v">{{ fmt(Math.round(planTotals.an.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(planTotals.an.ca) }}</span></div>
-          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.boites, planTotals.an.boites)" :title="'Boîtes réelles ÷ Boîtes plan'">{{ fmtPct(realTotals.an.boites, planTotals.an.boites) }}</span></div>
-          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.ca, planTotals.an.ca)" :title="'CA réel ÷ CA plan'">{{ fmtPct(realTotals.an.ca, planTotals.an.ca) }}</span></div>
+          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.boitesTh, planTotals.an.boites)" :title="'Boîtes théorique ÷ Boîtes plan'">{{ fmtPct(realTotals.an.boitesTh, planTotals.an.boites) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.an.caTh, planTotals.an.ca)" :title="'CA théorique ÷ CA plan'">{{ fmtPct(realTotals.an.caTh, planTotals.an.ca) }}</span></div>
         </div>
         <div class="pk-card pk-plan">
           <div class="pk-h">Plan du mois <span class="pk-sub">· {{ MOIS_LONG[moisCourant] }}</span></div>
           <div class="pk-row"><span class="pk-l">Lots</span><span class="pk-v">{{ fmt(Math.round(planTotals.mois.lots)) }}</span></div>
           <div class="pk-row"><span class="pk-l">Boîtes</span><span class="pk-v">{{ fmt(Math.round(planTotals.mois.boites)) }}</span></div>
           <div class="pk-row"><span class="pk-l">CA</span><span class="pk-v">{{ fmtDA(planTotals.mois.ca) }}</span></div>
-          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.boites, planTotals.mois.boites)" :title="'Boîtes réelles ÷ Boîtes plan mois'">{{ fmtPct(realTotals.mois.boites, planTotals.mois.boites) }}</span></div>
-          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.ca, planTotals.mois.ca)" :title="'CA réel ÷ CA plan mois'">{{ fmtPct(realTotals.mois.ca, planTotals.mois.ca) }}</span></div>
+          <div class="pk-row pk-row-pct"><span class="pk-l">Taux réalisation</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.boitesTh, planTotals.mois.boites)" :title="'Boîtes théorique ÷ Boîtes plan mois'">{{ fmtPct(realTotals.mois.boitesTh, planTotals.mois.boites) }}</span></div>
+          <div class="pk-row"><span class="pk-l">Avancement CA</span><span class="pk-v pk-pct" :class="pctCls(realTotals.mois.caTh, planTotals.mois.ca)" :title="'CA théorique ÷ CA plan mois'">{{ fmtPct(realTotals.mois.caTh, planTotals.mois.ca) }}</span></div>
         </div>
         <div class="pk-card pk-real">
           <div class="pk-h">Réalisation annuelle <span class="pk-sub">· {{ anneeCourante }}</span></div>

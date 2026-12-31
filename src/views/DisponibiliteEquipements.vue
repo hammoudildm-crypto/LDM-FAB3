@@ -1519,16 +1519,16 @@ onMounted(async () => {
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.an.lots)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.an.boites)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.plan.an.ca) }}</span></div>
-              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.boites, kpiProdQ.plan.an.boites)" :title="'Boîtes réelles ÷ Boîtes plan'">{{ fmtPctQ(kpiProdQ.real.an.boites, kpiProdQ.plan.an.boites) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.ca, kpiProdQ.plan.an.ca)" :title="'CA réel ÷ CA plan'">{{ fmtPctQ(kpiProdQ.real.an.ca, kpiProdQ.plan.an.ca) }}</span></div>
+              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.boitesTh, kpiProdQ.plan.an.boites)" :title="'Boîtes théorique ÷ Boîtes plan'">{{ fmtPctQ(kpiProdQ.real.an.boitesTh, kpiProdQ.plan.an.boites) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.an.caTh, kpiProdQ.plan.an.ca)" :title="'CA théorique ÷ CA plan'">{{ fmtPctQ(kpiProdQ.real.an.caTh, kpiProdQ.plan.an.ca) }}</span></div>
             </div>
             <div class="pqk-card pqk-plan">
               <div class="pqk-h">Plan du mois <span class="pqk-sub">· {{ moisNomCourant }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.mois.lots)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.plan.mois.boites)) }}</span></div>
               <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.plan.mois.ca) }}</span></div>
-              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.boites, kpiProdQ.plan.mois.boites)" :title="'Boîtes réelles ÷ Boîtes plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.boites, kpiProdQ.plan.mois.boites) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.ca, kpiProdQ.plan.mois.ca)" :title="'CA réel ÷ CA plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.ca, kpiProdQ.plan.mois.ca) }}</span></div>
+              <div class="pqk-row pqk-row-pct"><span class="pqk-l">Taux réalisation</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.boitesTh, kpiProdQ.plan.mois.boites)" :title="'Boîtes théorique ÷ Boîtes plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.boitesTh, kpiProdQ.plan.mois.boites) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Avancement CA</span><span class="pqk-v pqk-pct" :class="pctClsQ(kpiProdQ.real.mois.caTh, kpiProdQ.plan.mois.ca)" :title="'CA théorique ÷ CA plan mois'">{{ fmtPctQ(kpiProdQ.real.mois.caTh, kpiProdQ.plan.mois.ca) }}</span></div>
             </div>
             <div class="pqk-card pqk-real">
               <div class="pqk-h">Réalisation annuelle <span class="pqk-sub">· {{ anneeCourante }}</span></div>
