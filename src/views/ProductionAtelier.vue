@@ -219,12 +219,32 @@ function estHormonalCD(code, desig) {
   return HORMONAUX_KW.some(k => s.includes(k))
 }
 function zoneCD(forme, code, desig) { const z = zoneForme(forme); return (estHormonalCD(code, desig) && z === 'seche') ? 'seche_hormonale' : z }
-const ZONES = [{ key: 'seche', label: 'Forme sèche' }, { key: 'seche_hormonale', label: 'Forme sèche hormonale' }, { key: 'semi', label: 'Forme semi solide' }, { key: 'seringue', label: 'Seringue' }, { key: 'autre', label: 'Autre' }]
-const perimSel = ref([])
-function toggleZone(k) { const i = perimSel.value.indexOf(k); if (i >= 0) perimSel.value.splice(i, 1); else perimSel.value.push(k) }
-function zoneSel(k) { return perimSel.value.includes(k) }
-function zoneMatchLive(ordreId) { if (!perimSel.value.length) return true; const v = ofValMap.value[ordreId]; return v ? perimSel.value.includes(v.zone) : false }
-function zoneMatchCode(code, desig) { if (!perimSel.value.length) return true; const pm = produitsMap.value[code]; return perimSel.value.includes(zoneCD(pm ? pm.forme : '', code, desig)) }
+// Variante site (seche / semi / hormonal / otc) à partir des 3 champs forme/code/désignation,
+// pour les cas où on n'a pas l'objet produit complet (p.site utilisé en priorité quand présent).
+function siteFromCFD(forme, code, desig, siteOverride) {
+  if (typeof siteOverride === 'string' && siteOverride) return siteOverride
+  const c = String(code || '').toUpperCase()
+  const f = String(forme || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const d = String(desig || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (/^OTC/.test(c) || /\botc\b/.test(d)) return 'otc'
+  if (/^HOR/.test(c) || /hormon|oestradiol|progesteron|estrogen|contracept/.test(d)) return 'hormonal'
+  if (/comprime|gelule|capsule|poudre|sachet|granule|effervescent/.test(f)) return 'seche'
+  if (/creme|\bgel\b|pommade|lotion|onguent|baume|pate/.test(f)) return 'semi'
+  return 'seche'
+}
+// Filtrage des données qui alimentent les graphes : utilise la sélection Sites (sitesKpi).
+// Aucun site sélectionné = pas de filtre. Compatibilité : les anciens appels à zoneMatchLive /
+// zoneMatchCode continuent de fonctionner (mêmes noms, nouvelle sémantique).
+function zoneMatchLive(ordreId) {
+  const sel = sitesKpi.value; if (!sel.size) return true
+  const o = ofById.value[ordreId]; const p = o && o.produits; if (!p) return false
+  return sel.has(siteFromCFD(p.forme, p.code_pf, p.designation, p.site))
+}
+function zoneMatchCode(code, desig) {
+  const sel = sitesKpi.value; if (!sel.size) return true
+  const pm = produitsMap.value[code]
+  return sel.has(siteFromCFD(pm ? pm.forme : '', code, desig))
+}
 // --- Filtre par partenaire (donneur d'ordre), sélection unique ---
 const partSel = ref('')
 function partMatchLive(ordreId) { if (!partSel.value) return true; const v = ofValMap.value[ordreId]; return !!v && v.part === partSel.value }
@@ -234,12 +254,6 @@ const partenairesDispo = computed(() => {
   for (const o of ofs.value) { const p = o.produits; if (p && p.donneurs_ordre && p.donneurs_ordre.nom) s.add(p.donneurs_ordre.nom) }
   for (const h of histLots.value) { const pm = produitsMap.value[h.code_pf]; if (pm && pm.part) s.add(pm.part) }
   return [...s].sort((a, b) => a.localeCompare(b))
-})
-const zonesDispo = computed(() => {
-  const s = new Set()
-  for (const o of ofs.value) { const p = o.produits; if (p) s.add(zoneCD(p.forme, p.code_pf, p.designation)) }
-  for (const h of histLots.value) { const pm = produitsMap.value[h.code_pf]; s.add(zoneCD(pm ? pm.forme : '', h.code_pf, h.designation)) }
-  return ZONES.filter(z => s.has(z.key))
 })
 const ofValMap = computed(() => { const m = {}; for (const o of ofs.value) { const p = o.produits || {}; m[o.id] = { taille: Number(p.taille_lot || 0), pcsu: Number(p.pcsu || 0), zone: zoneCD(p.forme, p.code_pf, p.designation), part: p.donneurs_ordre ? p.donneurs_ordre.nom : '' } } return m })
 // Matrices BOÎTES & CA en temps réel (suivi + conditionnement + OF), valeur = taille_lot (boîtes) / taille_lot × pcsu (CA)
@@ -307,15 +321,15 @@ function valeurs(stage, year, metric) {
     // sinon compteurs agrégés (production_historique). Le détail permet la ventilation zone/partenaire.
     const lot = histLotsParAn.value
     const dispo = !!(lot[stage] && lot[stage][year] && lot[stage][year].some(v => v > 0))
-    hSrc = (dispo || perimSel.value.length || partSel.value) ? lot : histParAn.value
+    hSrc = (dispo || sitesKpi.value.size || partSel.value) ? lot : histParAn.value
     lSrc = liveParAn.value
   }
   let h = (hSrc[stage] && hSrc[stage][year]) ? hSrc[stage][year] : null
   const l = (lSrc[stage] && lSrc[stage][year]) ? lSrc[stage][year] : null
   // Repli années passées : l'historique « lots » importé est agrégé (production_historique) et n'a pas
-  // le détail au lot ventilable par zone/partenaire. Si un filtre vide une année passée, on réaffiche
+  // le détail au lot ventilable par site/partenaire. Si un filtre vide une année passée, on réaffiche
   // l'historique global pour ne pas masquer la tendance pluriannuelle.
-  if (metric === 'lots' && (perimSel.value.length || partSel.value) && year < anneeCourante && (!h || !h.some(v => v > 0))) {
+  if (metric === 'lots' && (sitesKpi.value.size || partSel.value) && year < anneeCourante && (!h || !h.some(v => v > 0))) {
     const agg = (histParAn.value[stage] && histParAn.value[stage][year]) ? histParAn.value[stage][year] : null
     if (agg && agg.some(v => v > 0)) h = agg
   }
@@ -1308,11 +1322,6 @@ onMounted(charger)
         </div>
       </aside>
         <div class="pa-content">
-      <div v-if="zonesDispo.length > 1" class="zone-bar" title="Suivi par périmètre / zone (plusieurs choix possibles)">
-        <span class="zone-lbl">Périmètre :</span>
-        <button v-for="z in zonesDispo" :key="z.key" type="button" class="zone-chip" :class="{ on: zoneSel(z.key) }" @click="toggleZone(z.key)">{{ z.label }}</button>
-        <button v-if="perimSel.length" type="button" class="zone-reset" @click="perimSel = []">Toutes</button>
-      </div>
       <section class="card">
         <div class="card-head">
           <h2 class="card-title">Comparaison mensuelle par atelier</h2>
