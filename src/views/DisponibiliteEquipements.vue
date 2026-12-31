@@ -378,32 +378,49 @@ const capaTotaux = computed(() => {
 // KPIs de production (usine) : plan & réalisation, annuel & mois en cours, en lots/boîtes/CA.
 // Plan = PDP (plan_production) ; Réalisation = boîtes fabriquées (date de fin de fabrication).
 const kpiProdQ = computed(() => {
+  // Filtre site actif ? Garde la cohérence KPI(Tous) = Σ KPI(site)
+  const matchProduit = (pr) => {
+    const sel = sitesKpi.value; if (!sel.size) return true
+    if (!pr) return false
+    return sel.has(siteDuLot({ site: pr.site || '', code: pr.code_pf || '', desig: pr.designation || '', forme: pr.forme || '' }))
+  }
   let pAnB = 0, pAnL = 0, pAnC = 0, pMoB = 0, pMoL = 0, pMoC = 0
   for (const r of planRows.value) {
     if (Number(r.annee) !== anneeCourante) continue
     const pr = r.produits; if (!pr) continue
+    if (!matchProduit(pr)) continue
     const b = Number(r.quantite_planifiee || 0)
     const taille = Number(pr.taille_lot || 0), pcsu = Number(pr.pcsu || 0)
     const l = taille > 0 ? b / taille : 0, c = b * pcsu
     pAnB += b; pAnL += l; pAnC += c
     if (Number(r.mois) === moisCourant) { pMoB += b; pMoL += l; pMoC += c }
   }
-  // Réalisation NOMINALE (délivrable Livraison Vrac, comme la page Production par atelier) :
-  // lots = compte des OF terminés, boîtes = Σ taille de lot, CA = Σ taille × pcsu.
-  let rAnB = 0, rAnL = 0, rAnC = 0, rMoB = 0, rMoL = 0, rMoC = 0
+  // Réalisation (délivrable Livraison Vrac, comme la page Production par atelier) :
+  //  - Théorique : taille_lot × nb lots, CA théorique = taille × pcsu
+  //  - Réel      : Σ boites_fabriquees saisies, CA réel = Σ boites_fabriquees × pcsu
+  let rAnL = 0, rAnBth = 0, rAnBfab = 0, rAnCth = 0, rAnC = 0
+  let rMoL = 0, rMoBth = 0, rMoBfab = 0, rMoCth = 0, rMoC = 0
   for (const o of ofs.value) {
     const d = o.date_fin_fabrication; if (!d) continue
     const dt = new Date(d); if (dt.getFullYear() !== anneeCourante) continue
     const pr = o.produits || {}
-    const taille = Number(pr.taille_lot || 0); if (taille <= 0) continue
+    if (!matchProduit(pr)) continue
+    const taille = Number(pr.taille_lot || 0)
     const pcsu = Number(pr.pcsu || 0)
-    const b = taille, c = taille * pcsu
-    rAnB += b; rAnL += 1; rAnC += c
-    if ((dt.getMonth() + 1) === moisCourant) { rMoB += b; rMoL += 1; rMoC += c }
+    const bth = taille || Number(o.quantite_theorique || 0)
+    if (bth <= 0) continue
+    const bfab = Number(o.boites_fabriquees || 0)
+    const cth = bth * pcsu
+    const c = bfab * pcsu
+    rAnL += 1; rAnBth += bth; rAnBfab += bfab; rAnCth += cth; rAnC += c
+    if ((dt.getMonth() + 1) === moisCourant) { rMoL += 1; rMoBth += bth; rMoBfab += bfab; rMoCth += cth; rMoC += c }
   }
   return {
     plan: { an: { lots: pAnL, boites: pAnB, ca: pAnC }, mois: { lots: pMoL, boites: pMoB, ca: pMoC } },
-    real: { an: { lots: rAnL, boites: rAnB, ca: rAnC }, mois: { lots: rMoL, boites: rMoB, ca: rMoC } },
+    real: {
+      an:   { lots: rAnL, boitesTh: rAnBth, boites: rAnBfab, caTh: rAnCth, ca: rAnC },
+      mois: { lots: rMoL, boitesTh: rMoBth, boites: rMoBfab, caTh: rMoCth, ca: rMoC }
+    },
   }
 })
 function fmtDAq(n) {
@@ -1500,14 +1517,18 @@ onMounted(async () => {
             <div class="pqk-card pqk-real">
               <div class="pqk-h">Réalisation annuelle <span class="pqk-sub">· {{ anneeCourante }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.an.lots)) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.an.boites)) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.real.an.ca) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Boîtes théorique</span><span class="pqk-v pqk-th">{{ fmt(Math.round(kpiProdQ.real.an.boitesTh)) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Boîtes réelles déclarés</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.an.boites)) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">CA théorique</span><span class="pqk-v pqk-th">{{ fmtDAq(kpiProdQ.real.an.caTh) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">CA réel</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.real.an.ca) }}</span></div>
             </div>
             <div class="pqk-card pqk-real">
               <div class="pqk-h">Réalisation du mois <span class="pqk-sub">· {{ moisNomCourant }}</span></div>
               <div class="pqk-row"><span class="pqk-l">Lots</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.mois.lots)) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">Boîtes</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.mois.boites)) }}</span></div>
-              <div class="pqk-row"><span class="pqk-l">CA</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.real.mois.ca) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Boîtes théorique</span><span class="pqk-v pqk-th">{{ fmt(Math.round(kpiProdQ.real.mois.boitesTh)) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">Boîtes réelles déclarés</span><span class="pqk-v">{{ fmt(Math.round(kpiProdQ.real.mois.boites)) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">CA théorique</span><span class="pqk-v pqk-th">{{ fmtDAq(kpiProdQ.real.mois.caTh) }}</span></div>
+              <div class="pqk-row"><span class="pqk-l">CA réel</span><span class="pqk-v">{{ fmtDAq(kpiProdQ.real.mois.ca) }}</span></div>
             </div>
           </section>
           <p class="prodq-note">Plan = PDP · Réalisation = boîtes fabriquées (date de fin de fabrication). CA nominal (boîtes × prix de cession).</p>
@@ -2118,6 +2139,7 @@ onMounted(async () => {
 .pqk-l { font-size: 10.5px; color: #94a3b8; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
 .pqk-v { font-size: 15px; font-weight: 800; color: #1e293b; font-variant-numeric: tabular-nums; text-align: right; }
 .pqk-real .pqk-v { color: #0f766e; }
+.pqk-real .pqk-v.pqk-th { color: #64748b; font-weight: 700; font-size: 14px; }
 .prodq-note { font-size: 10.5px; color: #94a3b8; margin: 0 0 14px; }
 @media (max-width: 900px) { .prodq-kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 520px) { .prodq-kpis { grid-template-columns: 1fr; } }
