@@ -881,12 +881,21 @@ function fmtValChart(n) {
 }
 // --- KPIs de production (tous ateliers) : plan & réalisation, annuel & mois en cours, en lots/boîtes/CA ---
 // Filtre multi-sites (comme dans Plan directeur). Si vide = tous les sites.
-const SITES_KPI = [
+// Sites de fabrication : chargés depuis la table sites_fabrication (migration 052)
+// avec fallback sur les 4 sites historiques si la table n'existe pas ou est vide.
+const SITES_KPI_DEFAULT = [
   { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
   { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
   { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
   { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
 ]
+const SITES_KPI = ref([...SITES_KPI_DEFAULT])
+async function chargerSitesKpi() {
+  const r = await supabase.from('sites_fabrication').select('code, nom, icone, couleur, ordre, actif').order('ordre', { ascending: true })
+  if (r.error) { SITES_KPI.value = [...SITES_KPI_DEFAULT]; return }
+  const liste = (r.data || []).filter(x => x.actif !== false).map(x => ({ k: x.code, nom: x.nom, ic: x.icone || '', c: x.couleur || '#64748b' }))
+  SITES_KPI.value = liste.length ? liste : [...SITES_KPI_DEFAULT]
+}
 const sitesKpi = ref(new Set())
 function toggleSiteKpi(k) {
   const s = new Set(sitesKpi.value)
@@ -911,13 +920,16 @@ function siteDe(p) {
 function matchSiteKpi(p) { const sel = sitesKpi.value; return !sel.size || sel.has(siteDe(p)) }
 // Comptes par site, pour les badges des boutons.
 const nbProduitsParSite = computed(() => {
-  const m = { seche: 0, semi: 0, hormonal: 0, otc: 0 }
+  // Initialise avec toutes les clés présentes dans la liste de sites configurée
+  const m = {}
+  for (const s of SITES_KPI.value) m[s.k] = 0
+  const inc = (k) => { if (m[k] == null) m[k] = 0; m[k]++ }
   const vus = new Set()
   for (const r of planRows.value) {
     const p = r.produits; if (!p || !p.id || vus.has(p.id)) continue
-    vus.add(p.id); m[siteDe(p)]++
+    vus.add(p.id); inc(siteDe(p))
   }
-  for (const o of ofs.value) { const p = o.produits; if (!p) continue; const id = p.id || p.code_pf; if (!id || vus.has(id)) continue; vus.add(id); m[siteDe(p)]++ }
+  for (const o of ofs.value) { const p = o.produits; if (!p) continue; const id = p.id || p.code_pf; if (!id || vus.has(id)) continue; vus.add(id); inc(siteDe(p)) }
   return m
 })
 // Plan = PDP (plan_production) ; Réalisation = délivrable fabrication (Livraison Vrac), même calcul que la page.
@@ -1226,7 +1238,7 @@ function exporterLotsPA() {
   telechargerXlsxMulti(nomFichier, [f1, f2, f3])
 }
 
-onMounted(charger)
+onMounted(async () => { await chargerSitesKpi(); await charger() })
 </script>
 
 <template>

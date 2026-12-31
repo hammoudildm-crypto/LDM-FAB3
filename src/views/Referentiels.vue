@@ -12,14 +12,62 @@ const produits = ref([])
 const ateliers = ref([])
 const equipements = ref([])
 const PERIMETRES = ['Forme sèche', 'Forme sèche hormonale', 'Forme semi solide', 'Seringue']
-// Sites de fabrication du site principal LDM (configurés manuellement par produit).
-const SITES_FAB = [
-  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊' },
-  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴' },
-  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛' },
-  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪' },
+// Sites de fabrication — chargés depuis la table sites_fabrication (migration 052)
+// Fallback sur les 4 sites historiques si la table n'existe pas encore.
+const SITES_FAB_DEFAULT = [
+  { k: 'seche', nom: 'Forme sèche', c: '#0d9488', ic: '💊', ordre: 10 },
+  { k: 'semi', nom: 'Semi-solide', c: '#f59e0b', ic: '🧴', ordre: 20 },
+  { k: 'hormonal', nom: 'Hormonal', c: '#8b5cf6', ic: '⚛', ordre: 30 },
+  { k: 'otc', nom: 'OTC', c: '#0ea5e9', ic: '🏪', ordre: 40 },
 ]
-function siteInfo(k) { return SITES_FAB.find(s => s.k === k) || null }
+const SITES_FAB = ref([...SITES_FAB_DEFAULT])
+function siteInfo(k) { return SITES_FAB.value.find(s => s.k === k) || null }
+// État éditeur CRUD sites
+const formSite = reactive({ k: '', nom: '', ic: '', c: '#0d9488', ordre: 100, isEdit: false, orig: '' })
+const erreurSite = ref('')
+function resetFormSite() { formSite.k = ''; formSite.nom = ''; formSite.ic = ''; formSite.c = '#0d9488'; formSite.ordre = 100; formSite.isEdit = false; formSite.orig = '' }
+function editerSite(s) { formSite.k = s.k; formSite.nom = s.nom; formSite.ic = s.ic || ''; formSite.c = s.c || '#0d9488'; formSite.ordre = s.ordre || 100; formSite.isEdit = true; formSite.orig = s.k; erreurSite.value = '' }
+async function sauverSite() {
+  erreurSite.value = ''
+  const k = (formSite.k || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+  const nom = (formSite.nom || '').trim()
+  if (!k) { erreurSite.value = 'Code requis (ex. seche, cephalosporine).'; return }
+  if (!nom) { erreurSite.value = 'Nom requis.'; return }
+  const payload = { code: k, nom, icone: formSite.ic || null, couleur: formSite.c || null, ordre: Number(formSite.ordre) || 100, actif: true }
+  let r
+  if (formSite.isEdit && formSite.orig && formSite.orig !== k) {
+    // Changement de code : interdire si des produits pointent dessus (risque de perte)
+    const chk = await supabase.from('produits').select('id', { count: 'exact', head: true }).eq('site', formSite.orig)
+    if (chk.count && chk.count > 0) { erreurSite.value = `Impossible de renommer le code "${formSite.orig}" : ${chk.count} produit(s) y pointent. Change leur site dans Produits d'abord.`; return }
+    await supabase.from('sites_fabrication').delete().eq('code', formSite.orig)
+    r = await supabase.from('sites_fabrication').insert(payload)
+  } else if (formSite.isEdit) {
+    r = await supabase.from('sites_fabrication').update(payload).eq('code', k)
+  } else {
+    r = await supabase.from('sites_fabrication').insert(payload)
+  }
+  if (r.error) { erreurSite.value = r.error.message; return }
+  resetFormSite(); await chargerSites()
+}
+async function supprimerSite(s) {
+  if (!confirm(`Supprimer le site "${s.nom}" ?`)) return
+  const chk = await supabase.from('produits').select('id', { count: 'exact', head: true }).eq('site', s.k)
+  if (chk.count && chk.count > 0) { erreurSite.value = `Impossible : ${chk.count} produit(s) utilisent ce site. Réaffecte-les avant.`; return }
+  const r = await supabase.from('sites_fabrication').delete().eq('code', s.k)
+  if (r.error) { erreurSite.value = r.error.message; return }
+  erreurSite.value = ''
+  await chargerSites()
+}
+async function chargerSites() {
+  const r = await supabase.from('sites_fabrication').select('code, nom, icone, couleur, ordre, actif').order('ordre', { ascending: true })
+  if (r.error) {
+    // Table absente : fallback sur les 4 sites historiques
+    SITES_FAB.value = [...SITES_FAB_DEFAULT]
+    return
+  }
+  SITES_FAB.value = (r.data || []).filter(x => x.actif !== false).map(x => ({ k: x.code, nom: x.nom, ic: x.icone || '', c: x.couleur || '#64748b', ordre: x.ordre || 100 }))
+  if (!SITES_FAB.value.length) SITES_FAB.value = [...SITES_FAB_DEFAULT]
+}
 const supList = ref([])
 const nouveauSup = ref('')
 const nouveauSupPerim = ref('')
@@ -180,7 +228,8 @@ const SECTIONS = [
   { k: 'cadences', lbl: 'Cadences', ic: '⏱️', n: () => cadList.value.length },
   { k: 'postes', lbl: 'Postes', ic: '💼', n: () => postesList.value.length },
   { k: 'causes', lbl: 'Causes types', ic: '🐟', n: () => causesList.value.length },
-  { k: 'peseeConfig', lbl: 'Config pesée', ic: '⚖️', n: () => peseeConfigs.value.length }
+  { k: 'peseeConfig', lbl: 'Config pesée', ic: '⚖️', n: () => peseeConfigs.value.length },
+  { k: 'sites', lbl: 'Sites de fabrication', ic: '🏗️', n: () => SITES_FAB.value.length }
 ]
 function ouvrirSection(k) { sectionActive.value = k; ouvert[k] = true }
 async function ajouterPoste() {
@@ -219,6 +268,7 @@ function atelierDe(e) { return ateliers.value.find(a => a.id === e.atelier_id) |
 
 async function chargerTout() {
   erreur.value = ''
+  await chargerSites()
   const rDO = await supabase.from('donneurs_ordre').select('*').eq('actif', true).order('nom')
   if (rDO.error) { erreur.value = rDO.error.message; return }
   donneurs.value = rDO.data
@@ -1302,6 +1352,47 @@ onMounted(async () => {
         </div>
       </div>
     </section>
+
+    <!-- SITES DE FABRICATION -->
+    <section v-if="sectionActive === 'sites'" class="card">
+      <h2 class="section-title">🏗️ Sites de fabrication</h2>
+      <p class="section-desc">Référentiel partagé. Chaque produit référence un site par son code (modifiable dans Produits). Les boutons de filtre Site, les pastilles produits et les KPI de Production par atelier s'appuient sur cette liste.</p>
+      <p v-if="erreurSite" class="alert">{{ erreurSite }}</p>
+      <div class="site-edit-bar">
+        <input v-model="formSite.k" placeholder="Code (ex. seche, cephalosporine)" class="site-inp site-inp-k" :disabled="formSite.isEdit && formSite.orig === formSite.k" />
+        <input v-model="formSite.nom" placeholder="Nom affiché (ex. Céphalosporines)" class="site-inp site-inp-nom" />
+        <input v-model="formSite.ic" placeholder="Icône (emoji)" class="site-inp site-inp-ic" maxlength="4" />
+        <input v-model="formSite.c" type="color" class="site-inp site-inp-c" title="Couleur" />
+        <input v-model.number="formSite.ordre" type="number" class="site-inp site-inp-ord" min="1" max="999" title="Ordre d'affichage" />
+        <button type="button" class="btn-prim" @click="sauverSite">{{ formSite.isEdit ? 'Enregistrer' : 'Ajouter' }}</button>
+        <button v-if="formSite.isEdit" type="button" class="btn-sec" @click="resetFormSite">Annuler</button>
+      </div>
+      <div class="table-wrap">
+        <table class="ref-table">
+          <thead>
+            <tr><th>Ordre</th><th>Icône</th><th>Code</th><th>Nom</th><th>Couleur</th><th>Aperçu</th><th class="th-act">Actions</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in SITES_FAB" :key="s.k">
+              <td>{{ s.ordre }}</td>
+              <td style="font-size:18px">{{ s.ic || '—' }}</td>
+              <td><code>{{ s.k }}</code></td>
+              <td>{{ s.nom }}</td>
+              <td><span class="site-color-swatch" :style="{ background: s.c }" />{{ s.c }}</td>
+              <td><span class="site-pastille-preview" :style="{ background: s.c + '22', color: s.c, borderColor: s.c }">{{ s.ic }} {{ s.nom }}</span></td>
+              <td class="th-act">
+                <button type="button" class="btn-sec" @click="editerSite(s)">Modifier</button>
+                <button type="button" class="btn-danger" @click="supprimerSite(s)">Supprimer</button>
+              </td>
+            </tr>
+            <tr v-if="!SITES_FAB.length"><td colspan="7" class="ref-empty">Aucun site défini.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="section-desc" style="margin-top:12px;font-size:11px">
+        ⚠️ Pour les nouveaux sites (autres que sèche/semi/hormonal/otc), la détection automatique du site par forme/code/désignation n'est pas câblée — tu dois affecter le site <b>manuellement</b> dans la fiche Produit pour que les filtres les reconnaissent.
+      </p>
+    </section>
   </div>
 </template>
 
@@ -1477,6 +1568,21 @@ button.link.danger { color: #b91c1c; }
 .ref-table .right { text-align: right; }
 .ref-table .strong { font-weight: 700; }
 .ref-table .nowrap { white-space: nowrap; }
+.site-edit-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; margin: 10px 0; }
+.site-inp { font: inherit; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 13px; }
+.site-inp-k { width: 190px; font-family: 'Fira Code', ui-monospace, monospace; }
+.site-inp-nom { flex: 1; min-width: 220px; }
+.site-inp-ic { width: 70px; text-align: center; font-size: 18px; }
+.site-inp-c { width: 50px; height: 34px; padding: 2px; cursor: pointer; }
+.site-inp-ord { width: 70px; }
+.site-color-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 3px; vertical-align: middle; margin-right: 6px; border: 1px solid #cbd5e1; }
+.site-pastille-preview { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border: 1.5px solid; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.btn-prim { font: inherit; padding: 6px 14px; border: 0; border-radius: 6px; background: #0f766e; color: #fff; font-weight: 700; cursor: pointer; }
+.btn-prim:hover { background: #0d5f58; }
+.btn-sec { font: inherit; padding: 5px 11px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font-size: 12px; cursor: pointer; margin-right: 4px; }
+.btn-sec:hover { background: #f1f5f9; }
+.btn-danger { font: inherit; padding: 5px 11px; border: 1px solid #fecaca; border-radius: 6px; background: #fff; color: #b91c1c; font-size: 12px; cursor: pointer; }
+.btn-danger:hover { background: #fee2e2; }
 .cad-edit-in { width: 90px; font-size: 13px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .cad-edit-in2 { width: 78px; font-size: 13px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; margin-left: 4px; }
 .cad-edit-sel { font-size: 13px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
